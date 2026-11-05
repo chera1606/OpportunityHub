@@ -1,0 +1,19 @@
+from pydantic import BaseModel, Field
+from typing import Optional
+from enum import Enum
+
+class OpportunityType(str, Enum):
+    INTERNSHIP = "internship"
+    SCHOLARSHIP = "scholarship"
+    FELLOWSHIP = "fellowship"
+    JOB = "job"
+
+class OpportunitySchema(BaseModel):
+    title: str = Field(description="The job or scholarship title")
+    organization: str = Field(description="The company, university, or organization offering it")
+    opportunity_type: OpportunityType = Field(description="Type of opportunity")
+    deadline: Optional[str] = Field(description="Application deadline in YYYY-MM-DD format if mentioned, else None")
+    is_remote: bool = Field(description="True if remote work is allowed, False otherwise")
+    location: str = Field(description="City/Country or 'Remote'")
+    mandatory_skills: list[str] = Field(description="List of required non-negotiable skills or qualifications")
+    dealbreakers: list[str] = Field(description="Strict eligibility criteria like graduation year, citizenship, or GPA")
