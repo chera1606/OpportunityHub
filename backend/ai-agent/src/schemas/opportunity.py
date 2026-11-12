@@ -15,5 +15,8 @@ class OpportunitySchema(BaseModel):
     deadline: Optional[str] = Field(description="Application deadline in YYYY-MM-DD format if mentioned, else None")
     is_remote: bool = Field(description="True if remote work is allowed, False otherwise")
     location: str = Field(description="City/Country or 'Remote'")
-    mandatory_skills: list[str] = Field(description="List of required non-negotiable skills or qualifications")
-    dealbreakers: list[str] = Field(description="Strict eligibility criteria like graduation year, citizenship, or GPA")
+    mandatory_skills: list[str] = Field(description="List of required non-negotiable skills")
+    target_graduation_years: list[int] = Field(
+        default_factory=list,
+        description="Explicit list of eligible graduation years as integers (e.g. [2027, 2028]). Empty if any year is allowed."
+    )
