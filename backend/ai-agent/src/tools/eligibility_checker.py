@@ -22,7 +22,7 @@ def check_student_eligibility(
     required_skills_lower = {s.strip().lower() for s in required_skills}
     
     # 2. Check Graduation Year
-    grad_year_match = student_grad_year in target_grad_years
+    grad_year_match = (len(target_grad_years) == 0) or (student_grad_year in target_grad_years)
     
     # 3. Check Mandatory Skills
     matched_skills = [s for s in required_skills if s.strip().lower() in student_skills_lower]

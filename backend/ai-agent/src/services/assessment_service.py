@@ -119,15 +119,4 @@ Task: Assess if {candidate.name} is eligible and if the deadline is active.
         verdict_summary=response.text,
         trace=trace
     )
-    # 5. Return typed AssessmentResult
-    return AssessmentResult(
-        candidate_name=candidate.name,
-        opportunity_title=opportunity.title,
-        is_eligible=is_eligible,
-        deadline_status=deadline_status,
-        days_remaining=days_left,
-        matched_skills=matched_skills,
-        missing_skills=missing_skills,
-        verdict_summary=response.text,
-        trace=trace
-    )
+   
