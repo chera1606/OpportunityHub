@@ -5,10 +5,12 @@ from pydantic import BaseModel, Field
 from src.schemas.profile import CandidateProfile
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.assessment import AssessmentResult
+from src.schemas.discovery import DiscoveryResult
 
 # Import our Services
 from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
+from src.services.discovery_service import discover_and_assess_opportunities
 
 # 1. Initialize FastAPI with metadata
 app = FastAPI(
@@ -25,6 +27,11 @@ class ExtractionRequest(BaseModel):
 class AssessmentRequest(BaseModel):
     candidate: CandidateProfile
     opportunity: OpportunitySchema
+
+# 4. Request schema for autonomous discovery
+class DiscoveryRequest(BaseModel):
+    candidate: CandidateProfile
+    top_k: int = Field(default=2, description="Number of top opportunities to discover and evaluate")
 
 # -------------------------------------------------------------
 # ENDPOINT 1: Health Check (Vital for Docker & Kubernetes)
@@ -57,3 +64,17 @@ def assess_candidate(request: AssessmentRequest):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Assessment failed: {str(e)}")
+
+# -------------------------------------------------------------
+# ENDPOINT 4: Autonomous Opportunity Discovery & Assessment
+# -------------------------------------------------------------
+@app.post("/api/v1/discover", response_model=DiscoveryResult)
+def discover_opportunities(request: DiscoveryRequest):
+    try:
+        result = discover_and_assess_opportunities(
+            candidate=request.candidate,
+            top_k=request.top_k
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
