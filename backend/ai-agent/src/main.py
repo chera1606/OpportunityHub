@@ -6,11 +6,13 @@ from src.schemas.profile import CandidateProfile
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.assessment import AssessmentResult
 from src.schemas.discovery import DiscoveryResult
+from src.schemas.chat import ChatRequest, ChatResponse
 
 # Import our Services
 from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.discovery_service import discover_and_assess_opportunities
+from src.services.chat_service import handle_chat_turn, default_session_store
 
 # 1. Initialize FastAPI with metadata
 app = FastAPI(
@@ -78,3 +80,21 @@ def discover_opportunities(request: DiscoveryRequest):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
+
+# -------------------------------------------------------------
+# ENDPOINT 5: Multi-Turn Conversational Agent
+# -------------------------------------------------------------
+@app.post("/api/v1/chat", response_model=ChatResponse)
+def chat_with_agent(request: ChatRequest):
+    try:
+        return handle_chat_turn(request)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Chat turn failed: {str(e)}")
+
+# -------------------------------------------------------------
+# ENDPOINT 6: Clear Conversation Session Memory
+# -------------------------------------------------------------
+@app.delete("/api/v1/chat/{session_id}")
+def clear_chat_session(session_id: str):
+    cleared = default_session_store.clear_session(session_id)
+    return {"session_id": session_id, "cleared": cleared}
