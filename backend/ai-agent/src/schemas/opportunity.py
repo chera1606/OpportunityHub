@@ -2,11 +2,13 @@ from pydantic import BaseModel, Field
 from typing import Optional
 from enum import Enum
 
+
 class OpportunityType(str, Enum):
     INTERNSHIP = "internship"
     SCHOLARSHIP = "scholarship"
     FELLOWSHIP = "fellowship"
     JOB = "job"
+
 
 class OpportunitySchema(BaseModel):
     title: str = Field(description="The job or scholarship title")
@@ -19,4 +21,8 @@ class OpportunitySchema(BaseModel):
     target_graduation_years: list[int] = Field(
         default_factory=list,
         description="Explicit list of eligible graduation years as integers (e.g. [2027, 2028]). Empty if any year is allowed."
+    )
+    source_url: Optional[str] = Field(
+        default=None,
+        description="Direct URL to the original opportunity posting"
     )
