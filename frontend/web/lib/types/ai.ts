@@ -1,0 +1,86 @@
+export type OpportunityType = "internship" | "scholarship" | "fellowship" | "job";
+
+export interface CandidateProfilePayload {
+    name: string;
+    graduation_year: number;
+    skills: string[];
+    education_level: string;
+    target_role: string | null;
+}
+
+export interface OpportunitySchema {
+    title: string;
+    organization: string;
+    opportunity_type: OpportunityType;
+    deadline: string | null;
+    is_remote: boolean;
+    location: string;
+    mandatory_skills: string[];
+    target_graduation_years: number[];
+    source_url: string | null;
+}
+
+export interface ReActStep {
+    step_number: number;
+    action: string;
+    tool_input: Record<string, unknown>;
+    observation: Record<string, unknown>;
+}
+
+export interface AgentExecutionTrace {
+    user_query: string;
+    steps: ReActStep[];
+    final_answer: string;
+}
+
+export interface OpportunityRecommendation {
+    title: string;
+    organization: string;
+    relevance_score: number;
+    deadline: string | null;
+    deadline_status: "ACTIVE" | "EXPIRED" | "UNKNOWN" | string;
+    days_remaining: number;
+    is_eligible: boolean;
+    matched_skills: string[];
+    missing_skills: string[];
+    reasoning: string;
+}
+
+export interface DiscoveryResult {
+    candidate_name: string;
+    recommendations: OpportunityRecommendation[];
+    summary: string;
+    trace: AgentExecutionTrace;
+}
+
+export interface CollectionReport {
+    candidate_name: string;
+    search_keywords_used: string[];
+    fetched_count: number;
+    extracted_count: number;
+    indexed_count: number;
+    skipped_existing: number;
+    blocked_count: number;
+    failed_count: number;
+    source_errors: string[];
+    collected_opportunities: OpportunitySchema[];
+}
+
+export interface ChatRequestPayload {
+    session_id: string;
+    message: string;
+    candidate?: CandidateProfilePayload | null;
+}
+
+export interface ChatResponsePayload {
+    session_id: string;
+    reply: string;
+    turn_number: number;
+    history_length: number;
+    trace: AgentExecutionTrace;
+}
+
+export interface IndexedOpportunitiesResponse {
+    total: number;
+    opportunities: OpportunitySchema[];
+}
