@@ -49,3 +49,7 @@ dist/
 
 # Temporary / Starter kit reference
 opportunityiq-starter-kit/
+
+# Local Vector Store Databases
+*.db
+backend/ai-agent/data/
