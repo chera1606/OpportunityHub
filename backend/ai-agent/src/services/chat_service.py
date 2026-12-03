@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+from src.guardrails.safety import build_tool_loop_config, validate_user_input
 from src.memory.session_store import SessionStore
 from src.schemas.chat import ChatMessage, ChatRequest, ChatResponse
 from src.schemas.profile import CandidateProfile
@@ -13,14 +14,12 @@ from src.tools.deadline_checker import verify_deadline
 from src.tools.eligibility_checker import check_student_eligibility
 from src.tools.opportunity_search import search_opportunities
 
-# Load .env reliably regardless of working directory
 _env_path = Path(__file__).resolve().parent.parent.parent / ".env"
 if _env_path.exists():
     load_dotenv(dotenv_path=_env_path)
 else:
     load_dotenv()
 
-# Shared default session store for the microservice (keeps the last 5 turns)
 default_session_store = SessionStore(max_turns=5)
 
 
@@ -35,11 +34,13 @@ def _build_system_instruction(candidate: Optional[CandidateProfile]) -> str:
         "across multi-turn conversations.\n\n"
         "Rules:\n"
         "1. Use `search_opportunities` when the student asks to discover or find roles.\n"
-        "2. Use `verify_deadline` and `check_student_eligibility` to verify any factual claims.\n"
+        "2. Whenever discussing or recommending specific opportunities from search results, "
+        "ALWAYS call BOTH `verify_deadline` and `check_student_eligibility` before stating "
+        "whether the candidate can apply, and explicitly warn if a deadline is EXPIRED.\n"
         "3. If the student asks a 'what if' question (e.g., adding a skill), re-run "
         "`check_student_eligibility` with the hypothetical skill list rather than guessing.\n"
         "4. Answer follow-up questions using prior conversation context when appropriate, "
-        "and never invent opportunities or deadlines not observed in tool outputs."
+        "and never invent opportunities, skills, or deadlines not observed in tool outputs."
     )
 
     if candidate is None:
@@ -109,24 +110,23 @@ def handle_chat_turn(
     client: Optional[genai.Client] = None,
 ) -> ChatResponse:
     """
-    Executes one conversational turn for a given session_id, re-hydrating prior
-    memory, running the ReAct tool loop, and persisting the new exchange.
+    Executes one conversational turn for a given session_id, validating input,
+    re-hydrating prior memory, running the ReAct tool loop, and persisting the exchange.
     """
+    cleaned_message = validate_user_input(request.message)
+
     active_store = store if store is not None else default_session_store
     if client is None:
         client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
-    # 1. Load or initialize session state, and persist candidate profile if provided
     session = active_store.get_or_create(request.session_id)
     if request.candidate is not None:
         active_store.set_candidate(request.session_id, request.candidate)
         session = active_store.get_or_create(request.session_id)
 
-    # 2. Re-hydrate prior conversation turns into Gemini format
     prior_messages = active_store.get_history(request.session_id)
     gemini_history = _build_gemini_history(prior_messages)
 
-    # 3. Create chat session equipped with all 3 deterministic/semantic tools
     tools = [search_opportunities, verify_deadline, check_student_eligibility]
     chat = client.chats.create(
         model="gemini-2.5-flash",
@@ -134,27 +134,25 @@ def handle_chat_turn(
         config=types.GenerateContentConfig(
             tools=tools,
             temperature=0.0,
+            automatic_function_calling=build_tool_loop_config(),
             system_instruction=_build_system_instruction(session.candidate),
         ),
     )
 
-    # 4. Execute current turn
-    response = chat.send_message(request.message)
+    response = chat.send_message(cleaned_message)
     reply_text = response.text or ""
 
-    # 5. Extract tool trace strictly for the newly added messages in this turn
     all_history = chat.get_history()
     new_turn_messages = all_history[len(gemini_history):]
     trace = _extract_turn_trace(
         turn_messages=new_turn_messages,
-        user_query=request.message,
+        user_query=cleaned_message,
         final_answer=reply_text,
     )
 
-    # 6. Persist this (user, model) turn into sliding-window memory
     updated_session = active_store.append_turn(
         session_id=request.session_id,
-        user_message=request.message,
+        user_message=cleaned_message,
         model_reply=reply_text,
     )
 
