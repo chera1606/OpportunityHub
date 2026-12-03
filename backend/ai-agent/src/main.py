@@ -2,6 +2,8 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from src.collectors.pipeline import CollectionReport, collect_opportunities_for_candidate
+from src.collectors.sources import ArbeitnowSource, BaseOpportunitySource, RemotiveSource, RssFeedSource
 from src.guardrails.safety import GuardrailViolation
 from src.schemas.profile import CandidateProfile
 from src.schemas.opportunity import OpportunitySchema
@@ -51,6 +53,15 @@ class IngestOpportunityResponse(BaseModel):
     indexed: bool = Field(description="True if newly embedded, False if unchanged duplicate skipped")
     total_indexed: int = Field(description="Total opportunities stored in the vector index")
     opportunity: OpportunitySchema
+
+
+class CollectOpportunitiesRequest(BaseModel):
+    candidate: CandidateProfile
+    limit_per_source: int = Field(default=3, ge=1, le=10)
+    rss_feeds: list[str] = Field(
+        default_factory=list,
+        description="Optional custom RSS 2.0 feed URLs to include in collection"
+    )
 
 
 @app.get("/health")
@@ -129,6 +140,23 @@ def ingest_opportunity(request: IngestOpportunityRequest):
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
+
+
+@app.post("/api/v1/collect", response_model=CollectionReport)
+def collect_opportunities(request: CollectOpportunitiesRequest):
+    try:
+        sources: list[BaseOpportunitySource] = [RemotiveSource(), ArbeitnowSource()]
+        for url in request.rss_feeds:
+            if url.strip():
+                sources.append(RssFeedSource(feed_url=url.strip()))
+
+        return collect_opportunities_for_candidate(
+            candidate=request.candidate,
+            sources=sources,
+            limit_per_source=request.limit_per_source,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Collection failed: {str(e)}")
 
 
 @app.get("/api/v1/opportunities")
