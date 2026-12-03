@@ -1,11 +1,15 @@
 import os
-import math
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 from dotenv import load_dotenv
 from google import genai
 
 from src.schemas.opportunity import OpportunitySchema, OpportunityType
+from src.vectorstore.opportunity_store import (
+    OpportunityVectorStore,
+    cosine_similarity,
+    format_opportunity_for_embedding,
+)
 
 # Robustly find .env file whether run from repo root or backend/ai-agent/
 _env_path = Path(__file__).resolve().parent.parent.parent / ".env"
@@ -24,7 +28,7 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         is_remote=False,
         location="London, UK",
         mandatory_skills=["Python", "PyTorch", "Deep Learning"],
-        target_graduation_years=[2027, 2028]
+        target_graduation_years=[2027, 2028],
     ),
     OpportunitySchema(
         title="Cloud Infrastructure & DevOps Internship",
@@ -34,7 +38,7 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         is_remote=True,
         location="Remote",
         mandatory_skills=["Linux", "Docker", "Kubernetes", "Terraform"],
-        target_graduation_years=[2026, 2027]
+        target_graduation_years=[2026, 2027],
     ),
     OpportunitySchema(
         title="Frontend Web Engineering Internship",
@@ -44,17 +48,17 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         is_remote=True,
         location="San Francisco, CA",
         mandatory_skills=["React", "TypeScript", "Tailwind CSS"],
-        target_graduation_years=[2027, 2028]
+        target_graduation_years=[2027, 2028],
     ),
     OpportunitySchema(
         title="Cybersecurity Threat Intelligence Fellow",
         organization="CrowdStrike",
         opportunity_type=OpportunityType.FELLOWSHIP,
-        deadline="2026-09-01",  # Expired deadline for testing
+        deadline="2026-09-01",
         is_remote=False,
         location="Austin, TX",
         mandatory_skills=["Network Security", "Python", "Linux"],
-        target_graduation_years=[2026, 2027]
+        target_graduation_years=[2026, 2027],
     ),
     OpportunitySchema(
         title="Quantitative Algorithmic Trading Internship",
@@ -64,136 +68,152 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         is_remote=False,
         location="New York, NY",
         mandatory_skills=["C++", "Algorithms", "Probability"],
-        target_graduation_years=[2027]
-    )
+        target_graduation_years=[2027],
+    ),
 ]
 
-
-def cosine_similarity(v1: list[float], v2: list[float]) -> float:
-    """
-    Calculates the cosine similarity between two dense float vectors.
-    Formula: (v1 . v2) / (||v1|| * ||v2||)
-    Returns a score between -1.0 and 1.0 (higher = semantically closer).
-    """
-    if not v1 or not v2 or len(v1) != len(v2):
-        return 0.0
-
-    dot_product = sum(a * b for a, b in zip(v1, v2))
-    norm_v1 = math.sqrt(sum(a * a for a in v1))
-    norm_v2 = math.sqrt(sum(b * b for b in v2))
-
-    if norm_v1 == 0.0 or norm_v2 == 0.0:
-        return 0.0
-
-    return dot_product / (norm_v1 * norm_v2)
+# Shared persistent vector store for the AI Agent service
+default_vector_store = OpportunityVectorStore()
 
 
 def get_embedding(text: str, client: Optional[genai.Client] = None) -> list[float]:
-    """
-    Generates a dense vector for input text using Google's gemini-embedding-001.
-    """
+    """Generates a dense vector for input text using Google's gemini-embedding-001."""
     if client is None:
         client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
     response = client.models.embed_content(
         model="gemini-embedding-001",
-        contents=text
+        contents=text,
     )
     return response.embeddings[0].values
 
 
-def _format_opportunity_for_embedding(opp: OpportunitySchema) -> str:
+def ensure_catalog_indexed(
+    store: Optional[OpportunityVectorStore] = None,
+    catalog: Optional[list[OpportunitySchema]] = None,
+    embed_fn: Optional[Callable[[str], list[float]]] = None,
+    client: Optional[genai.Client] = None,
+) -> dict[str, int]:
     """
-    Converts an OpportunitySchema into a rich semantic string for indexing.
+    Idempotently seeds the persistent vector store with OPPORTUNITY_CATALOG.
+    Already-indexed opportunities with unchanged content hashes are skipped.
     """
-    skills_text = ", ".join(opp.mandatory_skills)
-    remote_text = "Remote" if opp.is_remote else f"On-site ({opp.location})"
-    return (
-        f"Title: {opp.title}. "
-        f"Organization: {opp.organization}. "
-        f"Type: {opp.opportunity_type.value}. "
-        f"Required Skills: {skills_text}. "
-        f"Workplace: {remote_text}."
+    active_store = store if store is not None else default_vector_store
+    target_catalog = catalog if catalog is not None else OPPORTUNITY_CATALOG
+    active_embed_fn = embed_fn if embed_fn is not None else (
+        lambda text: get_embedding(text, client=client)
     )
+    return active_store.upsert_many(target_catalog, active_embed_fn)
+
+
+def _format_matches(
+    scored_opportunities: list[tuple[float, OpportunitySchema]],
+) -> list[dict]:
+    return [
+        {
+            "relevance_score": round(score, 4),
+            "title": opp.title,
+            "organization": opp.organization,
+            "opportunity_type": opp.opportunity_type.value,
+            "deadline": opp.deadline,
+            "is_remote": opp.is_remote,
+            "location": opp.location,
+            "mandatory_skills": opp.mandatory_skills,
+            "target_graduation_years": opp.target_graduation_years,
+        }
+        for score, opp in scored_opportunities
+    ]
 
 
 def search_opportunities_internal(
     query: str,
     top_k: int = 3,
+    remote_only: bool = False,
+    opportunity_type: Optional[str] = None,
     client: Optional[genai.Client] = None,
-    catalog: Optional[list[OpportunitySchema]] = None
+    catalog: Optional[list[OpportunitySchema]] = None,
+    store: Optional[OpportunityVectorStore] = None,
 ) -> dict:
     """
-    Internal implementation of opportunity search supporting dependency injection
-    for testing (mock client or custom catalog).
+    Internal search implementation supporting dependency injection for tests
+    and persistent pre-indexed retrieval in production.
     """
-    target_catalog = catalog if catalog is not None else OPPORTUNITY_CATALOG
-
     if not query.strip():
         return {
             "query": query,
             "total_matches": 0,
             "results": [],
-            "message": "Query string is empty."
+            "message": "Query string is empty.",
         }
 
     try:
-        # 1. Embed the search query
         query_vector = get_embedding(query, client=client)
 
-        # 2. Score every opportunity in catalog using Cosine Similarity
-        scored_opportunities: list[tuple[float, OpportunitySchema]] = []
-        for opp in target_catalog:
-            opp_text = _format_opportunity_for_embedding(opp)
-            opp_vector = get_embedding(opp_text, client=client)
-            score = cosine_similarity(query_vector, opp_vector)
-            scored_opportunities.append((score, opp))
+        # If a custom in-memory catalog was passed without a store (e.g. unit tests),
+        # search that isolated catalog directly without touching data/opportunities.db.
+        if catalog is not None and store is None:
+            scored: list[tuple[float, OpportunitySchema]] = []
+            for opp in catalog:
+                if remote_only and not opp.is_remote:
+                    continue
+                if opportunity_type and opp.opportunity_type.value != opportunity_type.strip().lower():
+                    continue
+                opp_text = format_opportunity_for_embedding(opp)
+                opp_vector = get_embedding(opp_text, client=client)
+                scored.append((cosine_similarity(query_vector, opp_vector), opp))
 
-        # 3. Sort descending by similarity score
-        scored_opportunities.sort(key=lambda item: item[0], reverse=True)
-
-        # 4. Take top_k results
-        top_matches = scored_opportunities[:top_k]
-
-        formatted_results = [
-            {
-                "relevance_score": round(score, 4),
-                "title": opp.title,
-                "organization": opp.organization,
-                "opportunity_type": opp.opportunity_type.value,
-                "deadline": opp.deadline,
-                "is_remote": opp.is_remote,
-                "location": opp.location,
-                "mandatory_skills": opp.mandatory_skills,
-                "target_graduation_years": opp.target_graduation_years
-            }
-            for score, opp in top_matches
-        ]
+            scored.sort(key=lambda item: item[0], reverse=True)
+            formatted_results = _format_matches(scored[:top_k])
+        else:
+            active_store = store if store is not None else default_vector_store
+            ensure_catalog_indexed(
+                store=active_store,
+                catalog=catalog,
+                client=client,
+            )
+            top_matches = active_store.search(
+                query_vector=query_vector,
+                top_k=top_k,
+                remote_only=remote_only,
+                opportunity_type=opportunity_type,
+            )
+            formatted_results = _format_matches(top_matches)
 
         return {
             "query": query,
             "total_matches": len(formatted_results),
-            "results": formatted_results
+            "results": formatted_results,
         }
 
     except Exception as e:
         return {
             "error": f"Failed to search opportunities: {str(e)}",
-            "results": []
+            "results": [],
         }
 
 
-def search_opportunities(query: str, top_k: int = 3) -> dict:
+def search_opportunities(
+    query: str,
+    top_k: int = 3,
+    remote_only: bool = False,
+    opportunity_type: Optional[str] = None,
+) -> dict:
     """
-    Searches the opportunity catalog for relevant internships, scholarships,
-    and fellowships matching the student's background, skills, or search query.
+    Searches the persistent opportunity vector index for relevant internships,
+    scholarships, and fellowships matching the student's background and filters.
 
     Args:
-        query: Natural language search query or student background description
-               (e.g., 'sophomore interested in deep learning and neural networks').
+        query: Natural language search query or student background description.
         top_k: Number of most relevant opportunities to return (default is 3).
+        remote_only: Set True to return only remote opportunities.
+        opportunity_type: Optional filter ('internship', 'fellowship', 'scholarship', 'job').
 
     Returns:
         dict containing matched opportunities, their relevance scores, and metadata.
     """
-    return search_opportunities_internal(query=query, top_k=top_k)
+    return search_opportunities_internal(
+        query=query,
+        top_k=top_k,
+        remote_only=remote_only,
+        opportunity_type=opportunity_type,
+    )
