@@ -15,8 +15,12 @@ import type {
     IndexedOpportunitiesResponse,
 } from "@/lib/types/ai";
 
-export const PIPELINE_STATUSES = ["Discovered", "Ready", "Submitted"] as const;
-export type PipelineStatus = (typeof PIPELINE_STATUSES)[number];
+import {
+  PIPELINE_STATUSES,
+  type PipelineStatus,
+} from "@/lib/types/pipeline";
+
+export { PIPELINE_STATUSES, type PipelineStatus };
 
 export interface SaveOpportunityInput {
     title: string;
