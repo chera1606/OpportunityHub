@@ -1,78 +1,54 @@
 # Engineering & Learning Roadmap — OpportunityHub
 
-**Target Focus:** AI Agent First Implementation  
-**Methodology:** Hands-on concept mastery (Code and understand every line yourself)  
+**Architecture:** 2-Tier Web App + Mobile/Bot-Ready BFF (`frontend/web`) + Internal AI Microservice (`backend/ai-agent`)  
+**Current Release Target:** `v1.0.0`
 
 ---
 
-## 🧭 Phased Milestones
+## Completed Milestones (v1.0.0)
 
-### 🏁 Phase 0: Foundation & Professional Documentation (CURRENT)
-- [x] Create and configure clean Git repository (`OpportunityHub`).
-- [x] Configure comprehensive `.gitignore` for Python, Node, and secrets.
-- [x] Establish professional PRD, Architecture, and Agent Design documentation.
-- [ ] Push first documentation branch (`docs/project-setup`) to GitHub and merge to `main`.
+### Phase 0: Foundation & Professional Documentation
+- [x] Create and configure clean Git repository (`OpportunityHub`) with `main` / `dev` / short-lived `feat/*` workflow.
+- [x] Configure `.gitignore` for Python, Node.js, `.env*`, and SQLite database artifacts.
+- [x] Establish PRD, System Design, AI Agent Design, and Git Workflow docs.
 
----
+### Phase 1: Python Environment & Gemini SDK Setup (`backend/ai-agent`)
+- [x] Initialize `backend/ai-agent/` directory structure and Python 3.13 `.venv`.
+- [x] Configure `google-genai` SDK and `.env` credential isolation.
 
-### 🐍 Phase 1: Python Environment & Gemini SDK Setup
-* **Concepts to master:** Virtual environments, dependency isolation, environment variable management, LLM SDK initialization.
-- [ ] Initialize `backend/ai-agent/` directory structure.
-- [ ] Set up Python virtual environment (`.venv`) and `requirements.txt`.
-- [ ] Install the official Google GenAI SDK (`google-genai`).
-- [ ] Write a verified smoke-test script connecting to Gemini 2.5 Flash.
-- [ ] Implement secure `.env` credential management.
+### Phase 2: Schema Engineering & Structured Extraction
+- [x] Implement `OpportunitySchema`, `CandidateProfile`, `AssessmentResult`, `DiscoveryResult`, and `ChatResponse` Pydantic v2 models.
+- [x] Build zero-shot structured extraction from unstructured job/scholarship text.
 
----
+### Phase 3: Deterministic Tools & Vector Search
+- [x] Implement deterministic `verify_deadline` and `check_student_eligibility` tools.
+- [x] Build persistent SQLite vector store (`gemini-embedding-001`, SHA-256 deduplication, SQL pre-filtering).
 
-### 📐 Phase 2: Schema Engineering & Structured Extraction
-* **Concepts to master:** Pydantic v2 data modeling, JSON Schema enforcement, zero-shot structured extraction.
-- [ ] Implement `OpportunitySchema` and `UserProfile` Pydantic models.
-- [ ] Build the structured extraction pipeline: raw announcement text $\rightarrow$ validated Pydantic model.
-- [ ] Implement error handling for missing deadlines, unstated locations, and malformed dates.
-- [ ] Create test fixtures with 3 real opportunity announcements.
+### Phase 4: ReAct Agent Loop & Conversational Memory
+- [x] Implement ReAct tool orchestration with loop limits (`maximum_remote_calls=8`) and full `AgentExecutionTrace` recording.
+- [x] Add sliding-window `SessionStore` for multi-turn career conversations.
 
----
+### Phase 5: Grounding, Guardrails, Collectors & Evaluations
+- [x] Implement OWASP prompt-injection guardrails (`GuardrailViolation` -> HTTP `400`).
+- [x] Build profile-driven opportunity collector (`RemotiveSource`, `ArbeitnowSource`, `RssFeedSource`, Gemini keyword expansion).
+- [x] Verify deterministic `pytest` unit/API suite and live `run_evals.py` cases.
 
-### 🔧 Phase 3: Deterministic Tools & Function Calling
-* **Concepts to master:** Function calling / Tool use protocols, typed tool signatures, deterministic verification vs. probabilistic generation.
-- [ ] Implement `verify_deadline` tool (date parsing, timezone calculation, expiration check).
-- [ ] Implement `check_hard_eligibility` tool (Tier-1 graduation year, enrolled student checks).
-- [ ] Implement `find_profile_evidence` tool (scanning candidate skills and project bullets for proof).
-- [ ] Register tools with Gemini function calling interface.
+### Phase 6: Internal FastAPI Service (`backend/ai-agent`)
+- [x] Expose `/health`, `/api/v1/extract`, `/api/v1/assess`, `/api/v1/discover`, `/api/v1/chat`, `/api/v1/chat/{session_id}`, `/api/v1/opportunities/ingest`, `/api/v1/collect`, and `/api/v1/opportunities`.
 
----
-
-### 🔄 Phase 4: The Autonomous ReAct Agent Loop
-* **Concepts to master:** The ReAct pattern (Reasoning + Acting + Observing), scratchpad memory, multi-turn tool orchestration, stopping conditions.
-- [ ] Build the manual ReAct agent loop in pure Python (no complex framework black-boxes).
-- [ ] Implement turn-by-turn scratchpad recording (Thoughts, Tool Actions, Observations).
-- [ ] Implement safety bounds: maximum 5 turns, timeout handling, error recovery.
-- [ ] Validate end-to-end multi-step assessment workflow.
+### Phase 7: 2-Tier Web App & Mobile-Ready BFF (`frontend/web`)
+- [x] Scaffold Next.js 16 (App Router, TypeScript, Tailwind CSS v4) + Prisma SQLite (`User`, `AuthSession`, `CandidateProfile`, `SavedOpportunity`, `ChatSession`).
+- [x] Build server-only typed FastAPI gateway (`lib/ai-client.ts`) and Prisma singleton (`lib/prisma.ts`).
+- [x] Implement `scrypt` password hashing and dual `HttpOnly` cookie + `Bearer` token authentication (`/api/auth/*`).
+- [x] Implement candidate profile, opportunity collection/discovery, pipeline tracker (`Discovered` -> `Ready` -> `Submitted`), and multi-turn chat services + JSON Route Handlers (`/api/*`).
+- [x] Add Vitest unit test suite covering auth primitives, FastAPI error/timeout handling, profile mapping, pipeline tenant isolation, and chat guardrail behavior.
+- [x] Build Next.js App Router UI: landing (`/`), login/register (`/login`), protected workspace shell (`(protected)/layout.tsx`), profile editor (`/profile`), discovery dashboard (`/dashboard`), pipeline board (`/pipeline`), and AI chat with tool trace viewer (`/chat`).
 
 ---
 
-### 🛡️ Phase 5: Grounding, Guardrails & Evaluation
-* **Concepts to master:** Hallucination prevention, evidence citation, evaluation datasets, precision/recall on eligibility checks.
-- [ ] Inject strict negative constraints into system instructions.
-- [ ] Build the Evidence Linker (every `MATCHED` skill must cite CV excerpt).
-- [ ] Assemble an evaluation test suite with 10 real sample opportunities.
-- [ ] Benchmark false-positive and false-negative rates.
+## Future Roadmap (Post-v1.0.0)
 
----
-
-### 🚀 Phase 6: Internal FastAPI Service
-* **Concepts to master:** REST API design, service-to-service communication, request validation, async job orchestration.
-- [ ] Wrap the agent in a lightweight FastAPI application.
-- [ ] Expose internal endpoints: `POST /internal/extract` and `POST /internal/assess`.
-- [ ] Add OpenAPI documentation and correlation/trace IDs.
-- [ ] Write end-to-end integration tests.
-
----
-
-### 🌐 Phase 7: Fullstack Platform Integration (Future)
-- [ ] Scaffold `backend/core-api` (NestJS modular monolith).
-- [ ] Set up PostgreSQL and Prisma schemas.
-- [ ] Implement Core API $\rightarrow$ AI Service client adapter.
-- [ ] Scaffold `frontend/web` (Next.js candidate dashboard).
-
+- [ ] Migrate Prisma datasource from local SQLite to managed PostgreSQL.
+- [ ] Build React Native / Flutter mobile client consuming `/api/*` via `Authorization: Bearer <token>`.
+- [ ] Build Telegram Bot client consuming `/api/*` via `Authorization: Bearer <token>`.
+- [ ] Add Redis rate-limiting on authentication and AI generation routes and end-to-end Playwright CI checks.
