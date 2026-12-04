@@ -1,10 +1,26 @@
-export default function DashboardPage() {
+import { redirect } from "next/navigation";
+import { getServerCookieSession } from "@/lib/auth/session";
+import { getProfileForUser } from "@/lib/services/profile-service";
+import { listSavedOpportunities } from "@/lib/services/opportunity-service";
+import { DiscoveryWorkspace } from "@/components/discovery-workspace";
+
+export default async function DashboardPage() {
+  const session = await getServerCookieSession();
+  if (!session) {
+    redirect("/login");
+  }
+
+  const [profile, saved] = await Promise.all([
+    getProfileForUser(session.user.id),
+    listSavedOpportunities(session.user.id),
+  ]);
+
+  const savedKeys = saved.map(
+    (item) =>
+      `${item.title.trim().toLowerCase()}::${item.organization.trim().toLowerCase()}`
+  );
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-6">
-      <h1 className="text-xl font-semibold text-slate-900">Opportunity Discovery</h1>
-      <p className="mt-1 text-sm text-slate-600">
-        Workspace authentication is active. Next in Step 7B we will wire Profile and AI Discovery here.
-      </p>
-    </div>
+    <DiscoveryWorkspace profile={profile} initialSavedKeys={savedKeys} />
   );
 }
