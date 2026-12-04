@@ -1,0 +1,151 @@
+import { prisma } from "@/lib/prisma";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import {
+    createAuthSession,
+    extractTokenFromRequest,
+    revokeAuthSession,
+    type AuthUser,
+    type ClientType,
+} from "@/lib/auth/session";
+import { ServiceError } from "@/lib/http";
+
+export interface RegisterInput {
+    email: string;
+    password: string;
+    name: string;
+    clientType?: ClientType;
+}
+
+export interface LoginInput {
+    email: string;
+    password: string;
+    clientType?: ClientType;
+}
+
+export interface AuthResult {
+    user: AuthUser;
+    token: string;
+    expiresAt: Date;
+    clientType: ClientType;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function parseClientType(value: unknown): ClientType {
+    if (value === "mobile" || value === "telegram") {
+        return value;
+    }
+    return "web";
+}
+
+function normalizeEmail(raw: unknown): string {
+    if (typeof raw !== "string") {
+        throw new ServiceError(400, "Email is required.", "VALIDATION_ERROR");
+    }
+    const email = raw.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(email)) {
+        throw new ServiceError(400, "Provide a valid email address.", "VALIDATION_ERROR");
+    }
+    return email;
+}
+
+function validatePassword(raw: unknown): string {
+    if (typeof raw !== "string" || raw.length < 8) {
+        throw new ServiceError(
+            400,
+            "Password must be at least 8 characters long.",
+            "VALIDATION_ERROR"
+        );
+    }
+    return raw;
+}
+
+export async function registerUser(input: RegisterInput): Promise<AuthResult> {
+    const email = normalizeEmail(input.email);
+    const password = validatePassword(input.password);
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+
+    if (!name) {
+        throw new ServiceError(400, "Name is required.", "VALIDATION_ERROR");
+    }
+
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+        throw new ServiceError(
+            409,
+            "An account with this email already exists.",
+            "EMAIL_IN_USE"
+        );
+    }
+
+    const passwordHash = hashPassword(password);
+    const user = await prisma.user.create({
+        data: {
+            email,
+            passwordHash,
+            name,
+            profile: {
+                create: {},
+            },
+        },
+        select: {
+            id: true,
+            email: true,
+            name: true,
+        },
+    });
+
+    const clientType = parseClientType(input.clientType);
+    const session = await createAuthSession(user.id, clientType);
+
+    return {
+        user,
+        token: session.token,
+        expiresAt: session.expiresAt,
+        clientType,
+    };
+}
+
+export async function loginUser(input: LoginInput): Promise<AuthResult> {
+    const email = normalizeEmail(input.email);
+    const password = typeof input.password === "string" ? input.password : "";
+
+    if (!password) {
+        throw new ServiceError(400, "Password is required.", "VALIDATION_ERROR");
+    }
+
+    const record = await prisma.user.findUnique({
+        where: { email },
+        select: {
+            id: true,
+            email: true,
+            name: true,
+            passwordHash: true,
+        },
+    });
+
+    if (!record || !verifyPassword(password, record.passwordHash)) {
+        throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
+    }
+
+    const clientType = parseClientType(input.clientType);
+    const session = await createAuthSession(record.id, clientType);
+
+    return {
+        user: {
+            id: record.id,
+            email: record.email,
+            name: record.name,
+        },
+        token: session.token,
+        expiresAt: session.expiresAt,
+        clientType,
+    };
+}
+
+export async function logoutByRequest(request: Request): Promise<void> {
+    const token = extractTokenFromRequest(request);
+    if (token) {
+        await revokeAuthSession(token);
+    }
+}
