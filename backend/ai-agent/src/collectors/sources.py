@@ -16,6 +16,14 @@ class RawOpportunityPost(BaseModel):
     source_name: str = Field(description="Origin platform name, e.g. 'remotive'")
     source_url: str = Field(description="Direct link to the original posting")
     raw_text: str = Field(description="Cleaned plain-text posting ready for LLM extraction")
+    external_id: Optional[str] = Field(
+        default=None,
+        description="Provider-specific posting ID or GUID when supplied by the source",
+    )
+    published_at: Optional[str] = Field(
+        default=None,
+        description="Original publication timestamp from source feed when available",
+    )
 
 
 class _HTMLTextExtractor(HTMLParser):
@@ -174,10 +182,14 @@ class RemotiveSource(BaseOpportunitySource):
                 f"Published: {job.get('publication_date', '')}\n"
                 f"Description: {desc}"
             )[:8000]
+            raw_id = job.get("id")
+            ext_id = str(raw_id).strip() if raw_id is not None and str(raw_id).strip() else None
             post = RawOpportunityPost(
                 source_name=self.name,
                 source_url=job.get("url", ""),
                 raw_text=raw_text,
+                external_id=ext_id,
+                published_at=(str(job.get("publication_date", "")).strip() or None),
             )
             score = score_post_for_terms(raw_text, search_terms or [])
             if not search_terms or score > 0:
@@ -227,10 +239,14 @@ class ArbeitnowSource(BaseOpportunitySource):
                 f"Tags: {tags}\n"
                 f"Description: {desc}"
             )[:8000]
+            raw_id = job.get("slug") or job.get("id")
+            ext_id = str(raw_id).strip() if raw_id is not None and str(raw_id).strip() else None
             post = RawOpportunityPost(
                 source_name=self.name,
                 source_url=job.get("url", ""),
                 raw_text=raw_text,
+                external_id=ext_id,
+                published_at=(str(job.get("created_at", "")).strip() or None),
             )
             score = score_post_for_terms(raw_text, search_terms or [])
             if not search_terms or score > 0:
@@ -284,6 +300,7 @@ class RssFeedSource(BaseOpportunitySource):
                 link = (item.findtext("link") or "").strip()
                 desc = clean_html_to_text(item.findtext("description") or "")
                 pub_date = (item.findtext("pubDate") or "").strip()
+                guid = (item.findtext("guid") or "").strip() or link or None
                 raw_text = (
                     f"Title: {title}\n"
                     f"Published: {pub_date}\n"
@@ -293,6 +310,8 @@ class RssFeedSource(BaseOpportunitySource):
                     source_name=self.name,
                     source_url=link,
                     raw_text=raw_text,
+                    external_id=guid,
+                    published_at=pub_date or None,
                 )
                 score = score_post_for_terms(raw_text, search_terms or [])
                 if not search_terms or score > 0:
@@ -305,10 +324,13 @@ class RssFeedSource(BaseOpportunitySource):
                 link = ""
                 desc = ""
                 pub_date = ""
+                entry_id = ""
                 for child in elem:
                     tag_name = self._local_tag(child.tag)
                     if tag_name == "title":
                         title = (child.text or "").strip()
+                    elif tag_name == "id":
+                        entry_id = (child.text or "").strip()
                     elif tag_name == "link":
                         href = (child.attrib.get("href") or child.text or "").strip()
                         if href:
@@ -326,6 +348,8 @@ class RssFeedSource(BaseOpportunitySource):
                     source_name=self.name,
                     source_url=link,
                     raw_text=raw_text,
+                    external_id=entry_id or link or None,
+                    published_at=pub_date or None,
                 )
                 score = score_post_for_terms(raw_text, search_terms or [])
                 if not search_terms or score > 0:
@@ -385,10 +409,14 @@ class TheMuseSource(BaseOpportunitySource):
                 f"Published: {job.get('publication_date', '')}\n"
                 f"Description: {desc}"
             )[:8000]
+            raw_id = job.get("id")
+            ext_id = str(raw_id).strip() if raw_id is not None and str(raw_id).strip() else None
             post = RawOpportunityPost(
                 source_name=self.name,
                 source_url=source_url,
                 raw_text=raw_text,
+                external_id=ext_id,
+                published_at=(str(job.get("publication_date", "")).strip() or None),
             )
             score = score_post_for_terms(raw_text, search_terms or [])
             if not search_terms or score > 0:
@@ -443,10 +471,14 @@ class RemoteOkSource(BaseOpportunitySource):
                 f"Published: {job.get('date', '')}\n"
                 f"Description: {desc}"
             )[:8000]
+            raw_id = job.get("id") or job.get("slug")
+            ext_id = str(raw_id).strip() if raw_id is not None and str(raw_id).strip() else None
             post = RawOpportunityPost(
                 source_name=self.name,
                 source_url=job.get("url", ""),
                 raw_text=raw_text,
+                external_id=ext_id,
+                published_at=(str(job.get("date", "")).strip() or None),
             )
             score = score_post_for_terms(raw_text, search_terms or [])
             if not search_terms or score > 0:

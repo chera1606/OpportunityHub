@@ -163,11 +163,14 @@ def collect_opportunities_for_candidate(
 
     for post in raw_posts:
         try:
-            opp = extract_opportunity_from_text(post.raw_text, client=client)
-            opp.source_url = post.source_url or opp.source_url
-            opp.source_name = post.source_name or opp.source_name or "collector"
-            if not opp.description_summary:
-                opp.description_summary = post.raw_text[:1500]
+            opp = extract_opportunity_from_text(
+                post.raw_text,
+                client=client,
+                source_name=post.source_name or "collector",
+                source_url=post.source_url or None,
+                external_id=post.external_id,
+                published_at=post.published_at,
+            )
             report.extracted_count += 1
 
             was_indexed = active_store.upsert(opp, active_embed_fn)
