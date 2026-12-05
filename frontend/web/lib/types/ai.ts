@@ -367,10 +367,23 @@ export interface CollectionReport {
     collected_opportunities: OpportunitySchema[];
 }
 
+export interface PipelineChatContextItem {
+    title: string;
+    organization: string;
+    status: string;
+    deadline?: string | null;
+    last_outcome?: string | null;
+    fit_score?: number | null;
+    blocking_reasons?: string[];
+    confirmation_prompts?: string[];
+    conflict_warnings?: string[];
+}
+
 export interface ChatRequestPayload {
     session_id: string;
     message: string;
     candidate?: CandidateProfilePayload | null;
+    pipeline_context?: PipelineChatContextItem[];
 }
 
 export interface ChatResponsePayload {

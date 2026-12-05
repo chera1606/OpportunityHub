@@ -22,7 +22,8 @@ interface ChatMessageEntry {
 
 const STARTER_PROMPTS = [
   "Find active opportunities that match my profile",
-  "Check eligibility and deadlines for the top matching roles",
+  "Review my saved pipeline opportunities and eligibility blockers",
+  "How does my confirmed CV experience align with backend roles?",
   "What if I also know Docker and Kubernetes?",
 ];
 
@@ -216,7 +217,7 @@ export function ChatWorkspace({
             <p className="text-xs text-slate-600">
               {activeSession
                 ? `Continuing session "${activeSession.title}" (${activeSession.turnCount} turns)`
-                : "Multi-turn ReAct agent grounded in your profile and indexed opportunities."}
+                : "Multi-turn ReAct agent grounded in your confirmed CV evidence, saved pipeline, and indexed opportunities."}
             </p>
           </div>
         </div>
