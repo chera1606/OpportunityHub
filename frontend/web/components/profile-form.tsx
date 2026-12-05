@@ -4,6 +4,11 @@ import { useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "
 import { useRouter } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
+import type {
+  ProfileFieldMetadata,
+  WorkAuthType,
+  WorkAuthorizationRecord,
+} from "@/lib/types/ai";
 
 const EDUCATION_LEVELS = [
   "Undergraduate",
@@ -12,6 +17,41 @@ const EDUCATION_LEVELS = [
   "PhD",
   "Bootcamp / Self-Taught",
 ];
+
+const WORK_AUTH_LABELS: Record<WorkAuthType, string> = {
+  citizen_or_pr: "Citizen / Permanent Resident",
+  work_permit: "Work Permit / Unrestricted EAD",
+  student_visa_work: "Student Visa Work Authorization (CPT/OPT)",
+  remote_contractor: "Remote International Contractor",
+  needs_sponsorship: "Requires Visa Sponsorship",
+  unknown: "Unsure / Needs Confirmation",
+};
+
+function FieldFreshnessTag({
+  meta,
+}: {
+  meta?: ProfileFieldMetadata;
+}) {
+  if (!meta) {
+    return (
+      <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+        Unrecorded
+      </span>
+    );
+  }
+  const dateLabel = meta.updated_at ? meta.updated_at.slice(0, 10) : "unknown";
+  return (
+    <span
+      className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+        meta.verification_status === "verified"
+          ? "bg-emerald-50 text-emerald-700"
+          : "bg-indigo-50 text-indigo-700"
+      }`}
+    >
+      {meta.verification_status === "verified" ? "Verified" : "Self-reported"} ({dateLabel})
+    </span>
+  );
+}
 
 export function ProfileForm({
   initialProfile,
@@ -39,6 +79,27 @@ export function ProfileForm({
   );
   const [cvText, setCvText] = useState(initialProfile.cvText ?? "");
   const [cvUploadNote, setCvUploadNote] = useState<string | null>(null);
+  const [experienceYears, setExperienceYears] = useState(
+    initialProfile.experienceYears !== null &&
+      initialProfile.experienceYears !== undefined
+      ? String(initialProfile.experienceYears)
+      : ""
+  );
+  const [languagesText, setLanguagesText] = useState(
+    initialProfile.languages.join(", ")
+  );
+  const [certificationsText, setCertificationsText] = useState(
+    initialProfile.certifications.join(", ")
+  );
+  const [workAuthorizations, setWorkAuthorizations] = useState<
+    WorkAuthorizationRecord[]
+  >(initialProfile.workAuthorizations ?? []);
+  const [newAuthRegion, setNewAuthRegion] = useState("");
+  const [newAuthType, setNewAuthType] = useState<WorkAuthType>("citizen_or_pr");
+  const [newAuthSponsor, setNewAuthSponsor] = useState(false);
+  const [fieldMetadata, setFieldMetadata] = useState<
+    Record<string, ProfileFieldMetadata>
+  >(initialProfile.fieldMetadata ?? {});
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +136,29 @@ export function ProfileForm({
 
   function removeSkill(target: string) {
     setSkills((prev) => prev.filter((item) => item !== target));
+  }
+
+  function addWorkAuthorization() {
+    const region = newAuthRegion.trim();
+    if (!region) {
+      return;
+    }
+    setWorkAuthorizations((prev) => [
+      ...prev,
+      {
+        region,
+        authorization_type: newAuthType,
+        requires_sponsorship: newAuthSponsor,
+        verification_status: "user_provided",
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    setNewAuthRegion("");
+    setNewAuthSponsor(false);
+  }
+
+  function removeWorkAuthorization(index: number) {
+    setWorkAuthorizations((prev) => prev.filter((_, idx) => idx !== index));
   }
 
   async function handleCvFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -124,6 +208,28 @@ export function ProfileForm({
 
     setSaving(true);
     try {
+      const parsedExp =
+        experienceYears.trim() === ""
+          ? null
+          : Number.parseFloat(experienceYears);
+      if (
+        parsedExp !== null &&
+        (Number.isNaN(parsedExp) || parsedExp < 0 || parsedExp > 60)
+      ) {
+        setError("Years of experience must be between 0 and 60.");
+        setSaving(false);
+        return;
+      }
+
+      const parsedLanguages = languagesText
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const parsedCertifications = certificationsText
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+
       const data = await apiFetch<{ profile: CandidateProfileDto }>(
         "/api/profile",
         {
@@ -139,6 +245,10 @@ export function ProfileForm({
             linkedinUrl: linkedinUrl.trim() || null,
             cvFileName: cvFileName.trim() || null,
             cvText,
+            experienceYears: parsedExp,
+            workAuthorizations,
+            languages: parsedLanguages,
+            certifications: parsedCertifications,
           }),
         }
       );
@@ -149,8 +259,18 @@ export function ProfileForm({
       setLinkedinUrl(data.profile.linkedinUrl ?? "");
       setCvFileName(data.profile.cvFileName ?? "");
       setCvText(data.profile.cvText ?? "");
+      setExperienceYears(
+        data.profile.experienceYears !== null &&
+          data.profile.experienceYears !== undefined
+          ? String(data.profile.experienceYears)
+          : ""
+      );
+      setWorkAuthorizations(data.profile.workAuthorizations ?? []);
+      setLanguagesText((data.profile.languages ?? []).join(", "));
+      setCertificationsText((data.profile.certifications ?? []).join(", "));
+      setFieldMetadata(data.profile.fieldMetadata ?? {});
       setSuccess(
-        "Profile saved. AI discovery, eligibility, and Application Prep will use your skills, links, and CV immediately."
+        "Profile saved with per-field timestamps. Eligibility, discovery, and Application Prep will use your updated details immediately."
       );
       router.refresh();
     } catch (err) {
@@ -232,6 +352,7 @@ export function ProfileForm({
             className="block text-sm font-medium text-slate-700"
           >
             Graduation Year
+            <FieldFreshnessTag meta={fieldMetadata.graduation_year} />
           </label>
           <input
             id="profile-grad"
@@ -306,6 +427,7 @@ export function ProfileForm({
             className="block text-sm font-medium text-slate-700"
           >
             Location (City, Country)
+            <FieldFreshnessTag meta={fieldMetadata.location} />
           </label>
           <input
             id="profile-location"
@@ -316,6 +438,178 @@ export function ProfileForm({
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
           />
         </div>
+
+        <div>
+          <label
+            htmlFor="profile-exp-years"
+            className="block text-sm font-medium text-slate-700"
+          >
+            Years of Relevant Experience
+            <FieldFreshnessTag meta={fieldMetadata.experience_years} />
+          </label>
+          <input
+            id="profile-exp-years"
+            type="number"
+            step="0.5"
+            min={0}
+            max={60}
+            value={experienceYears}
+            onChange={(e) => setExperienceYears(e.target.value)}
+            placeholder="e.g. 1.5 (leave blank if unsure)"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="profile-languages"
+            className="block text-sm font-medium text-slate-700"
+          >
+            Languages (comma-separated)
+            <FieldFreshnessTag meta={fieldMetadata.languages} />
+          </label>
+          <input
+            id="profile-languages"
+            type="text"
+            value={languagesText}
+            onChange={(e) => setLanguagesText(e.target.value)}
+            placeholder="e.g. English, Amharic, French"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+
+        <div className="sm:col-span-2">
+          <label
+            htmlFor="profile-certifications"
+            className="block text-sm font-medium text-slate-700"
+          >
+            Certifications &amp; Licenses (comma-separated)
+            <FieldFreshnessTag meta={fieldMetadata.certifications} />
+          </label>
+          <input
+            id="profile-certifications"
+            type="text"
+            value={certificationsText}
+            onChange={(e) => setCertificationsText(e.target.value)}
+            placeholder="e.g. AWS Cloud Practitioner, RN License"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Work Authorizations (Optional &amp; Private)
+              <FieldFreshnessTag meta={fieldMetadata.work_authorizations} />
+            </h2>
+          </div>
+          <p className="mt-1 text-xs text-slate-600">
+            OpportunityHub never infers citizenship, visa status, or work
+            authorization from your location. Add explicit work-authorization
+            regions here only if you want automatic checks on restricted roles.
+          </p>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-4 items-end">
+          <div>
+            <label
+              htmlFor="auth-region"
+              className="block text-xs font-medium text-slate-700"
+            >
+              Country / Region
+            </label>
+            <input
+              id="auth-region"
+              type="text"
+              value={newAuthRegion}
+              onChange={(e) => setNewAuthRegion(e.target.value)}
+              placeholder="e.g. United States, EU"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="auth-type"
+              className="block text-xs font-medium text-slate-700"
+            >
+              Authorization Type
+            </label>
+            <select
+              id="auth-type"
+              value={newAuthType}
+              onChange={(e) => setNewAuthType(e.target.value as WorkAuthType)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              {Object.entries(WORK_AUTH_LABELS).map(([val, label]) => (
+                <option key={val} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={newAuthSponsor}
+                onChange={(e) => setNewAuthSponsor(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600"
+              />
+              Needs sponsor
+            </label>
+            <button
+              type="button"
+              onClick={addWorkAuthorization}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Add
+            </button>
+          </div>
+        </div>
+
+        {workAuthorizations.length > 0 ? (
+          <div className="space-y-1.5">
+            {workAuthorizations.map((auth, idx) => (
+              <div
+                key={`${auth.region}-${auth.authorization_type}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-900">
+                    {auth.region}
+                  </span>
+                  <span className="text-slate-600">
+                    {WORK_AUTH_LABELS[auth.authorization_type]}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      auth.requires_sponsorship
+                        ? "bg-amber-50 text-amber-800"
+                        : "bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {auth.requires_sponsorship
+                      ? "Requires sponsorship"
+                      : "No sponsorship needed"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeWorkAuthorization(idx)}
+                  className="text-rose-600 hover:text-rose-800 font-medium"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            No work authorizations declared yet.
+          </p>
+        )}
       </div>
 
       <div>
@@ -324,6 +618,7 @@ export function ProfileForm({
           className="block text-sm font-medium text-slate-700"
         >
           Skills &amp; Tools
+          <FieldFreshnessTag meta={fieldMetadata.skills} />
         </label>
         <div className="mt-1 flex gap-2">
           <input
