@@ -14,6 +14,7 @@ from src.schemas.assessment import (
 )
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.profile import CandidateProfile, WorkAuthorizationRecord
+from src.services.document_parser import compute_experience_durations
 from src.tools.deadline_checker import verify_deadline
 
 ENGINE_VERSION = "eligibility-engine-v1.0"
@@ -181,7 +182,7 @@ def _get_field_state(
         else DEFAULT_FRESHNESS_DAYS.get(field_name, 180)
     )
     raw_ts = (
-        (meta.verified_at or meta.updated_at)
+        (meta.verified_at or meta.confirmed_at or meta.updated_at)
         if meta is not None
         else candidate.profile_updated_at
     )
@@ -193,8 +194,14 @@ def _get_field_state(
     else:
         age_days = None
 
-    if meta is not None and meta.verification_status == "verified":
-        return "verified", age_days
+    if meta is not None:
+        # Strict safeguard: never treat an attribute as verified without a genuine verified_at timestamp
+        if meta.verification_status == "verified" and meta.verified_at:
+            return "verified", age_days
+        if meta.verification_status == "user_confirmed":
+            return "user_confirmed", age_days
+        if meta.verification_status == "document_extracted":
+            return "document_extracted", age_days
     return "user_provided", age_days
 
 
@@ -572,7 +579,7 @@ def evaluate_eligibility(
                     confidence="high",
                 )
             )
-        elif grad_state == "outdated":
+        elif grad_state in {"outdated", "document_extracted"}:
             tier1.append(
                 CriterionCheck(
                     requirement_id="t1_grad_year",
@@ -583,8 +590,12 @@ def evaluate_eligibility(
                     status="NEEDS_CONFIRMATION",
                     supporting_quote=grad_quote,
                     profile_field="graduation_year",
-                    profile_state="outdated",
-                    reason=f"Graduation year ({candidate.graduation_year}) matches, but was last updated {grad_age} days ago.",
+                    profile_state=grad_state,
+                    reason=(
+                        f"Graduation year ({candidate.graduation_year}) was extracted from a document and still needs confirmation."
+                        if grad_state == "document_extracted"
+                        else f"Graduation year ({candidate.graduation_year}) matches, but was last updated {grad_age} days ago."
+                    ),
                     confidence="medium",
                 )
             )
@@ -982,14 +993,20 @@ def evaluate_eligibility(
                     category="skill",
                     requirement_text=cleaned,
                     importance="mandatory",
-                    status="NEEDS_CONFIRMATION" if skills_state == "outdated" else "MATCHED",
+                    status=(
+                        "NEEDS_CONFIRMATION"
+                        if skills_state in {"outdated", "document_extracted"}
+                        else "MATCHED"
+                    ),
                     supporting_quote=quote,
                     profile_field="skills",
                     profile_state=skills_state,
                     reason=(
-                        f"Matched '{cleaned}', but profile skills have not been updated in {skills_age} days."
+                        f"Matched '{cleaned}' in unreviewed document extraction; confirm in Profile Verification Center."
+                        if skills_state == "document_extracted"
+                        else f"Matched '{cleaned}', but profile skills have not been updated in {skills_age} days."
                         if skills_state == "outdated"
-                        else f"Verified in student profile skills ({cleaned})."
+                        else f"Matched in student profile skills ({cleaned}; status={skills_state})."
                     ),
                     confidence="high",
                 )
@@ -1013,16 +1030,26 @@ def evaluate_eligibility(
 
     # Evaluate Years of Experience (routes to Tier 2 or Tier 3 depending on importance!)
     if opp.min_years_experience is not None and opp.min_years_experience > 0:
+        effective_exp_years = candidate.experience_years
+        if effective_exp_years is None and candidate.experience_records:
+            _, _, computed_years = compute_experience_durations(
+                candidate.experience_records, reference_date=now_utc.date()
+            )
+            effective_exp_years = computed_years
+
         exp_state, exp_age = _get_field_state(
-            candidate, "experience_years", candidate.experience_years is not None, now_utc
+            candidate,
+            "experience_years",
+            effective_exp_years is not None,
+            now_utc,
         )
         exp_quote = _find_quote(opp, {"experience_years"})
         importance = opp.experience_importance or "mandatory"
 
         if importance == "preferred":
             matched_pref_exp = (
-                candidate.experience_years is not None
-                and candidate.experience_years >= opp.min_years_experience
+                effective_exp_years is not None
+                and effective_exp_years >= opp.min_years_experience
             )
             tier3.append(
                 CriterionCheck(
@@ -1036,7 +1063,7 @@ def evaluate_eligibility(
                     profile_field="experience_years",
                     profile_state=exp_state,
                     reason=(
-                        f"Profile reports {candidate.experience_years} years (>= {opp.min_years_experience})."
+                        f"Profile reports {effective_exp_years} years (>= {opp.min_years_experience})."
                         if matched_pref_exp
                         else f"Preferred {opp.min_years_experience}+ years (not required for eligibility)."
                     ),
@@ -1060,7 +1087,12 @@ def evaluate_eligibility(
                 )
             )
         else:
-            if candidate.experience_years is None:
+            if effective_exp_years is None:
+                project_note = (
+                    f" Note: {len(candidate.project_records)} project record(s) listed, which provide practical context but do not count as formal employment years."
+                    if candidate.project_records
+                    else ""
+                )
                 tier2.append(
                     CriterionCheck(
                         requirement_id="t2_experience",
@@ -1072,11 +1104,11 @@ def evaluate_eligibility(
                         supporting_quote=exp_quote,
                         profile_field="experience_years",
                         profile_state="missing",
-                        reason=f"Role requires {opp.min_years_experience}+ years; add years of experience to your profile.",
+                        reason=f"Role requires {opp.min_years_experience}+ years; add years of experience or confirmed work history to your profile.{project_note}",
                         confidence="high",
                     )
                 )
-            elif candidate.experience_years < opp.min_years_experience:
+            elif effective_exp_years < opp.min_years_experience:
                 tier2.append(
                     CriterionCheck(
                         requirement_id="t2_experience",
@@ -1088,8 +1120,28 @@ def evaluate_eligibility(
                         supporting_quote=exp_quote,
                         profile_field="experience_years",
                         profile_state=exp_state,
-                        reason=f"Profile lists {candidate.experience_years} years, below required {opp.min_years_experience}+ years.",
+                        reason=f"Profile lists {effective_exp_years} years of formal/internship experience, below required {opp.min_years_experience}+ years.",
                         confidence="high",
+                    )
+                )
+            elif exp_state in {"outdated", "document_extracted"}:
+                tier2.append(
+                    CriterionCheck(
+                        requirement_id="t2_experience",
+                        tier="tier2_required",
+                        category="experience_years",
+                        requirement_text=f"Minimum {opp.min_years_experience}+ years of experience",
+                        importance="mandatory",
+                        status="NEEDS_CONFIRMATION",
+                        supporting_quote=exp_quote,
+                        profile_field="experience_years",
+                        profile_state=exp_state,
+                        reason=(
+                            "Experience was extracted from a document and still awaits student review/confirmation."
+                            if exp_state == "document_extracted"
+                            else f"Experience ({effective_exp_years}y) meets requirement, but was updated {exp_age} days ago."
+                        ),
+                        confidence="medium",
                     )
                 )
             else:
@@ -1100,18 +1152,31 @@ def evaluate_eligibility(
                         category="experience_years",
                         requirement_text=f"Minimum {opp.min_years_experience}+ years of experience",
                         importance="mandatory",
-                        status="NEEDS_CONFIRMATION" if exp_state == "outdated" else "MATCHED",
+                        status="MATCHED",
                         supporting_quote=exp_quote,
                         profile_field="experience_years",
                         profile_state=exp_state,
-                        reason=(
-                            f"Experience ({candidate.experience_years}y) meets requirement, but was updated {exp_age} days ago."
-                            if exp_state == "outdated"
-                            else f"Profile experience ({candidate.experience_years} years) meets {opp.min_years_experience}+ requirement."
-                        ),
+                        reason=f"Profile experience ({effective_exp_years} years, status={exp_state}) meets {opp.min_years_experience}+ requirement.",
                         confidence="high",
                     )
                 )
+
+    # Surface Project Records transparently in Tier 3 without counting as professional employment
+    if candidate.project_records:
+        tier3.append(
+            CriterionCheck(
+                requirement_id="t3_projects_evidence",
+                tier="tier3_preferred",
+                category="other",
+                requirement_text=f"Practical project portfolio ({len(candidate.project_records)} project(s))",
+                importance="preferred",
+                status="MATCHED",
+                profile_field="project_records",
+                profile_state="user_confirmed" if candidate.field_metadata.get("project_records") else "user_provided",
+                reason="Demonstrates applied technical experience (counted toward practical fit, not formal employment duration).",
+                confidence="high",
+            )
+        )
 
     # Evaluate Required Languages
     if opp.required_languages:
