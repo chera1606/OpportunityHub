@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
+import { listDocumentsAndEvidenceForUser } from "@/lib/services/document-service";
 import { getProfileForUser } from "@/lib/services/profile-service";
-import { ProfileForm } from "@/components/profile-form";
+import { ProfileWorkspace } from "@/components/profile-workspace";
 
 export default async function ProfilePage() {
   const session = await getServerCookieSession();
@@ -9,11 +10,18 @@ export default async function ProfilePage() {
     redirect("/login");
   }
 
-  const profile = await getProfileForUser(session.user.id);
+  const [profile, docCenter] = await Promise.all([
+    getProfileForUser(session.user.id),
+    listDocumentsAndEvidenceForUser(session.user.id),
+  ]);
 
   return (
-    <div className="max-w-3xl mx-auto">
-      <ProfileForm initialProfile={profile} />
+    <div className="max-w-4xl mx-auto">
+      <ProfileWorkspace
+        initialProfile={profile}
+        initialDocuments={docCenter.documents}
+        initialEvidences={docCenter.evidences}
+      />
     </div>
   );
 }
