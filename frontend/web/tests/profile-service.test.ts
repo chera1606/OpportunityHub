@@ -77,6 +77,11 @@ describe("profile-service", () => {
       linkedinUrl: null,
       cvFileName: null,
       cvText: "",
+      experienceYears: null,
+      workAuthorizations: [],
+      languages: [],
+      certifications: [],
+      fieldMetadata: {},
       updatedAt: now.toISOString(),
     });
   });
@@ -158,10 +163,66 @@ describe("profile-service", () => {
       github_url: "https://github.com/chera",
       cv_filename: "resume.txt",
       cv_summary: "Built FastAPI services.",
+      profile_updated_at: now.toISOString(),
     });
 
     expect(
       toFastApiCandidatePayload({ ...updated, targetRole: "   " }).target_role
     ).toBeNull();
+  });
+
+  it("preserves existing field_metadata timestamps for unchanged fields when skills update", async () => {
+    const staleDate = "2026-01-01T00:00:00.000Z";
+    const now = new Date("2026-12-05T12:00:00.000Z");
+    const existingAuths = [
+      {
+        region: "United States",
+        authorization_type: "citizen_or_pr",
+        requires_sponsorship: false,
+        verification_status: "user_provided",
+        updated_at: staleDate,
+      },
+    ];
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: "user_1",
+      name: "Chera",
+      email: "chera@example.com",
+      profile: {
+        graduationYear: 2027,
+        educationLevel: "Undergraduate",
+        targetRole: "Backend Intern",
+        location: "United States",
+        skillsJson: '["Python"]',
+        experienceYears: 1,
+        workAuthorizationsJson: JSON.stringify(existingAuths),
+        languagesJson: '["English"]',
+        certificationsJson: "[]",
+        fieldMetadataJson: JSON.stringify({
+          work_authorizations: {
+            verification_status: "user_provided",
+            updated_at: staleDate,
+          },
+        }),
+        updatedAt: now,
+      },
+    });
+    mockPrisma.$transaction.mockImplementation(async (ops: Promise<unknown>[]) =>
+      Promise.all(ops)
+    );
+    mockPrisma.user.update.mockResolvedValue({ id: "user_1" });
+    mockPrisma.candidateProfile.upsert.mockImplementation(
+      async ({ update }: { update: Record<string, unknown> }) => ({
+        ...update,
+        updatedAt: now,
+      })
+    );
+
+    const updated = await updateProfileForUser("user_1", {
+      skills: ["Python", "TypeScript"],
+    });
+
+    expect(updated.fieldMetadata.skills?.updated_at).toBeDefined();
+    expect(updated.fieldMetadata.skills?.updated_at).not.toBe(staleDate);
+    expect(updated.fieldMetadata.work_authorizations?.updated_at).toBe(staleDate);
   });
 });

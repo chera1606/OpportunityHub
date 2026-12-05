@@ -1,5 +1,30 @@
 export type OpportunityType = "internship" | "scholarship" | "fellowship" | "job";
 
+export type VerificationStatus = "verified" | "user_provided" | "unverified";
+
+export type WorkAuthType =
+    | "citizen_or_pr"
+    | "work_permit"
+    | "student_visa_work"
+    | "remote_contractor"
+    | "needs_sponsorship"
+    | "unknown";
+
+export interface WorkAuthorizationRecord {
+    region: string;
+    authorization_type: WorkAuthType;
+    requires_sponsorship: boolean;
+    verification_status: VerificationStatus;
+    updated_at?: string | null;
+}
+
+export interface ProfileFieldMetadata {
+    verification_status: VerificationStatus;
+    updated_at?: string | null;
+    verified_at?: string | null;
+    freshness_days?: number;
+}
+
 export interface CandidateProfilePayload {
     name: string;
     email?: string | null;
@@ -12,9 +37,30 @@ export interface CandidateProfilePayload {
     linkedin_url?: string | null;
     cv_filename?: string | null;
     cv_summary?: string | null;
+    experience_years?: number | null;
+    work_authorizations?: WorkAuthorizationRecord[];
+    languages?: string[];
+    certifications?: string[];
+    field_metadata?: Record<string, ProfileFieldMetadata>;
+    profile_updated_at?: string | null;
+}
+
+export interface ExtractedRequirement {
+    id: string;
+    text: string;
+    category: string;
+    tier: "tier1_hard" | "tier2_required" | "tier3_preferred";
+    importance: "mandatory" | "preferred" | "uncertain";
+    extracted_value?: string | null;
+    supporting_quote: string;
+    confidence: "high" | "medium" | "low";
+    source_location?: string | null;
 }
 
 export interface OpportunitySchema {
+    opportunity_id?: string | null;
+    external_id?: string | null;
+    fingerprint_key?: string | null;
     title: string;
     organization: string;
     opportunity_type: OpportunityType;
@@ -22,10 +68,107 @@ export interface OpportunitySchema {
     is_remote: boolean;
     location: string;
     mandatory_skills: string[];
+    preferred_skills?: string[];
     target_graduation_years: number[];
     source_url: string | null;
     source_name: string | null;
     description_summary: string | null;
+    published_at?: string | null;
+    extracted_at?: string | null;
+    schema_version?: number;
+    requirements?: ExtractedRequirement[];
+    eligible_countries?: string[];
+    excluded_countries?: string[];
+    work_authorization_required?: string | null;
+    sponsorship_offered?: boolean | null;
+    residency_required?: string | null;
+    min_graduation_year?: number | null;
+    max_graduation_year?: number | null;
+    required_education_levels?: string[];
+    employment_type?: string | null;
+    min_years_experience?: number | null;
+    required_languages?: string[];
+    required_certifications?: string[];
+    extraction_warnings?: string[];
+    extraction_failed?: boolean;
+}
+
+export type EligibilityOutcome =
+    | "ELIGIBLE"
+    | "POTENTIALLY_ELIGIBLE"
+    | "NOT_ELIGIBLE"
+    | "NEEDS_REVIEW";
+
+export type CriterionStatus =
+    | "MATCHED"
+    | "MISSING"
+    | "UNVERIFIED"
+    | "NEEDS_CONFIRMATION"
+    | "CONFLICT"
+    | "NOT_APPLICABLE";
+
+export type AssessmentCompleteness =
+    | "complete_structured"
+    | "partial_extraction"
+    | "legacy_minimal";
+
+export type ProfileFieldState =
+    | "verified"
+    | "user_provided"
+    | "missing"
+    | "outdated";
+
+export interface CriterionCheck {
+    requirement_id: string;
+    tier: "tier1_hard" | "tier2_required" | "tier3_preferred";
+    category: string;
+    requirement_text: string;
+    importance: "mandatory" | "preferred" | "uncertain";
+    status: CriterionStatus;
+    supporting_quote: string;
+    profile_field?: string | null;
+    profile_state: ProfileFieldState;
+    reason: string;
+    confidence: "high" | "medium" | "low";
+    source_location?: string | null;
+}
+
+export interface FitWeights {
+    mandatory_skills: number;
+    preferred_skills: number;
+    semantic_similarity: number;
+    role_alignment: number;
+}
+
+export interface FitComponentBreakdown {
+    mandatory_skill_coverage: number;
+    preferred_skill_coverage: number;
+    semantic_similarity: number;
+    role_alignment: number;
+}
+
+export interface FitAssessment {
+    score: number;
+    label: "High Alignment" | "Moderate Alignment" | "Low Alignment";
+    components: FitComponentBreakdown;
+    weights: FitWeights;
+    explanation: string;
+}
+
+export interface EligibilityReport {
+    outcome: EligibilityOutcome;
+    assessment_completeness: AssessmentCompleteness;
+    schema_version: number;
+    engine_version: string;
+    summary: string;
+    tier1_checks: CriterionCheck[];
+    tier2_checks: CriterionCheck[];
+    tier3_checks: CriterionCheck[];
+    blocking_reasons: string[];
+    confirmation_prompts: string[];
+    conflict_warnings: string[];
+    completeness_warnings: string[];
+    audit_trail: string[];
 }
 
 export interface ReActStep {
@@ -42,35 +185,44 @@ export interface AgentExecutionTrace {
 }
 
 export interface OpportunityRecommendation {
+    opportunity_id?: string | null;
+    external_id?: string | null;
     title: string;
     organization: string;
     opportunity_type: string;
     is_remote: boolean;
     location: string;
     mandatory_skills: string[];
+    preferred_skills?: string[];
     target_graduation_years: number[];
     source_url: string | null;
     source_name: string | null;
     description_summary: string | null;
     relevance_score: number;
     deadline: string | null;
-    deadline_status: "ACTIVE" | "EXPIRED" | "UNKNOWN" | string;
-    days_remaining: number;
+    deadline_status: "ACTIVE" | "EXPIRED" | "NO_DEADLINE" | "INVALID" | "UNKNOWN" | string;
+    days_remaining: number | null;
     is_eligible: boolean;
     matched_skills: string[];
     missing_skills: string[];
     reasoning: string;
+    eligibility?: EligibilityReport | null;
+    fit?: FitAssessment | null;
 }
 
 export interface AssessmentResult {
     candidate_name: string;
     opportunity_title: string;
+    opportunity_id?: string | null;
+    external_id?: string | null;
     is_eligible: boolean;
-    deadline_status: "ACTIVE" | "EXPIRED" | "UNKNOWN" | string;
-    days_remaining: number;
+    deadline_status: "ACTIVE" | "EXPIRED" | "NO_DEADLINE" | "INVALID" | "UNKNOWN" | string;
+    days_remaining: number | null;
     matched_skills: string[];
     missing_skills: string[];
     verdict_summary: string;
+    eligibility?: EligibilityReport | null;
+    fit?: FitAssessment | null;
     trace: AgentExecutionTrace;
 }
 

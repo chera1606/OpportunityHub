@@ -1,9 +1,48 @@
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
+
+ProfileVerificationStatus = Literal["verified", "user_provided", "missing"]
+WorkAuthType = Literal[
+    "citizen_or_pr",
+    "work_permit",
+    "student_visa_work",
+    "remote_contractor",
+    "needs_sponsorship",
+    "unknown",
+]
+
+
+class WorkAuthorizationRecord(BaseModel):
+    """Explicit country/region work authorization details provided by the student."""
+
+    region: str = Field(description="Country or region code/name (e.g. 'US', 'EU', 'ET', 'UK')")
+    authorization_type: WorkAuthType = Field(
+        default="unknown",
+        description="Legal work authorization status in that region",
+    )
+    requires_sponsorship: Optional[bool] = Field(
+        default=None,
+        description="True if employer visa sponsorship is required, False if authorized without sponsorship, None if unknown",
+    )
+    verification_status: ProfileVerificationStatus = Field(default="user_provided")
+    updated_at: Optional[str] = Field(default=None, description="ISO-8601 timestamp when last updated")
+
+
+class ProfileFieldMetadata(BaseModel):
+    """Per-field freshness and verification tracking metadata."""
+
+    verification_status: ProfileVerificationStatus = Field(default="user_provided")
+    updated_at: Optional[str] = Field(default=None, description="ISO-8601 timestamp of last field update")
+    verified_at: Optional[str] = Field(default=None, description="ISO-8601 timestamp of last verification")
+    freshness_days: int = Field(
+        default=180,
+        ge=1,
+        description="Threshold in days after which this field is considered outdated",
+    )
 
 
 class CandidateProfile(BaseModel):
-    """Represents a student or graduate applicant."""
+    """Represents a student or graduate applicant with per-field freshness metadata."""
 
     name: str = Field(description="Full name of the candidate")
     email: Optional[str] = Field(
@@ -38,4 +77,29 @@ class CandidateProfile(BaseModel):
     cv_summary: Optional[str] = Field(
         default=None,
         description="Optional CV text, coursework, or project bullets supplied by the student",
+    )
+    experience_years: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        description="Years of relevant professional or internship experience if provided",
+    )
+    work_authorizations: list[WorkAuthorizationRecord] = Field(
+        default_factory=list,
+        description="Explicit user-provided work authorizations by country/region; never inferred from location",
+    )
+    languages: list[str] = Field(
+        default_factory=list,
+        description="Languages spoken/written (e.g. ['English', 'Amharic'])",
+    )
+    certifications: list[str] = Field(
+        default_factory=list,
+        description="Verified or user-listed certifications",
+    )
+    field_metadata: dict[str, ProfileFieldMetadata] = Field(
+        default_factory=dict,
+        description="Per-field freshness and verification timestamps keyed by profile field name",
+    )
+    profile_updated_at: Optional[str] = Field(
+        default=None,
+        description="Fallback profile-wide update ISO timestamp when per-field metadata is absent",
     )

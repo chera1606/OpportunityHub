@@ -50,6 +50,9 @@ export interface SavedOpportunityDto {
   deadline: string | null;
   sourceUrl: string | null;
   sourceName: string | null;
+  opportunityId: string | null;
+  externalId: string | null;
+  lastOutcome: string | null;
   descriptionSummary: string | null;
   fitScore: number | null;
   eligibilityStatus: string | null;
@@ -81,6 +84,9 @@ export interface SaveOpportunityInput {
   deadline?: string | null;
   sourceUrl?: string | null;
   sourceName?: string | null;
+  opportunityId?: string | null;
+  externalId?: string | null;
+  lastOutcome?: string | null;
   descriptionSummary?: string | null;
   fitScore?: number | null;
   eligibilityStatus?: string | null;
@@ -109,6 +115,40 @@ export interface AnalyzeOpportunityInput {
   url?: string | null;
   rawText?: string | null;
   saveToIndex?: boolean;
+}
+
+export interface EligibilityOverrideDto {
+  id: string;
+  userId: string;
+  opportunityId: string;
+  title: string;
+  organization: string;
+  originalOutcome: string;
+  action: "OVERRIDE_SHOW" | "REVOKE_OVERRIDE";
+  reason: string;
+  createdAt: string;
+}
+
+export interface RecordEligibilityOverrideInput {
+  opportunityId: string;
+  title?: string;
+  organization?: string;
+  originalOutcome: string;
+  action: "OVERRIDE_SHOW" | "REVOKE_OVERRIDE";
+  reason?: string;
+}
+
+export interface EligibilityAssessmentHistoryDto {
+  id: string;
+  opportunityId: string;
+  title: string;
+  organization: string;
+  outcome: string;
+  fitScore: number;
+  completeness: string;
+  schemaVersion: number;
+  engineVersion: string;
+  evaluatedAt: string;
 }
 
 function assertPipelineStatus(value: string): PipelineStatus {
@@ -254,6 +294,9 @@ function toSavedOpportunityDto(row: {
   deadline?: string | null;
   sourceUrl?: string | null;
   sourceName?: string | null;
+  opportunityId?: string | null;
+  externalId?: string | null;
+  lastOutcome?: string | null;
   descriptionSummary?: string | null;
   fitScore?: number | null;
   eligibilityStatus?: string | null;
@@ -286,6 +329,9 @@ function toSavedOpportunityDto(row: {
     deadline: row.deadline ?? null,
     sourceUrl: row.sourceUrl ?? null,
     sourceName: row.sourceName ?? null,
+    opportunityId: row.opportunityId ?? null,
+    externalId: row.externalId ?? null,
+    lastOutcome: row.lastOutcome ?? null,
     descriptionSummary: row.descriptionSummary ?? null,
     fitScore: row.fitScore ?? null,
     eligibilityStatus: row.eligibilityStatus ?? null,
@@ -357,13 +403,88 @@ export async function collectForUser(
   );
 }
 
+async function recordAssessmentSnapshots(
+  userId: string,
+  profileSnapshot: unknown,
+  snapshots: Array<{
+    opportunityId: string;
+    externalId?: string | null;
+    sourceName?: string | null;
+    title: string;
+    organization: string;
+    outcome: string;
+    fitScore: number;
+    completeness: string;
+    schemaVersion: number;
+    engineVersion: string;
+    eligibilityReport: unknown;
+    fitReport: unknown;
+  }>
+): Promise<void> {
+  if (!prisma.eligibilityAssessmentRecord?.create || snapshots.length === 0) {
+    return;
+  }
+  const profileJson = JSON.stringify(profileSnapshot);
+  await Promise.all(
+    snapshots.map((snap) =>
+      prisma.eligibilityAssessmentRecord.create({
+        data: {
+          userId,
+          opportunityId: snap.opportunityId,
+          externalId: snap.externalId ?? null,
+          sourceName: snap.sourceName ?? null,
+          title: snap.title,
+          organization: snap.organization,
+          outcome: snap.outcome,
+          fitScore: snap.fitScore,
+          completeness: snap.completeness,
+          schemaVersion: snap.schemaVersion,
+          engineVersion: snap.engineVersion,
+          profileSnapshotJson: profileJson,
+          eligibilityReportJson: JSON.stringify(snap.eligibilityReport),
+          fitReportJson: JSON.stringify(snap.fitReport ?? null),
+        },
+      })
+    )
+  );
+}
+
 export async function discoverForUser(
   userId: string,
   topK = 5
 ): Promise<DiscoveryResult> {
-  const candidate = await loadReadyCandidatePayload(userId);
+  const profile = await getProfileForUser(userId);
+  if (!profile.targetRole.trim() && profile.skills.length === 0) {
+    throw new ServiceError(
+      400,
+      "Set a target role or at least one skill in your profile before running AI discovery.",
+      "PROFILE_INCOMPLETE"
+    );
+  }
+  const candidate = toFastApiCandidatePayload(profile);
   const clampedTopK = Math.min(Math.max(Math.trunc(topK), 1), 10);
-  return discoverOpportunities(candidate, clampedTopK);
+  const result = await discoverOpportunities(candidate, clampedTopK);
+
+  const snapshots = result.recommendations
+    .filter((rec) => rec.eligibility)
+    .map((rec) => ({
+      opportunityId:
+        rec.opportunity_id || `${rec.organization.toLowerCase()}::${rec.title.toLowerCase()}`,
+      externalId: rec.external_id ?? null,
+      sourceName: rec.source_name ?? null,
+      title: rec.title,
+      organization: rec.organization,
+      outcome: rec.eligibility!.outcome,
+      fitScore: rec.fit?.score ?? rec.relevance_score,
+      completeness: rec.eligibility!.assessment_completeness,
+      schemaVersion: rec.eligibility!.schema_version,
+      engineVersion: rec.eligibility!.engine_version,
+      eligibilityReport: rec.eligibility,
+      fitReport: rec.fit ?? null,
+    }));
+  await recordAssessmentSnapshots(userId, candidate, snapshots);
+
+  return result;
 }
 
 export async function analyzeForUser(
@@ -384,12 +505,39 @@ export async function analyzeForUser(
   const profile = await getProfileForUser(userId);
   const candidate = toFastApiCandidatePayload(profile);
 
-  return analyzeOpportunity({
+  const analysis = await analyzeOpportunity({
     url: url || null,
     raw_text: rawText || null,
     candidate,
     save_to_index: Boolean(input.saveToIndex),
   });
+
+  if (analysis.is_opportunity && analysis.opportunity && analysis.assessment?.eligibility) {
+    const opp = analysis.opportunity;
+    const assess = analysis.assessment;
+    const elig = assess.eligibility!;
+    await recordAssessmentSnapshots(userId, candidate, [
+      {
+        opportunityId:
+          assess.opportunity_id ||
+          opp.opportunity_id ||
+          `${opp.organization.toLowerCase()}::${opp.title.toLowerCase()}`,
+        externalId: assess.external_id ?? opp.external_id ?? null,
+        sourceName: opp.source_name ?? analysis.source_name ?? null,
+        title: opp.title,
+        organization: opp.organization,
+        outcome: elig.outcome,
+        fitScore: assess.fit?.score ?? 0,
+        completeness: elig.assessment_completeness,
+        schemaVersion: elig.schema_version,
+        engineVersion: elig.engine_version,
+        eligibilityReport: elig,
+        fitReport: assess.fit ?? null,
+      },
+    ]);
+  }
+
+  return analysis;
 }
 
 export async function listIndexedFeed(): Promise<IndexedOpportunitiesResponse> {
@@ -467,6 +615,9 @@ export async function saveOpportunityForUser(
       deadline: input.deadline ?? null,
       sourceUrl: input.sourceUrl ?? null,
       sourceName: input.sourceName ?? null,
+      opportunityId: input.opportunityId ?? null,
+      externalId: input.externalId ?? null,
+      lastOutcome: input.lastOutcome ?? null,
       descriptionSummary: input.descriptionSummary ?? null,
       fitScore: typeof input.fitScore === "number" ? input.fitScore : null,
       eligibilityStatus: input.eligibilityStatus ?? null,
@@ -484,6 +635,9 @@ export async function saveOpportunityForUser(
       deadline: input.deadline ?? undefined,
       sourceUrl: input.sourceUrl ?? undefined,
       sourceName: input.sourceName ?? undefined,
+      opportunityId: input.opportunityId ?? undefined,
+      externalId: input.externalId ?? undefined,
+      lastOutcome: input.lastOutcome ?? undefined,
       descriptionSummary: input.descriptionSummary ?? undefined,
       fitScore: typeof input.fitScore === "number" ? input.fitScore : undefined,
       eligibilityStatus: input.eligibilityStatus ?? undefined,
@@ -686,4 +840,118 @@ export async function deleteSavedOpportunity(
   if (result.count === 0) {
     throw new ServiceError(404, "Saved opportunity not found.", "NOT_FOUND");
   }
+}
+
+export async function recordEligibilityOverride(
+  userId: string,
+  input: RecordEligibilityOverrideInput
+): Promise<EligibilityOverrideDto> {
+  const opportunityId =
+    typeof input.opportunityId === "string" ? input.opportunityId.trim() : "";
+  if (!opportunityId) {
+    throw new ServiceError(400, "opportunityId is required.", "VALIDATION_ERROR");
+  }
+  if (input.action !== "OVERRIDE_SHOW" && input.action !== "REVOKE_OVERRIDE") {
+    throw new ServiceError(
+      400,
+      "action must be OVERRIDE_SHOW or REVOKE_OVERRIDE.",
+      "VALIDATION_ERROR"
+    );
+  }
+  const originalOutcome =
+    typeof input.originalOutcome === "string" ? input.originalOutcome.trim() : "";
+  if (!originalOutcome) {
+    throw new ServiceError(400, "originalOutcome is required.", "VALIDATION_ERROR");
+  }
+
+  const created = await prisma.eligibilityOverrideEvent.create({
+    data: {
+      userId,
+      opportunityId: opportunityId.slice(0, 128),
+      title: (input.title ?? "").trim().slice(0, 200),
+      organization: (input.organization ?? "").trim().slice(0, 200),
+      originalOutcome: originalOutcome.slice(0, 64),
+      action: input.action,
+      reason: (input.reason ?? "").trim().slice(0, 500),
+    },
+  });
+
+  return {
+    id: created.id,
+    userId: created.userId,
+    opportunityId: created.opportunityId,
+    title: created.title,
+    organization: created.organization,
+    originalOutcome: created.originalOutcome,
+    action: created.action as "OVERRIDE_SHOW" | "REVOKE_OVERRIDE",
+    reason: created.reason,
+    createdAt: created.createdAt.toISOString(),
+  };
+}
+
+export async function listActiveOverrides(userId: string): Promise<{
+  activeOpportunityIds: string[];
+  events: EligibilityOverrideDto[];
+}> {
+  if (!prisma.eligibilityOverrideEvent?.findMany) {
+    return { activeOpportunityIds: [], events: [] };
+  }
+  const rows = await prisma.eligibilityOverrideEvent.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 200,
+  });
+
+  const latestByOpp = new Map<string, string>();
+  const events: EligibilityOverrideDto[] = rows.map((row) => {
+    if (!latestByOpp.has(row.opportunityId)) {
+      latestByOpp.set(row.opportunityId, row.action);
+    }
+    return {
+      id: row.id,
+      userId: row.userId,
+      opportunityId: row.opportunityId,
+      title: row.title,
+      organization: row.organization,
+      originalOutcome: row.originalOutcome,
+      action: row.action as "OVERRIDE_SHOW" | "REVOKE_OVERRIDE",
+      reason: row.reason,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
+
+  const activeOpportunityIds = Array.from(latestByOpp.entries())
+    .filter(([, action]) => action === "OVERRIDE_SHOW")
+    .map(([oppId]) => oppId);
+
+  return { activeOpportunityIds, events };
+}
+
+export async function listAssessmentHistory(
+  userId: string,
+  opportunityId?: string
+): Promise<EligibilityAssessmentHistoryDto[]> {
+  if (!prisma.eligibilityAssessmentRecord?.findMany) {
+    return [];
+  }
+  const rows = await prisma.eligibilityAssessmentRecord.findMany({
+    where: {
+      userId,
+      ...(opportunityId ? { opportunityId } : {}),
+    },
+    orderBy: { evaluatedAt: "desc" },
+    take: 50,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    opportunityId: row.opportunityId,
+    title: row.title,
+    organization: row.organization,
+    outcome: row.outcome,
+    fitScore: row.fitScore,
+    completeness: row.completeness,
+    schemaVersion: row.schemaVersion,
+    engineVersion: row.engineVersion,
+    evaluatedAt: row.evaluatedAt.toISOString(),
+  }));
 }

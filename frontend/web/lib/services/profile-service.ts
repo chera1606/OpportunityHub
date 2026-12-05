@@ -1,6 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/http";
-import type { CandidateProfilePayload } from "@/lib/types/ai";
+import type {
+  CandidateProfilePayload,
+  ProfileFieldMetadata,
+  VerificationStatus,
+  WorkAuthType,
+  WorkAuthorizationRecord,
+} from "@/lib/types/ai";
 
 export interface CandidateProfileDto {
   userId: string;
@@ -15,6 +21,11 @@ export interface CandidateProfileDto {
   linkedinUrl: string | null;
   cvFileName: string | null;
   cvText: string;
+  experienceYears: number | null;
+  workAuthorizations: WorkAuthorizationRecord[];
+  languages: string[];
+  certifications: string[];
+  fieldMetadata: Record<string, ProfileFieldMetadata>;
   updatedAt: string;
 }
 
@@ -29,11 +40,33 @@ export interface UpdateProfileInput {
   linkedinUrl?: string | null;
   cvFileName?: string | null;
   cvText?: string;
+  experienceYears?: number | null;
+  workAuthorizations?: WorkAuthorizationRecord[];
+  languages?: string[];
+  certifications?: string[];
 }
 
-function parseSkillsJson(skillsJson: string): string[] {
+const VALID_WORK_AUTH_TYPES: readonly WorkAuthType[] = [
+  "citizen_or_pr",
+  "work_permit",
+  "student_visa_work",
+  "remote_contractor",
+  "needs_sponsorship",
+  "unknown",
+];
+
+const VALID_VERIFICATION_STATUSES: readonly VerificationStatus[] = [
+  "verified",
+  "user_provided",
+  "unverified",
+];
+
+function parseStringArrayJson(rawJson: string | null | undefined): string[] {
+  if (!rawJson) {
+    return [];
+  }
   try {
-    const parsed: unknown = JSON.parse(skillsJson);
+    const parsed: unknown = JSON.parse(rawJson);
     if (!Array.isArray(parsed)) {
       return [];
     }
@@ -41,6 +74,109 @@ function parseSkillsJson(skillsJson: string): string[] {
   } catch {
     return [];
   }
+}
+
+function parseWorkAuthsJson(rawJson: string | null | undefined): WorkAuthorizationRecord[] {
+  if (!rawJson) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is WorkAuthorizationRecord =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as WorkAuthorizationRecord).region === "string" &&
+        typeof (item as WorkAuthorizationRecord).authorization_type === "string" &&
+        typeof (item as WorkAuthorizationRecord).requires_sponsorship === "boolean"
+    );
+  } catch {
+    return [];
+  }
+}
+
+function parseFieldMetadataJson(
+  rawJson: string | null | undefined
+): Record<string, ProfileFieldMetadata> {
+  if (!rawJson) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const cleaned: Record<string, ProfileFieldMetadata> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const meta = val as ProfileFieldMetadata;
+        cleaned[key] = {
+          verification_status: VALID_VERIFICATION_STATUSES.includes(meta.verification_status)
+            ? meta.verification_status
+            : "user_provided",
+          updated_at: meta.updated_at ?? null,
+          verified_at: meta.verified_at ?? null,
+          ...(typeof meta.freshness_days === "number"
+            ? { freshness_days: meta.freshness_days }
+            : {}),
+        };
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function normalizeWorkAuthorizations(
+  input: unknown,
+  nowIso: string
+): WorkAuthorizationRecord[] {
+  if (!Array.isArray(input)) {
+    throw new ServiceError(
+      400,
+      "workAuthorizations must be an array of authorization records.",
+      "VALIDATION_ERROR"
+    );
+  }
+  return input.slice(0, 15).map((entry) => {
+    if (!entry || typeof entry !== "object") {
+      throw new ServiceError(
+        400,
+        "Each work authorization record must be an object.",
+        "VALIDATION_ERROR"
+      );
+    }
+    const record = entry as Partial<WorkAuthorizationRecord>;
+    const region = typeof record.region === "string" ? record.region.trim() : "";
+    if (!region) {
+      throw new ServiceError(
+        400,
+        "Work authorization region cannot be empty.",
+        "VALIDATION_ERROR"
+      );
+    }
+    const authType: WorkAuthType = VALID_WORK_AUTH_TYPES.includes(
+      record.authorization_type as WorkAuthType
+    )
+      ? (record.authorization_type as WorkAuthType)
+      : "unknown";
+    const verificationStatus: VerificationStatus = VALID_VERIFICATION_STATUSES.includes(
+      record.verification_status as VerificationStatus
+    )
+      ? (record.verification_status as VerificationStatus)
+      : "user_provided";
+    return {
+      region: region.slice(0, 80),
+      authorization_type: authType,
+      requires_sponsorship: Boolean(record.requires_sponsorship),
+      verification_status: verificationStatus,
+      updated_at: record.updated_at ?? nowIso,
+    };
+  });
 }
 
 function sanitizeHttpUrl(
@@ -71,11 +207,11 @@ function sanitizeHttpUrl(
   return trimmed;
 }
 
-export function normalizeSkills(skills: unknown): string[] {
-  if (!Array.isArray(skills)) {
+export function normalizeStringList(items: unknown, fieldName: string): string[] {
+  if (!Array.isArray(items)) {
     throw new ServiceError(
       400,
-      "skills must be an array of strings.",
+      `${fieldName} must be an array of strings.`,
       "VALIDATION_ERROR"
     );
   }
@@ -83,7 +219,7 @@ export function normalizeSkills(skills: unknown): string[] {
   const seen = new Set<string>();
   const cleaned: string[] = [];
 
-  for (const item of skills) {
+  for (const item of items) {
     if (typeof item !== "string") {
       continue;
     }
@@ -96,6 +232,53 @@ export function normalizeSkills(skills: unknown): string[] {
   }
 
   return cleaned;
+}
+
+export function normalizeSkills(skills: unknown): string[] {
+  return normalizeStringList(skills, "skills");
+}
+
+function mapProfileRowToDto(
+  user: { id: string; name: string; email: string },
+  profile: {
+    graduationYear: number;
+    educationLevel: string;
+    targetRole: string;
+    location?: string | null;
+    skillsJson: string;
+    githubUrl?: string | null;
+    linkedinUrl?: string | null;
+    cvFileName?: string | null;
+    cvText?: string | null;
+    experienceYears?: number | null;
+    workAuthorizationsJson?: string | null;
+    languagesJson?: string | null;
+    certificationsJson?: string | null;
+    fieldMetadataJson?: string | null;
+    updatedAt: Date;
+  }
+): CandidateProfileDto {
+  return {
+    userId: user.id,
+    name: user.name,
+    email: user.email,
+    graduationYear: profile.graduationYear,
+    educationLevel: profile.educationLevel,
+    targetRole: profile.targetRole,
+    location: profile.location ?? "",
+    skills: parseStringArrayJson(profile.skillsJson),
+    githubUrl: profile.githubUrl ?? null,
+    linkedinUrl: profile.linkedinUrl ?? null,
+    cvFileName: profile.cvFileName ?? null,
+    cvText: profile.cvText ?? "",
+    experienceYears:
+      typeof profile.experienceYears === "number" ? profile.experienceYears : null,
+    workAuthorizations: parseWorkAuthsJson(profile.workAuthorizationsJson),
+    languages: parseStringArrayJson(profile.languagesJson),
+    certifications: parseStringArrayJson(profile.certificationsJson),
+    fieldMetadata: parseFieldMetadataJson(profile.fieldMetadataJson),
+    updatedAt: profile.updatedAt.toISOString(),
+  };
 }
 
 export async function getProfileForUser(
@@ -121,21 +304,7 @@ export async function getProfileForUser(
       data: { userId: user.id },
     }));
 
-  return {
-    userId: user.id,
-    name: user.name,
-    email: user.email,
-    graduationYear: profile.graduationYear,
-    educationLevel: profile.educationLevel,
-    targetRole: profile.targetRole,
-    location: profile.location ?? "",
-    skills: parseSkillsJson(profile.skillsJson),
-    githubUrl: profile.githubUrl ?? null,
-    linkedinUrl: profile.linkedinUrl ?? null,
-    cvFileName: profile.cvFileName ?? null,
-    cvText: profile.cvText ?? "",
-    updatedAt: profile.updatedAt.toISOString(),
-  };
+  return mapProfileRowToDto(user, profile);
 }
 
 export async function updateProfileForUser(
@@ -143,6 +312,7 @@ export async function updateProfileForUser(
   input: UpdateProfileInput
 ): Promise<CandidateProfileDto> {
   const current = await getProfileForUser(userId);
+  const nowIso = new Date().toISOString();
 
   const nextName = input.name !== undefined ? input.name.trim() : current.name;
   if (!nextName) {
@@ -190,6 +360,41 @@ export async function updateProfileForUser(
   const nextSkills =
     input.skills !== undefined ? normalizeSkills(input.skills) : current.skills;
 
+  let nextExperienceYears = current.experienceYears;
+  if (input.experienceYears !== undefined) {
+    if (input.experienceYears === null) {
+      nextExperienceYears = null;
+    } else if (
+      typeof input.experienceYears !== "number" ||
+      Number.isNaN(input.experienceYears) ||
+      input.experienceYears < 0 ||
+      input.experienceYears > 60
+    ) {
+      throw new ServiceError(
+        400,
+        "experienceYears must be between 0 and 60.",
+        "VALIDATION_ERROR"
+      );
+    } else {
+      nextExperienceYears = Math.round(input.experienceYears * 10) / 10;
+    }
+  }
+
+  const nextWorkAuths =
+    input.workAuthorizations !== undefined
+      ? normalizeWorkAuthorizations(input.workAuthorizations, nowIso)
+      : current.workAuthorizations;
+
+  const nextLanguages =
+    input.languages !== undefined
+      ? normalizeStringList(input.languages, "languages")
+      : current.languages;
+
+  const nextCertifications =
+    input.certifications !== undefined
+      ? normalizeStringList(input.certifications, "certifications")
+      : current.certifications;
+
   const nextGithubUrl =
     input.githubUrl !== undefined
       ? sanitizeHttpUrl(input.githubUrl, "githubUrl")
@@ -206,6 +411,37 @@ export async function updateProfileForUser(
     input.cvText !== undefined
       ? String(input.cvText).slice(0, 12000)
       : current.cvText;
+
+  // Per-field freshness tracking: only refresh timestamps on fields that actually changed
+  const nextFieldMetadata: Record<string, ProfileFieldMetadata> = {
+    ...current.fieldMetadata,
+  };
+  const fieldDiffs: Array<[string, unknown, unknown]> = [
+    ["graduation_year", current.graduationYear, nextGradYear],
+    ["education_level", current.educationLevel, nextEducation],
+    ["target_role", current.targetRole, nextTargetRole],
+    ["location", current.location, nextLocation],
+    ["skills", current.skills, nextSkills],
+    ["experience_years", current.experienceYears, nextExperienceYears],
+    ["work_authorizations", current.workAuthorizations, nextWorkAuths],
+    ["languages", current.languages, nextLanguages],
+    ["certifications", current.certifications, nextCertifications],
+  ];
+
+  for (const [key, prevVal, nextVal] of fieldDiffs) {
+    const changed = JSON.stringify(prevVal) !== JSON.stringify(nextVal);
+    if (changed) {
+      const existingMeta = nextFieldMetadata[key];
+      nextFieldMetadata[key] = {
+        verification_status: "user_provided",
+        updated_at: nowIso,
+        verified_at: existingMeta?.verified_at ?? null,
+        ...(existingMeta?.freshness_days !== undefined
+          ? { freshness_days: existingMeta.freshness_days }
+          : {}),
+      };
+    }
+  }
 
   const [, updatedProfile] = await prisma.$transaction([
     prisma.user.update({
@@ -225,6 +461,11 @@ export async function updateProfileForUser(
         linkedinUrl: nextLinkedinUrl,
         cvFileName: nextCvFileName,
         cvText: nextCvText,
+        experienceYears: nextExperienceYears,
+        workAuthorizationsJson: JSON.stringify(nextWorkAuths),
+        languagesJson: JSON.stringify(nextLanguages),
+        certificationsJson: JSON.stringify(nextCertifications),
+        fieldMetadataJson: JSON.stringify(nextFieldMetadata),
       },
       update: {
         graduationYear: nextGradYear,
@@ -236,25 +477,19 @@ export async function updateProfileForUser(
         linkedinUrl: nextLinkedinUrl,
         cvFileName: nextCvFileName,
         cvText: nextCvText,
+        experienceYears: nextExperienceYears,
+        workAuthorizationsJson: JSON.stringify(nextWorkAuths),
+        languagesJson: JSON.stringify(nextLanguages),
+        certificationsJson: JSON.stringify(nextCertifications),
+        fieldMetadataJson: JSON.stringify(nextFieldMetadata),
       },
     }),
   ]);
 
-  return {
-    userId,
-    name: nextName,
-    email: current.email,
-    graduationYear: updatedProfile.graduationYear,
-    educationLevel: updatedProfile.educationLevel,
-    targetRole: updatedProfile.targetRole,
-    location: updatedProfile.location ?? "",
-    skills: parseSkillsJson(updatedProfile.skillsJson),
-    githubUrl: updatedProfile.githubUrl ?? null,
-    linkedinUrl: updatedProfile.linkedinUrl ?? null,
-    cvFileName: updatedProfile.cvFileName ?? null,
-    cvText: updatedProfile.cvText ?? "",
-    updatedAt: updatedProfile.updatedAt.toISOString(),
-  };
+  return mapProfileRowToDto(
+    { id: userId, name: nextName, email: current.email },
+    updatedProfile
+  );
 }
 
 export function toFastApiCandidatePayload(
@@ -272,5 +507,19 @@ export function toFastApiCandidatePayload(
     ...(profile.linkedinUrl ? { linkedin_url: profile.linkedinUrl } : {}),
     ...(profile.cvFileName ? { cv_filename: profile.cvFileName } : {}),
     ...(profile.cvText?.trim() ? { cv_summary: profile.cvText.trim() } : {}),
+    ...(profile.experienceYears !== null && profile.experienceYears !== undefined
+      ? { experience_years: profile.experienceYears }
+      : {}),
+    ...(profile.workAuthorizations.length > 0
+      ? { work_authorizations: profile.workAuthorizations }
+      : {}),
+    ...(profile.languages.length > 0 ? { languages: profile.languages } : {}),
+    ...(profile.certifications.length > 0
+      ? { certifications: profile.certifications }
+      : {}),
+    ...(Object.keys(profile.fieldMetadata).length > 0
+      ? { field_metadata: profile.fieldMetadata }
+      : {}),
+    profile_updated_at: profile.updatedAt,
   };
 }

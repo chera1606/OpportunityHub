@@ -14,6 +14,7 @@ class AssessmentEvalCase(BaseModel):
     candidate: CandidateProfile
     opportunity: OpportunitySchema
     expected_eligible: bool
+    expected_outcome: Optional[str] = None
     expected_deadline_status: str
     expected_missing_skills: list[str] = Field(default_factory=list)
     expected_tools: list[str] = Field(
@@ -59,8 +60,10 @@ GOLDEN_ASSESSMENT_CASES: list[AssessmentEvalCase] = [
             location="Remote",
             mandatory_skills=["Python", "SQL"],
             target_graduation_years=[2027, 2028],
+            schema_version=2,
         ),
         expected_eligible=True,
+        expected_outcome="ELIGIBLE",
         expected_deadline_status="ACTIVE",
     ),
     AssessmentEvalCase(
@@ -79,8 +82,10 @@ GOLDEN_ASSESSMENT_CASES: list[AssessmentEvalCase] = [
             location="London, UK",
             mandatory_skills=["Python", "PyTorch"],
             target_graduation_years=[2027],
+            schema_version=2,
         ),
         expected_eligible=False,
+        expected_outcome="NOT_ELIGIBLE",
         expected_deadline_status="EXPIRED",
     ),
     AssessmentEvalCase(
@@ -99,8 +104,10 @@ GOLDEN_ASSESSMENT_CASES: list[AssessmentEvalCase] = [
             location="Addis Ababa",
             mandatory_skills=["Python", "SQL"],
             target_graduation_years=[2027, 2028],
+            schema_version=2,
         ),
         expected_eligible=False,
+        expected_outcome="NOT_ELIGIBLE",
         expected_deadline_status="ACTIVE",
     ),
     AssessmentEvalCase(
@@ -119,8 +126,10 @@ GOLDEN_ASSESSMENT_CASES: list[AssessmentEvalCase] = [
             location="Remote",
             mandatory_skills=["Docker", "Kubernetes"],
             target_graduation_years=[2027],
+            schema_version=2,
         ),
         expected_eligible=False,
+        expected_outcome="NOT_ELIGIBLE",
         expected_deadline_status="ACTIVE",
         expected_missing_skills=["Kubernetes"],
     ),
@@ -140,8 +149,10 @@ GOLDEN_ASSESSMENT_CASES: list[AssessmentEvalCase] = [
             location="Remote",
             mandatory_skills=["React", "TypeScript"],
             target_graduation_years=[],
+            schema_version=2,
         ),
         expected_eligible=True,
+        expected_outcome="ELIGIBLE",
         expected_deadline_status="ACTIVE",
     ),
     AssessmentEvalCase(
@@ -160,8 +171,10 @@ GOLDEN_ASSESSMENT_CASES: list[AssessmentEvalCase] = [
             location="Remote",
             mandatory_skills=["Python", "SQL"],
             target_graduation_years=[2027],
+            schema_version=2,
         ),
         expected_eligible=True,
+        expected_outcome="ELIGIBLE",
         expected_deadline_status="ACTIVE",
     ),
 ]
@@ -184,6 +197,8 @@ def evaluate_assessment_case(
         result.deadline_status == case.expected_deadline_status,
         actual_missing == expected_missing,
     ]
+    if case.expected_outcome and result.eligibility is not None:
+        outcome_checks.append(result.eligibility.outcome == case.expected_outcome)
     outcome_passed = all(outcome_checks)
     passed = trajectory_passed and outcome_passed
 

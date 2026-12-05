@@ -15,11 +15,13 @@ model User {
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 
-  sessions           AuthSession[]
-  profile            CandidateProfile?
-  savedOpportunities SavedOpportunity[]
-  chatSessions       ChatSession[]
-  jobSources         JobSource[]
+  sessions            AuthSession[]
+  profile             CandidateProfile?
+  savedOpportunities  SavedOpportunity[]
+  chatSessions        ChatSession[]
+  jobSources          JobSource[]
+  eligibilityRecords  EligibilityAssessmentRecord[]
+  eligibilityOverrides EligibilityOverrideEvent[]
 }
 
 model AuthSession {
@@ -47,6 +49,11 @@ model CandidateProfile {
   linkedinUrl    String?
   cvFileName     String?
   cvText         String   @default("")
+  experienceYears        Float?
+  workAuthorizationsJson String   @default("[]")
+  languagesJson          String   @default("[]")
+  certificationsJson     String   @default("[]")
+  fieldMetadataJson      String   @default("{}")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -62,6 +69,9 @@ model SavedOpportunity {
   deadline           String?
   sourceUrl          String?
   sourceName         String?
+  opportunityId      String?
+  externalId         String?
+  lastOutcome        String?
   descriptionSummary String?
   fitScore           Float?
   eligibilityStatus  String?
@@ -115,4 +125,44 @@ model ChatSession {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model EligibilityAssessmentRecord {
+  id                    String   @id @default(cuid())
+  userId                String
+  opportunityId         String
+  externalId            String?
+  sourceName            String?
+  title                 String
+  organization          String
+  outcome               String
+  fitScore              Float
+  completeness          String
+  schemaVersion         Int      @default(2)
+  engineVersion         String   @default("eligibility-engine-v1.0")
+  profileSnapshotJson   String
+  eligibilityReportJson String
+  fitReportJson         String
+  evaluatedAt           DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, opportunityId, evaluatedAt])
+  @@index([userId, evaluatedAt])
+}
+
+model EligibilityOverrideEvent {
+  id              String   @id @default(cuid())
+  userId          String
+  opportunityId   String
+  title           String   @default("")
+  organization    String   @default("")
+  originalOutcome String
+  action          String
+  reason          String   @default("")
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, opportunityId, createdAt])
 }

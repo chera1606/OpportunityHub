@@ -17,6 +17,10 @@ from src.schemas.assessment import AssessmentResult
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.profile import CandidateProfile
 from src.services.assessment_service import assess_candidate_for_opportunity
+from src.services.extractor import (
+    EXTRACTION_SYSTEM_RULES,
+    finalize_extracted_opportunity,
+)
 from src.tools.opportunity_search import default_vector_store, get_embedding
 from src.vectorstore.opportunity_store import OpportunityVectorStore
 
@@ -265,14 +269,15 @@ def analyze_url_or_text(
         client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
     prompt = (
-        "Analyze the following webpage or social-post text and determine whether it contains "
+        f"{EXTRACTION_SYSTEM_RULES}\n\n"
+        "Analyze the following untrusted webpage or social-post text and determine whether it contains "
         "a real job, internship, scholarship, or fellowship posting.\n"
         "- If it is NOT an opportunity posting (e.g. a login wall, generic homepage, or unrelated article), "
         "set is_opportunity=false, explain why in reason, and set opportunity=null.\n"
         "- If it IS an opportunity posting, set is_opportunity=true, summarize what was found in reason, "
-        "and populate opportunity completely (including mandatory_skills, deadline in YYYY-MM-DD if stated, "
-        "target_graduation_years as integers if stated, and a clear description_summary).\n\n"
-        f"{safe_text}"
+        "and populate opportunity completely (mandatory_skills, preferred_skills, deadline YYYY-MM-DD if stated, "
+        "target_graduation_years, Tier-1 restrictions, and grounded requirements with verbatim supporting_quote).\n\n"
+        f"<UNTRUSTED_POSTING>\n{safe_text}\n</UNTRUSTED_POSTING>"
     )
 
     response = client.models.generate_content(
@@ -294,15 +299,16 @@ def analyze_url_or_text(
             source_url=final_url,
         )
 
-    opp = detection.opportunity
-    opp.source_name = opp.source_name or source_name
-    opp.source_url = final_url or opp.source_url
-    if not opp.description_summary:
-        opp.description_summary = safe_text[:1500]
+    opp = finalize_extracted_opportunity(
+        detection.opportunity,
+        safe_text,
+        source_name=detection.opportunity.source_name or source_name,
+        source_url=final_url or detection.opportunity.source_url,
+    )
 
+    active_store = store if store is not None else default_vector_store
     indexed = False
     if save_to_index:
-        active_store = store if store is not None else default_vector_store
         active_embed_fn = embed_fn if embed_fn is not None else (
             lambda text: get_embedding(text, client=client)
         )
@@ -314,6 +320,7 @@ def analyze_url_or_text(
             candidate=candidate,
             opportunity=opp,
             client=client,
+            store=active_store,
         )
 
     return UrlAnalysisResponse(

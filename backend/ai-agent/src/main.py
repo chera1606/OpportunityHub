@@ -121,7 +121,8 @@ def assess_candidate(request: AssessmentRequest):
     try:
         return assess_candidate_for_opportunity(
             candidate=request.candidate,
-            opportunity=request.opportunity
+            opportunity=request.opportunity,
+            store=default_vector_store,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Assessment failed: {str(e)}")
@@ -132,7 +133,8 @@ def discover_opportunities(request: DiscoveryRequest):
     try:
         return discover_and_assess_opportunities(
             candidate=request.candidate,
-            top_k=request.top_k
+            top_k=request.top_k,
+            store=default_vector_store,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
