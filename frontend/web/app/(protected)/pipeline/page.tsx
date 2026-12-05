@@ -20,6 +20,8 @@ export default async function PipelinePage() {
     opportunityType: row.opportunityType,
     deadline: row.deadline,
     sourceUrl: row.sourceUrl,
+    sourceName: row.sourceName,
+    descriptionSummary: row.descriptionSummary,
     fitScore: row.fitScore,
     eligibilityStatus: row.eligibilityStatus,
     rationale: row.rationale,

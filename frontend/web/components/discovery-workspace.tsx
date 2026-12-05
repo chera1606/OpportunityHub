@@ -1,32 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
+import type { JobSourceDto } from "@/lib/services/source-service";
 import type {
   CollectionReport,
   DiscoveryResult,
   IndexedOpportunitiesResponse,
   OpportunitySchema,
+  UrlAnalysisResponse,
 } from "@/lib/types/ai";
 import { TraceViewer } from "@/components/trace-viewer";
+import {
+  OpportunityDetailDrawer,
+  type OpportunityDetailData,
+} from "@/components/opportunity-detail-drawer";
 
 function makeOpportunityKey(title: string, organization: string): string {
   return `${title.trim().toLowerCase()}::${organization.trim().toLowerCase()}`;
 }
 
+type WorkspaceTab = "feed" | "analyze";
+
 export function DiscoveryWorkspace({
   profile,
   initialSavedKeys,
+  sources,
 }: {
   profile: CandidateProfileDto;
   initialSavedKeys: string[];
+  sources: JobSourceDto[];
 }) {
-  const [rssInput, setRssInput] = useState("");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("feed");
   const [collecting, setCollecting] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [loadingFeed, setLoadingFeed] = useState(false);
+
+  const [analyzeUrl, setAnalyzeUrl] = useState("");
+  const [analyzeText, setAnalyzeText] = useState("");
+  const [saveAnalyzedToIndex, setSaveAnalyzedToIndex] = useState(true);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<UrlAnalysisResponse | null>(
+    null
+  );
 
   const [collectionReport, setCollectionReport] = useState<CollectionReport | null>(
     null
@@ -37,33 +55,30 @@ export function DiscoveryWorkspace({
     () => new Set(initialSavedKeys)
   );
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<OpportunityDetailData | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const profileIncomplete =
     !profile.targetRole.trim() && profile.skills.length === 0;
+  const activeSources = sources.filter((src) => src.enabled);
 
   async function handleCollect() {
     setError(null);
     setCollecting(true);
     try {
-      const rssFeeds = rssInput
-        .split(",")
-        .map((url) => url.trim())
-        .filter(Boolean);
-
       const data = await apiFetch<{ report: CollectionReport }>(
         "/api/opportunities/collect",
         {
           method: "POST",
-          body: JSON.stringify({ limitPerSource: 3, rssFeeds }),
+          body: JSON.stringify({ limitPerSource: 3 }),
         }
       );
       setCollectionReport(data.report);
     } catch (err) {
       setError(
-        err instanceof BrowserApiError
-          ? err.message
-          : "Live collection failed."
+        err instanceof BrowserApiError ? err.message : "Live collection failed."
       );
     } finally {
       setCollecting(false);
@@ -84,9 +99,7 @@ export function DiscoveryWorkspace({
       setDiscoveryResult(data.result);
     } catch (err) {
       setError(
-        err instanceof BrowserApiError
-          ? err.message
-          : "AI discovery failed."
+        err instanceof BrowserApiError ? err.message : "AI discovery failed."
       );
     } finally {
       setDiscovering(false);
@@ -113,12 +126,45 @@ export function DiscoveryWorkspace({
     }
   }
 
+  async function handleAnalyzeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setAnalyzing(true);
+    setAnalysisResult(null);
+    try {
+      const data = await apiFetch<{ analysis: UrlAnalysisResponse }>(
+        "/api/opportunities/analyze",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            url: analyzeUrl.trim() || null,
+            rawText: analyzeText.trim() || null,
+            saveToIndex: saveAnalyzedToIndex,
+          }),
+        }
+      );
+      setAnalysisResult(data.analysis);
+    } catch (err) {
+      setError(
+        err instanceof BrowserApiError
+          ? err.rule
+            ? `${err.message} (${err.rule})`
+            : err.message
+          : "Could not analyze URL or posting text."
+      );
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
   async function handleSaveOpportunity(payload: {
     title: string;
     organization: string;
     opportunityType?: string;
     deadline?: string | null;
     sourceUrl?: string | null;
+    sourceName?: string | null;
+    descriptionSummary?: string | null;
     fitScore?: number | null;
     eligibilityStatus?: string | null;
     rationale?: string | null;
@@ -146,13 +192,17 @@ export function DiscoveryWorkspace({
     }
   }
 
+  const drawerKey = selectedDetail
+    ? makeOpportunityKey(selectedDetail.title, selectedDetail.organization)
+    : null;
+
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-semibold text-slate-900">
-              Opportunity Discovery
+              Opportunity Discovery &amp; Analyzer
             </h1>
             <p className="mt-1 text-sm text-slate-600">
               Target Role:{" "}
@@ -166,16 +216,45 @@ export function DiscoveryWorkspace({
               | {profile.skills.length} skills
             </p>
           </div>
-          <Link
-            href="/profile"
-            className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Edit Profile
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/sources"
+              className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Sources ({activeSources.length} active)
+            </Link>
+            <Link
+              href="/profile"
+              className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Edit Profile
+            </Link>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-medium text-slate-500 mr-1">
+            Active sources:
+          </span>
+          {activeSources.length === 0 ? (
+            <Link href="/sources" className="text-xs font-medium text-amber-700 underline">
+              None enabled - configure sources
+            </Link>
+          ) : (
+            activeSources.map((src) => (
+              <span
+                key={src.id}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {src.name}
+              </span>
+            ))
+          )}
         </div>
 
         {profileIncomplete ? (
-          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Your profile has no target role or skills yet.{" "}
             <Link href="/profile" className="font-semibold underline">
               Complete your profile
@@ -184,29 +263,43 @@ export function DiscoveryWorkspace({
           </div>
         ) : null}
 
-        <div className="mt-5 space-y-3">
-          <div>
-            <label
-              htmlFor="rss-feeds"
-              className="block text-xs font-medium uppercase tracking-wide text-slate-500"
-            >
-              Optional Custom RSS Feeds (comma-separated)
-            </label>
-            <input
-              id="rss-feeds"
-              type="text"
-              value={rssInput}
-              onChange={(e) => setRssInput(e.target.value)}
-              placeholder="https://example.com/jobs.rss"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
+        <div className="border-b border-slate-200 flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("feed");
+              setError(null);
+            }}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition ${
+              activeTab === "feed"
+                ? "border-indigo-600 text-indigo-700"
+                : "border-transparent text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Live Feed &amp; AI Match
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("analyze");
+              setError(null);
+            }}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition ${
+              activeTab === "analyze"
+                ? "border-indigo-600 text-indigo-700"
+                : "border-transparent text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Analyze URL or Post (LinkedIn / Telegram)
+          </button>
+        </div>
 
+        {activeTab === "feed" ? (
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={handleCollect}
-              disabled={collecting || profileIncomplete}
+              disabled={collecting || profileIncomplete || activeSources.length === 0}
               className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {collecting
@@ -232,14 +325,212 @@ export function DiscoveryWorkspace({
               {loadingFeed ? "Loading index..." : "Browse Vector Index"}
             </button>
           </div>
-        </div>
+        ) : (
+          <form onSubmit={handleAnalyzeSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="analyze-url"
+                className="block text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Job Webpage or Public Telegram Link (Optional)
+              </label>
+              <input
+                id="analyze-url"
+                type="url"
+                value={analyzeUrl}
+                onChange={(e) => setAnalyzeUrl(e.target.value)}
+                placeholder="https://careers.example.com/intern or https://t.me/s/channel/123"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="analyze-text"
+                className="block text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Or Paste Job Text (Best for LinkedIn / Telegram Afriwork Posts)
+              </label>
+              <textarea
+                id="analyze-text"
+                rows={4}
+                value={analyzeText}
+                onChange={(e) => setAnalyzeText(e.target.value)}
+                placeholder="Paste the job announcement text from LinkedIn, Afriwork Telegram, or any portal..."
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={saveAnalyzedToIndex}
+                  onChange={(e) => setSaveAnalyzedToIndex(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                Add extracted posting to searchable vector index
+              </label>
+
+              <button
+                type="submit"
+                disabled={analyzing || (!analyzeUrl.trim() && !analyzeText.trim())}
+                className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {analyzing ? "Analyzing posting..." : "Analyze & Check Eligibility"}
+              </button>
+            </div>
+          </form>
+        )}
 
         {error ? (
-          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
             {error}
           </div>
         ) : null}
       </section>
+
+      {analysisResult ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          {!analysisResult.is_opportunity || !analysisResult.opportunity ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="font-semibold">No job posting detected</p>
+              <p className="mt-1">{analysisResult.reason}</p>
+            </div>
+          ) : (
+            (() => {
+              const opp = analysisResult.opportunity;
+              const assess = analysisResult.assessment;
+              const key = makeOpportunityKey(opp.title, opp.organization);
+              const isSaved = savedKeys.has(key);
+
+              return (
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-slate-700">
+                          Source: {analysisResult.source_name}
+                        </span>
+                        {analysisResult.indexed ? (
+                          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                            Indexed in Vector Store
+                          </span>
+                        ) : null}
+                      </div>
+                      <h2 className="text-lg font-semibold text-slate-900">
+                        {opp.title}
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        {opp.organization} | {opp.location}
+                      </p>
+                    </div>
+
+                    {assess ? (
+                      <div className="flex flex-wrap gap-2">
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                            assess.is_eligible
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {assess.is_eligible ? "Eligible" : "Not Eligible"}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+                          {opp.deadline
+                            ? `${opp.deadline} (${assess.deadline_status})`
+                            : `Deadline: ${assess.deadline_status}`}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {assess ? (
+                    <p className="text-sm text-slate-700">{assess.verdict_summary}</p>
+                  ) : (
+                    <p className="text-sm text-slate-700">{analysisResult.reason}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedDetail({
+                          title: opp.title,
+                          organization: opp.organization,
+                          opportunityType: opp.opportunity_type,
+                          location: opp.location,
+                          isRemote: opp.is_remote,
+                          deadline: opp.deadline,
+                          deadlineStatus: assess?.deadline_status,
+                          daysRemaining: assess?.days_remaining,
+                          sourceUrl: opp.source_url,
+                          sourceName: opp.source_name ?? analysisResult.source_name,
+                          descriptionSummary: opp.description_summary,
+                          mandatorySkills: opp.mandatory_skills,
+                          matchedSkills: assess?.matched_skills,
+                          missingSkills: assess?.missing_skills,
+                          targetGraduationYears: opp.target_graduation_years,
+                          eligibilityStatus: assess
+                            ? assess.is_eligible
+                              ? "Eligible"
+                              : "Not Eligible"
+                            : null,
+                          reasoning: assess?.verdict_summary,
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      View Full Details
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSaved || savingKey === key}
+                      onClick={() =>
+                        handleSaveOpportunity({
+                          title: opp.title,
+                          organization: opp.organization,
+                          opportunityType: opp.opportunity_type,
+                          deadline: opp.deadline,
+                          sourceUrl: opp.source_url,
+                          sourceName: opp.source_name ?? analysisResult.source_name,
+                          descriptionSummary: opp.description_summary,
+                          eligibilityStatus: assess
+                            ? assess.is_eligible
+                              ? "Eligible"
+                              : "Not Eligible"
+                            : null,
+                          rationale: assess?.verdict_summary ?? analysisResult.reason,
+                        })
+                      }
+                      className={`rounded-lg px-4 py-2 text-xs font-medium transition ${
+                        isSaved
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                      }`}
+                    >
+                      {isSaved
+                        ? "Saved in Pipeline"
+                        : savingKey === key
+                          ? "Saving..."
+                          : "Save to Pipeline"}
+                    </button>
+                  </div>
+
+                  {assess ? (
+                    <TraceViewer
+                      trace={assess.trace}
+                      title="Eligibility Verification Trace"
+                    />
+                  ) : null}
+                </div>
+              );
+            })()
+          )}
+        </section>
+      ) : null}
 
       {collectionReport ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
@@ -301,6 +592,83 @@ export function DiscoveryWorkspace({
             </div>
           ) : null}
 
+          {collectionReport.collected_opportunities.length > 0 ? (
+            <div className="divide-y divide-slate-100 border-t border-slate-100 pt-2">
+              {collectionReport.collected_opportunities.map((opp) => {
+                const key = makeOpportunityKey(opp.title, opp.organization);
+                const isSaved = savedKeys.has(key);
+
+                return (
+                  <div
+                    key={`${opp.title}-${opp.organization}`}
+                    className="py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {opp.title}
+                        </span>
+                        {opp.source_name ? (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                            {opp.source_name}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {opp.organization} | {opp.location}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedDetail({
+                            title: opp.title,
+                            organization: opp.organization,
+                            opportunityType: opp.opportunity_type,
+                            location: opp.location,
+                            isRemote: opp.is_remote,
+                            deadline: opp.deadline,
+                            sourceUrl: opp.source_url,
+                            sourceName: opp.source_name,
+                            descriptionSummary: opp.description_summary,
+                            mandatorySkills: opp.mandatory_skills,
+                            targetGraduationYears: opp.target_graduation_years,
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        View Details
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSaved || savingKey === key}
+                        onClick={() =>
+                          handleSaveOpportunity({
+                            title: opp.title,
+                            organization: opp.organization,
+                            opportunityType: opp.opportunity_type,
+                            deadline: opp.deadline,
+                            sourceUrl: opp.source_url,
+                            sourceName: opp.source_name,
+                            descriptionSummary: opp.description_summary,
+                          })
+                        }
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                          isSaved
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-indigo-600 text-white hover:bg-indigo-700"
+                        }`}
+                      >
+                        {isSaved ? "Saved" : "Save"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
           {collectionReport.source_errors.length > 0 ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               Source warnings: {collectionReport.source_errors.join(" | ")}
@@ -333,6 +701,18 @@ export function DiscoveryWorkspace({
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        {rec.source_name ? (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-slate-700">
+                            Source: {rec.source_name}
+                          </span>
+                        ) : null}
+                        {rec.location ? (
+                          <span className="text-xs text-slate-500">
+                            {rec.is_remote ? "Remote" : rec.location}
+                          </span>
+                        ) : null}
+                      </div>
                       <h3 className="text-lg font-semibold text-slate-900">
                         {rec.title}
                       </h3>
@@ -402,13 +782,51 @@ export function DiscoveryWorkspace({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <Link
-                      href="/pipeline"
-                      className="text-xs font-medium text-slate-500 hover:text-slate-900"
-                    >
-                      View Pipeline
-                    </Link>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedDetail({
+                            title: rec.title,
+                            organization: rec.organization,
+                            opportunityType: rec.opportunity_type,
+                            location: rec.location,
+                            isRemote: rec.is_remote,
+                            deadline: rec.deadline,
+                            deadlineStatus: rec.deadline_status,
+                            daysRemaining: rec.days_remaining,
+                            sourceUrl: rec.source_url,
+                            sourceName: rec.source_name,
+                            descriptionSummary: rec.description_summary,
+                            mandatorySkills: rec.mandatory_skills,
+                            matchedSkills: rec.matched_skills,
+                            missingSkills: rec.missing_skills,
+                            targetGraduationYears: rec.target_graduation_years,
+                            fitScore: rec.relevance_score,
+                            eligibilityStatus: rec.is_eligible
+                              ? "Eligible"
+                              : "Not Eligible",
+                            reasoning: rec.reasoning,
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        View Full Details
+                      </button>
+
+                      {rec.source_url ? (
+                        <a
+                          href={rec.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-medium text-indigo-600 hover:underline"
+                        >
+                          Open Original Post
+                        </a>
+                      ) : null}
+                    </div>
+
                     <button
                       type="button"
                       disabled={isSaved || savingKey === key}
@@ -416,7 +834,11 @@ export function DiscoveryWorkspace({
                         handleSaveOpportunity({
                           title: rec.title,
                           organization: rec.organization,
+                          opportunityType: rec.opportunity_type,
                           deadline: rec.deadline,
+                          sourceUrl: rec.source_url,
+                          sourceName: rec.source_name,
+                          descriptionSummary: rec.description_summary,
                           fitScore: rec.relevance_score,
                           eligibilityStatus: rec.is_eligible
                             ? "Eligible"
@@ -451,11 +873,9 @@ export function DiscoveryWorkspace({
 
       {indexedFeed ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">
-              Indexed Opportunities ({indexedFeed.length})
-            </h2>
-          </div>
+          <h2 className="text-base font-semibold text-slate-900">
+            Indexed Opportunities ({indexedFeed.length})
+          </h2>
 
           {indexedFeed.length === 0 ? (
             <p className="text-sm text-slate-600">
@@ -473,49 +893,72 @@ export function DiscoveryWorkspace({
                     className="py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {opp.title}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold text-slate-900">
+                          {opp.title}
+                        </h3>
+                        {opp.source_name ? (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                            {opp.source_name}
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="text-xs text-slate-600">
                         {opp.organization} | {opp.opportunity_type} | {opp.location}
                         {opp.deadline ? ` | Deadline: ${opp.deadline}` : ""}
                       </p>
-                      {opp.source_url ? (
-                        <a
-                          href={opp.source_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1 inline-block text-xs text-indigo-600 hover:underline"
-                        >
-                          View Original Posting
-                        </a>
-                      ) : null}
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={isSaved || savingKey === key}
-                      onClick={() =>
-                        handleSaveOpportunity({
-                          title: opp.title,
-                          organization: opp.organization,
-                          opportunityType: opp.opportunity_type,
-                          deadline: opp.deadline,
-                          sourceUrl: opp.source_url,
-                        })
-                      }
-                      className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-medium ${
-                        isSaved
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "border border-slate-300 text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      {isSaved
-                        ? "Saved"
-                        : savingKey === key
-                          ? "Saving..."
-                          : "Save"}
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedDetail({
+                            title: opp.title,
+                            organization: opp.organization,
+                            opportunityType: opp.opportunity_type,
+                            location: opp.location,
+                            isRemote: opp.is_remote,
+                            deadline: opp.deadline,
+                            sourceUrl: opp.source_url,
+                            sourceName: opp.source_name,
+                            descriptionSummary: opp.description_summary,
+                            mandatorySkills: opp.mandatory_skills,
+                            targetGraduationYears: opp.target_graduation_years,
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        View Details
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSaved || savingKey === key}
+                        onClick={() =>
+                          handleSaveOpportunity({
+                            title: opp.title,
+                            organization: opp.organization,
+                            opportunityType: opp.opportunity_type,
+                            deadline: opp.deadline,
+                            sourceUrl: opp.source_url,
+                            sourceName: opp.source_name,
+                            descriptionSummary: opp.description_summary,
+                          })
+                        }
+                        className={`rounded-lg px-3.5 py-1.5 text-xs font-medium ${
+                          isSaved
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-indigo-600 text-white hover:bg-indigo-700"
+                        }`}
+                      >
+                        {isSaved
+                          ? "Saved"
+                          : savingKey === key
+                            ? "Saving..."
+                            : "Save"}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -523,6 +966,30 @@ export function DiscoveryWorkspace({
           )}
         </section>
       ) : null}
+
+      <OpportunityDetailDrawer
+        item={selectedDetail}
+        onClose={() => setSelectedDetail(null)}
+        isSaved={drawerKey ? savedKeys.has(drawerKey) : false}
+        saving={drawerKey !== null && savingKey === drawerKey}
+        onSave={
+          selectedDetail
+            ? () =>
+                handleSaveOpportunity({
+                  title: selectedDetail.title,
+                  organization: selectedDetail.organization,
+                  opportunityType: selectedDetail.opportunityType,
+                  deadline: selectedDetail.deadline,
+                  sourceUrl: selectedDetail.sourceUrl,
+                  sourceName: selectedDetail.sourceName,
+                  descriptionSummary: selectedDetail.descriptionSummary,
+                  fitScore: selectedDetail.fitScore,
+                  eligibilityStatus: selectedDetail.eligibilityStatus,
+                  rationale: selectedDetail.reasoning,
+                })
+            : undefined
+        }
+      />
     </div>
   );
 }

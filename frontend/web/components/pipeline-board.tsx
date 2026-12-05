@@ -6,6 +6,10 @@ import {
   PIPELINE_STATUSES,
   type PipelineStatus,
 } from "@/lib/types/pipeline";
+import {
+  OpportunityDetailDrawer,
+  type OpportunityDetailData,
+} from "@/components/opportunity-detail-drawer";
 
 export interface SavedOpportunityItem {
   id: string;
@@ -14,6 +18,8 @@ export interface SavedOpportunityItem {
   opportunityType: string;
   deadline: string | null;
   sourceUrl: string | null;
+  sourceName: string | null;
+  descriptionSummary: string | null;
   fitScore: number | null;
   eligibilityStatus: string | null;
   rationale: string | null;
@@ -38,6 +44,9 @@ export function PipelineBoard({
   const [editingNotesId, setEditingNotesId] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<OpportunityDetailData | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
@@ -128,6 +137,7 @@ export function PipelineBoard({
             organization: newOrg,
             deadline: newDeadline.trim() || null,
             sourceUrl: newUrl.trim() || null,
+            sourceName: "manual",
             status: "Discovered",
           }),
         }
@@ -281,6 +291,11 @@ export function PipelineBoard({
                       >
                         {item.status}
                       </span>
+                      {item.sourceName ? (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-slate-600">
+                          {item.sourceName}
+                        </span>
+                      ) : null}
                       {item.eligibilityStatus ? (
                         <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
                           {item.eligibilityStatus}
@@ -331,8 +346,29 @@ export function PipelineBoard({
                   <p className="text-sm text-slate-700">{item.rationale}</p>
                 ) : null}
 
-                {item.sourceUrl ? (
-                  <div>
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedDetail({
+                        title: item.title,
+                        organization: item.organization,
+                        opportunityType: item.opportunityType,
+                        deadline: item.deadline,
+                        sourceUrl: item.sourceUrl,
+                        sourceName: item.sourceName,
+                        descriptionSummary: item.descriptionSummary,
+                        fitScore: item.fitScore,
+                        eligibilityStatus: item.eligibilityStatus,
+                        reasoning: item.rationale,
+                      })
+                    }
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    View Details
+                  </button>
+
+                  {item.sourceUrl ? (
                     <a
                       href={item.sourceUrl}
                       target="_blank"
@@ -341,8 +377,8 @@ export function PipelineBoard({
                     >
                       Open Posting Link
                     </a>
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
 
                 <div className="pt-2 border-t border-slate-100">
                   {isEditingNotes ? (
@@ -397,6 +433,11 @@ export function PipelineBoard({
           })}
         </div>
       )}
+
+      <OpportunityDetailDrawer
+        item={selectedDetail}
+        onClose={() => setSelectedDetail(null)}
+      />
     </div>
   );
 }
