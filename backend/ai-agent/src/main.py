@@ -23,6 +23,11 @@ from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.discovery_service import discover_and_assess_opportunities
 from src.services.chat_service import handle_chat_turn, default_session_store
+from src.services.prep_service import (
+    ApplicationPrepPack,
+    PrepareApplicationRequest,
+    prepare_application_pack,
+)
 from src.services.url_analyzer import UrlAnalysisResponse, analyze_url_or_text
 from src.tools.opportunity_search import default_vector_store, get_embedding
 
@@ -230,3 +235,17 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
 def list_indexed_opportunities():
     items = default_vector_store.list_all()
     return {"total": len(items), "opportunities": items}
+
+
+@app.post("/api/v1/prepare", response_model=ApplicationPrepPack)
+def prepare_application(request: PrepareApplicationRequest):
+    try:
+        return prepare_application_pack(request)
+    except GuardrailViolation as gv:
+        raise HTTPException(
+            status_code=400, detail={"rule": gv.rule, "message": str(gv)}
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Application preparation failed: {str(e)}"
+        )
