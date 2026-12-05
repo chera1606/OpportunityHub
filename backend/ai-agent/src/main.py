@@ -3,7 +3,15 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from src.collectors.pipeline import CollectionReport, collect_opportunities_for_candidate
-from src.collectors.sources import ArbeitnowSource, BaseOpportunitySource, RemotiveSource, RssFeedSource
+from src.collectors.sources import (
+    ArbeitnowSource,
+    BUILTIN_SOURCE_CATALOG,
+    BaseOpportunitySource,
+    RemoteOkSource,
+    RemotiveSource,
+    RssFeedSource,
+    TheMuseSource,
+)
 from src.guardrails.safety import GuardrailViolation
 from src.schemas.profile import CandidateProfile
 from src.schemas.opportunity import OpportunitySchema
@@ -15,6 +23,7 @@ from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.discovery_service import discover_and_assess_opportunities
 from src.services.chat_service import handle_chat_turn, default_session_store
+from src.services.url_analyzer import UrlAnalysisResponse, analyze_url_or_text
 from src.tools.opportunity_search import default_vector_store, get_embedding
 
 app = FastAPI(
@@ -58,9 +67,32 @@ class IngestOpportunityResponse(BaseModel):
 class CollectOpportunitiesRequest(BaseModel):
     candidate: CandidateProfile
     limit_per_source: int = Field(default=3, ge=1, le=10)
+    enabled_sources: Optional[list[str]] = Field(
+        default=None,
+        description="Built-in source keys to query (remotive, arbeitnow, themuse, remoteok). None uses all."
+    )
     rss_feeds: list[str] = Field(
         default_factory=list,
-        description="Optional custom RSS 2.0 feed URLs to include in collection"
+        description="Optional custom RSS 2.0 or Atom feed URLs to include in collection"
+    )
+
+
+class AnalyzeOpportunityRequest(BaseModel):
+    url: Optional[str] = Field(
+        default=None,
+        description="Optional public job posting URL to fetch and analyze"
+    )
+    raw_text: Optional[str] = Field(
+        default=None,
+        description="Optional pasted posting text (LinkedIn, Telegram Afriwork, etc.)"
+    )
+    candidate: Optional[CandidateProfile] = Field(
+        default=None,
+        description="Optional candidate profile for deterministic eligibility assessment"
+    )
+    save_to_index: bool = Field(
+        default=False,
+        description="Set True to store extracted opportunity in the persistent vector index"
     )
 
 
@@ -142,10 +174,45 @@ def ingest_opportunity(request: IngestOpportunityRequest):
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
 
 
+@app.get("/api/v1/sources")
+def list_builtin_sources():
+    return {"sources": BUILTIN_SOURCE_CATALOG}
+
+
+@app.post("/api/v1/analyze", response_model=UrlAnalysisResponse)
+def analyze_opportunity(request: AnalyzeOpportunityRequest):
+    try:
+        return analyze_url_or_text(
+            url=request.url,
+            raw_text=request.raw_text,
+            candidate=request.candidate,
+            save_to_index=request.save_to_index,
+        )
+    except GuardrailViolation as gv:
+        raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+
 @app.post("/api/v1/collect", response_model=CollectionReport)
 def collect_opportunities(request: CollectOpportunitiesRequest):
     try:
-        sources: list[BaseOpportunitySource] = [RemotiveSource(), ArbeitnowSource()]
+        builtin_registry: dict[str, type[BaseOpportunitySource]] = {
+            "remotive": RemotiveSource,
+            "arbeitnow": ArbeitnowSource,
+            "themuse": TheMuseSource,
+            "remoteok": RemoteOkSource,
+        }
+        selected_keys = (
+            [key.strip().lower() for key in request.enabled_sources]
+            if request.enabled_sources is not None
+            else list(builtin_registry.keys())
+        )
+        sources: list[BaseOpportunitySource] = [
+            builtin_registry[key]()
+            for key in selected_keys
+            if key in builtin_registry
+        ]
         for url in request.rss_feeds:
             if url.strip():
                 sources.append(RssFeedSource(feed_url=url.strip()))
