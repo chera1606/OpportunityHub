@@ -9,11 +9,12 @@
 
 OpportunityHub is a 2-tier full-stack platform designed with strict separation between user/application state and AI reasoning:
 
-1. **Live Profile-Driven Collector:** Expands a candidate's target role and skills to fetch postings from Remotive, Arbeitnow, and custom RSS feeds, extract structured schemas, and deduplicate into a persistent vector index.
-2. **Deterministic Eligibility Verification:** Evaluates deadlines and mandatory criteria (`verify_deadline`, `check_student_eligibility`) with auditable execution traces instead of LLM guesswork.
-3. **Multi-Turn AI Career Chat:** Supports follow-up questions with sliding-window memory, prompt-injection guardrails, and expandable tool traces.
-4. **Application Pipeline Tracker:** Tracks saved opportunities from `Discovered` -> `Ready` -> `Submitted` with personal notes.
-5. **Mobile & Telegram-Ready BFF:** All business logic lives in `frontend/web/lib/services/` behind standard JSON REST endpoints (`/api/*`) supporting both `HttpOnly` web cookies and `Authorization: Bearer <token>` headers.
+1. **Live Profile-Driven Collector:** Expands a candidate's target role and skills to fetch postings from Remotive, Arbeitnow, The Muse, RemoteOK, and custom RSS/Atom feeds, extract structured schemas with provenance, and deduplicate into a persistent vector index.
+2. **SSRF-Safe URL & Post Analyzer:** Paste any public job link or raw post text (e.g. LinkedIn or Telegram Afriwork) to detect whether a real job is posted, extract full details, and check eligibility against your profile.
+3. **Deterministic Eligibility Verification:** Evaluates deadlines and mandatory criteria (`verify_deadline`, `check_student_eligibility`) with auditable execution traces instead of LLM guesswork.
+4. **Multi-Turn AI Career Chat:** Supports follow-up questions with sliding-window memory, prompt-injection guardrails, and expandable tool traces.
+5. **Application Pipeline Tracker & Job Details Drawer:** Inspect full posting summaries and source links in a slide-over drawer and track applications from `Discovered` -> `Ready` -> `Submitted`.
+6. **Mobile & Telegram-Ready BFF:** All business logic lives in `frontend/web/lib/services/` behind standard JSON REST endpoints (`/api/*`) supporting both `HttpOnly` web cookies and `Authorization: Bearer <token>` headers.
 
 ---
 
@@ -50,11 +51,11 @@ OpportunityHub/
 ├── backend/
 │   └── ai-agent/               # Python + FastAPI AI microservice (port 8000)
 │       ├── src/
-│       │   ├── collectors/     # Remotive, Arbeitnow, RSS feed adapters & pipeline
+│       │   ├── collectors/     # Remotive, Arbeitnow, The Muse, RemoteOK, RSS/Atom & pipeline
 │       │   ├── guardrails/     # OWASP prompt-injection & loop limits
 │       │   ├── memory/         # Sliding-window SessionStore
 │       │   ├── schemas/        # Pydantic v2 models
-│       │   ├── services/       # Extraction, assessment, discovery, chat
+│       │   ├── services/       # Extraction, assessment, discovery, chat, SSRF-safe URL analyzer
 │       │   ├── tools/          # Deadline, eligibility, semantic search tools
 │       │   ├── vectorstore/    # Persistent SQLite vector index
 │       │   └── main.py         # FastAPI application
@@ -62,8 +63,8 @@ OpportunityHub/
 ├── frontend/
 │   └── web/                    # Next.js 16 App Router UI + BFF (port 3000)
 │       ├── app/
-│       │   ├── (protected)/    # Auth-guarded pages: /dashboard, /pipeline, /chat, /profile
-│       │   ├── api/            # JSON REST endpoints (/api/auth/*, /api/profile, /api/opportunities/*, /api/chat/*)
+│       │   ├── (protected)/    # Auth-guarded pages: /dashboard, /sources, /pipeline, /chat, /profile
+│       │   ├── api/            # JSON REST endpoints (/api/auth/*, /api/profile, /api/sources/*, /api/opportunities/*, /api/chat/*)
 │       │   ├── login/          # Sign-in and registration page
 │       │   └── page.tsx        # Landing page
 │       ├── components/         # Reusable React UI components

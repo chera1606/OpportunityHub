@@ -35,9 +35,10 @@ OpportunityHub is built as a **2-Tier Architecture** with strict boundary enforc
                                   v
 +-------------------------------------------------------------------+
 |             Tier 1: frontend/web (Next.js 16 BFF + UI)            |
-|  - App Router UI: /, /login, /dashboard, /pipeline, /chat, /profile
-|  - JSON REST API: /api/auth/*, /api/profile, /api/opportunities/* |
-|                   /api/chat/*                                     |
+|  - App Router UI: /, /login, /dashboard, /sources, /pipeline,     |
+|                   /chat, /profile (Collapsible Left Sidebar)      |
+|  - JSON REST API: /api/auth/*, /api/profile, /api/sources/*,      |
+|                   /api/opportunities/*, /api/chat/*               |
 |  - Domain Services: lib/services/* (scrypt + SHA-256 sessions)    |
 |  - Persistence: Prisma ORM -> SQLite (dev.db)                     |
 +---------------------------------+---------------------------------+
@@ -47,12 +48,15 @@ OpportunityHub is built as a **2-Tier Architecture** with strict boundary enforc
 +-------------------------------------------------------------------+
 |          Tier 2: backend/ai-agent (Python + FastAPI)              |
 |  - Endpoints: /health, /extract, /assess, /discover, /chat,       |
-|               /opportunities/ingest, /collect, /opportunities     |
+|               /analyze, /sources, /opportunities/ingest,          |
+|               /collect, /opportunities                            |
 |  - Gemini LLM + Structured Pydantic v2 Extraction                 |
+|  - SSRF-Safe URL & Post Analyzer (url_analyzer.py)                |
 |  - Deterministic Tools: verify_deadline, check_student_eligibility|
 |  - OWASP Guardrails + ReAct Loop Limits (maximum_remote_calls=8)  |
 |  - Persistent SQLite Vector Store (gemini-embedding-001 + SHA-256)|
-|  - Profile-Driven Collector (Remotive, Arbeitnow, RSS Feeds)      |
+|  - Profile-Driven Collector (Remotive, Arbeitnow, The Muse,       |
+|                              RemoteOK, RSS/Atom Feeds)            |
 +-------------------------------------------------------------------+
 ```
 
@@ -64,17 +68,18 @@ OpportunityHub is built as a **2-Tier Architecture** with strict boundary enforc
 * **Stack:** Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, Prisma ORM (SQLite), Vitest.
 * **Key Modules:**
   * `lib/auth/`: `scrypt` password hashing (`timingSafeEqual`), SHA-256 hashed `AuthSession` store, `HttpOnly` cookie and `Bearer` token helpers.
-  * `lib/services/`: `auth-service.ts`, `profile-service.ts`, `opportunity-service.ts`, `chat-service.ts`.
+  * `lib/services/`: `auth-service.ts`, `profile-service.ts`, `source-service.ts`, `opportunity-service.ts`, `chat-service.ts`.
   * `lib/ai-client.ts`: Server-only typed FastAPI HTTP client with explicit `AbortSignal.timeout()` and normalized `AiServiceError`.
   * `app/api/`: Thin JSON Route Handlers delegating to `lib/services/*` with `requireAuth()` and `errorResponse()`.
-  * `app/(protected)/`: `<Suspense>`-guarded workspace routes (`/dashboard`, `/pipeline`, `/chat`, `/profile`).
+  * `app/(protected)/`: `<Suspense>`-guarded workspace routes (`/dashboard`, `/sources`, `/pipeline`, `/chat`, `/profile`) inside a collapsible left sidebar shell.
 * **Database Models (`prisma/schema.prisma`):**
-  * `User`, `AuthSession`, `CandidateProfile`, `SavedOpportunity` (`Discovered` -> `Ready` -> `Submitted`), `ChatSession` (mapping user ownership to FastAPI `externalSessionId`).
+  * `User`, `AuthSession`, `CandidateProfile`, `JobSource`, `SavedOpportunity` (`Discovered` -> `Ready` -> `Submitted`), `ChatSession` (mapping user ownership to FastAPI `externalSessionId`).
 
 ### 3.2 Internal AI Service (`backend/ai-agent`)
 * **Stack:** Python 3.13, FastAPI, Pydantic v2, Google Gemini API (`google-genai`), SQLite vector index, `pytest`.
 * **Responsibilities:**
-  * Extracts structured `OpportunitySchema` records from raw text and live feeds (`RemotiveSource`, `ArbeitnowSource`, `RssFeedSource`).
+  * Extracts structured `OpportunitySchema` records (with `source_name` and `description_summary`) from raw text and live feeds (`RemotiveSource`, `ArbeitnowSource`, `TheMuseSource`, `RemoteOkSource`, `RssFeedSource` for RSS 2.0/Atom).
+  * Analyzes user-submitted public URLs and pasted LinkedIn/Telegram postings via SSRF-safe `url_analyzer.py` (blocking loopback/private/metadata IPs and validating redirects).
   * Indexes and deduplicates embeddings via SHA-256 content hashes with SQL pre-filtering.
   * Runs multi-turn conversational ReAct tool loops (`SessionStore` sliding-window memory) and returns auditable `AgentExecutionTrace` steps.
   * Enforces prompt-injection guardrails (`GuardrailViolation` -> HTTP `400`).

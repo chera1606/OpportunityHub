@@ -37,12 +37,12 @@
 - [x] Expose `/health`, `/api/v1/extract`, `/api/v1/assess`, `/api/v1/discover`, `/api/v1/chat`, `/api/v1/chat/{session_id}`, `/api/v1/opportunities/ingest`, `/api/v1/collect`, and `/api/v1/opportunities`.
 
 ### Phase 7: 2-Tier Web App & Mobile-Ready BFF (`frontend/web`)
-- [x] Scaffold Next.js 16 (App Router, TypeScript, Tailwind CSS v4) + Prisma SQLite (`User`, `AuthSession`, `CandidateProfile`, `SavedOpportunity`, `ChatSession`).
+- [x] Scaffold Next.js 16 (App Router, TypeScript, Tailwind CSS v4) + Prisma SQLite (`User`, `AuthSession`, `CandidateProfile`, `JobSource`, `SavedOpportunity`, `ChatSession`).
 - [x] Build server-only typed FastAPI gateway (`lib/ai-client.ts`) and Prisma singleton (`lib/prisma.ts`).
 - [x] Implement `scrypt` password hashing and dual `HttpOnly` cookie + `Bearer` token authentication (`/api/auth/*`).
-- [x] Implement candidate profile, opportunity collection/discovery, pipeline tracker (`Discovered` -> `Ready` -> `Submitted`), and multi-turn chat services + JSON Route Handlers (`/api/*`).
-- [x] Add Vitest unit test suite covering auth primitives, FastAPI error/timeout handling, profile mapping, pipeline tenant isolation, and chat guardrail behavior.
-- [x] Build Next.js App Router UI: landing (`/`), login/register (`/login`), protected workspace shell (`(protected)/layout.tsx`), profile editor (`/profile`), discovery dashboard (`/dashboard`), pipeline board (`/pipeline`), and AI chat with tool trace viewer (`/chat`).
+- [x] Implement candidate profile, customizable job sources, SSRF-safe URL/post analyzer, opportunity collection/discovery, pipeline tracker (`Discovered` -> `Ready` -> `Submitted`), and multi-turn chat services + JSON Route Handlers (`/api/*`).
+- [x] Add Vitest unit test suite covering auth primitives, FastAPI error/timeout handling, source validation, profile mapping, pipeline tenant isolation, and chat guardrail behavior.
+- [x] Build Next.js App Router UI with a collapsible left sidebar shell, slide-over job details drawer, landing (`/`), login/register (`/login`), profile editor (`/profile`), discovery & URL analyzer dashboard (`/dashboard`), job sources manager (`/sources`), pipeline board (`/pipeline`), and AI chat with tool trace viewer (`/chat`).
 
 ---
 
