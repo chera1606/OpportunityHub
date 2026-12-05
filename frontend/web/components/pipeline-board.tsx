@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import { getDeadlineSummary, type DeadlineUrgency } from "@/lib/deadline-utils";
@@ -1017,6 +1018,73 @@ export function PipelineBoard({
                           </span>
                         </div>
 
+                        {prep.eligibility_preflight ? (
+                          <div
+                            className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                              prep.eligibility_preflight.outcome ===
+                              "NOT_ELIGIBLE"
+                                ? "border-rose-200 bg-rose-50 text-rose-950"
+                                : prep.eligibility_preflight.outcome ===
+                                    "ELIGIBLE"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+                                  : "border-amber-200 bg-amber-50 text-amber-950"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold">
+                                Eligibility Pre-Flight:{" "}
+                                {prep.eligibility_preflight.outcome ===
+                                "NOT_ELIGIBLE"
+                                  ? "Mandatory Blocker Detected"
+                                  : prep.eligibility_preflight.outcome ===
+                                      "ELIGIBLE"
+                                    ? "Ready to Prepare"
+                                    : "Verification Recommended"}
+                              </span>
+                              {prep.eligibility_preflight.outcome !==
+                              "ELIGIBLE" ? (
+                                <Link
+                                  href="/profile"
+                                  className="font-medium underline hover:opacity-80"
+                                >
+                                  Review Profile & Verification →
+                                </Link>
+                              ) : null}
+                            </div>
+                            <p>{prep.eligibility_preflight.advice}</p>
+                            {prep.eligibility_preflight.blocking_reasons
+                              .length > 0 ? (
+                              <ul className="list-disc pl-4 space-y-0.5 font-medium">
+                                {prep.eligibility_preflight.blocking_reasons.map(
+                                  (reason) => (
+                                    <li key={reason}>{reason}</li>
+                                  )
+                                )}
+                              </ul>
+                            ) : null}
+                            {prep.eligibility_preflight.confirmation_prompts
+                              .length > 0 ? (
+                              <ul className="list-disc pl-4 space-y-0.5">
+                                {prep.eligibility_preflight.confirmation_prompts.map(
+                                  (prompt) => (
+                                    <li key={prompt}>{prompt}</li>
+                                  )
+                                )}
+                              </ul>
+                            ) : null}
+                            {prep.eligibility_preflight.conflict_warnings
+                              .length > 0 ? (
+                              <ul className="list-disc pl-4 space-y-0.5">
+                                {prep.eligibility_preflight.conflict_warnings.map(
+                                  (warning) => (
+                                    <li key={warning}>{warning}</li>
+                                  )
+                                )}
+                              </ul>
+                            ) : null}
+                          </div>
+                        ) : null}
+
                         {prep.applying_format || prep.action_steps.length > 0 ? (
                           <div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2 text-xs">
                             {prep.applying_format ? (
@@ -1054,6 +1122,23 @@ export function PipelineBoard({
                                 className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800"
                               >
                                 {asset}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {prep.evidence_citations &&
+                        prep.evidence_citations.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-medium text-slate-600">
+                              Evidence grounded:
+                            </span>
+                            {prep.evidence_citations.map((citation) => (
+                              <span
+                                key={citation}
+                                className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-indigo-800"
+                              >
+                                {citation}
                               </span>
                             ))}
                           </div>

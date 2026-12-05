@@ -401,6 +401,14 @@ export interface MissingInputPrompt {
     why_needed: string;
 }
 
+export interface EligibilityPreflight {
+    outcome: string;
+    blocking_reasons: string[];
+    confirmation_prompts: string[];
+    conflict_warnings: string[];
+    advice: string;
+}
+
 export interface ApplicationPrepPack {
     detected_channel: "web_form" | "email" | "portal" | "telegram" | "unknown";
     applying_format?: string;
@@ -413,6 +421,8 @@ export interface ApplicationPrepPack {
     draft_text: string;
     form_qa: FormFieldDraft[];
     used_profile_assets?: string[];
+    evidence_citations?: string[];
+    eligibility_preflight?: EligibilityPreflight | null;
     missing_student_inputs?: MissingInputPrompt[];
     missing_info_warnings: string[];
     requires_human_approval?: boolean;

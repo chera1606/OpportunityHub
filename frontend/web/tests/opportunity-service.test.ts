@@ -11,6 +11,7 @@ const mockPrisma = vi.hoisted(() => ({
   eligibilityAssessmentRecord: {
     create: vi.fn(),
     findMany: vi.fn(),
+    findFirst: vi.fn(),
   },
   eligibilityOverrideEvent: {
     create: vi.fn(),
@@ -618,5 +619,151 @@ describe("opportunity-service", () => {
     const active = await listActiveOverrides("user_1");
     expect(active.activeOpportunityIds).toEqual(["opp_restricted"]);
     expect(active.events).toHaveLength(3);
+  });
+
+  it("forwards latest saved EligibilityAssessmentRecord snapshot to Application Prep and handles invalid JSON safely", async () => {
+    mockPrisma.savedOpportunity.findFirst.mockResolvedValue({
+      id: "saved_1",
+      userId: "user_1",
+      title: "Cloud Intern",
+      organization: "EuroCloud",
+      opportunityType: "Internship",
+      deadline: "2026-12-30",
+      sourceUrl: "https://eurocloud.example/jobs/1",
+      sourceName: "url",
+      opportunityId: "opp_cloud_1",
+      externalId: null,
+      lastOutcome: "POTENTIALLY_ELIGIBLE",
+      descriptionSummary: "Cloud backend internship",
+      fitScore: 0.72,
+      eligibilityStatus: "Eligible: Yes",
+      rationale: null,
+      status: "Saved",
+      notes: "",
+      applicationUrl: "https://eurocloud.example/apply",
+      submissionChannel: "web_form",
+      submittedAt: null,
+      outcomeStage: "Pending",
+      checklistJson: "[]",
+      prepPackJson: null,
+      prepGeneratedAt: null,
+      prepApproved: false,
+      prepApprovedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+      updatedAt: new Date("2026-12-01T00:00:00Z"),
+    });
+
+    mockProfileService.getProfileForUser.mockResolvedValue({
+      name: "Hana Tesfaye",
+      graduationYear: 2027,
+      skills: ["Python"],
+      educationLevel: "Undergraduate",
+      targetRole: "Backend Engineer",
+    });
+
+    const storedReport = {
+      outcome: "POTENTIALLY_ELIGIBLE",
+      assessment_completeness: "complete_structured",
+      schema_version: 2,
+      engine_version: "eligibility-engine-v1.0",
+      summary: "Confirm work authorization",
+      tier1_checks: [],
+      tier2_checks: [],
+      tier3_checks: [],
+      blocking_reasons: [],
+      confirmation_prompts: ["Confirm EU work authorization on profile."],
+      conflict_warnings: [],
+      completeness_warnings: [],
+      audit_trail: [],
+    };
+
+    mockPrisma.eligibilityAssessmentRecord.findFirst.mockResolvedValue({
+      id: "snap_99",
+      userId: "user_1",
+      opportunityId: "opp_cloud_1",
+      eligibilityReportJson: JSON.stringify(storedReport),
+    });
+
+    mockAiClient.prepareApplicationPack.mockResolvedValue({
+      detected_channel: "web_form",
+      applying_format: "Online form",
+      submission_target: "https://eurocloud.example/apply",
+      inspection_note: "Parsed form",
+      action_steps: ["Verify authorization"],
+      draft_kind: "form_answers",
+      email_subject: null,
+      draft_text: "Draft answer text",
+      form_qa: [],
+      used_profile_assets: [],
+      evidence_citations: ["Education: B.Sc. @ AAU"],
+      eligibility_preflight: {
+        outcome: "POTENTIALLY_ELIGIBLE",
+        blocking_reasons: [],
+        confirmation_prompts: ["Confirm EU work authorization on profile."],
+        conflict_warnings: [],
+        advice: "Eligibility Pre-Flight Notice",
+      },
+      missing_info_warnings: ["Confirmation needed: Confirm EU work authorization on profile."],
+      requires_human_approval: true,
+    });
+
+    mockPrisma.savedOpportunity.update.mockImplementation(async ({ data }) => ({
+      id: "saved_1",
+      userId: "user_1",
+      title: "Cloud Intern",
+      organization: "EuroCloud",
+      opportunityType: "Internship",
+      deadline: "2026-12-30",
+      sourceUrl: "https://eurocloud.example/jobs/1",
+      sourceName: "url",
+      opportunityId: "opp_cloud_1",
+      externalId: null,
+      lastOutcome: "POTENTIALLY_ELIGIBLE",
+      descriptionSummary: "Cloud backend internship",
+      fitScore: 0.72,
+      eligibilityStatus: "Eligible: Yes",
+      rationale: null,
+      status: "Saved",
+      notes: "",
+      applicationUrl: "https://eurocloud.example/apply",
+      submissionChannel: "web_form",
+      submittedAt: null,
+      outcomeStage: "Pending",
+      checklistJson: data.checklistJson,
+      prepPackJson: data.prepPackJson,
+      prepGeneratedAt: data.prepGeneratedAt,
+      prepApproved: false,
+      prepApprovedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+      updatedAt: new Date("2026-12-05T00:00:00Z"),
+    }));
+
+    const result = await prepareSavedOpportunity("user_1", "saved_1");
+
+    expect(mockPrisma.eligibilityAssessmentRecord.findFirst).toHaveBeenCalledWith({
+      where: { userId: "user_1", opportunityId: "opp_cloud_1" },
+      orderBy: { evaluatedAt: "desc" },
+    });
+    expect(mockAiClient.prepareApplicationPack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eligibility_report: storedReport,
+      })
+    );
+    expect(result.prepPack?.eligibility_preflight?.outcome).toBe("POTENTIALLY_ELIGIBLE");
+    expect(result.prepPack?.evidence_citations).toEqual(["Education: B.Sc. @ AAU"]);
+
+    // Verify corrupt JSON in snapshot falls back cleanly to null without crashing
+    mockPrisma.eligibilityAssessmentRecord.findFirst.mockResolvedValueOnce({
+      id: "snap_bad",
+      userId: "user_1",
+      opportunityId: "opp_cloud_1",
+      eligibilityReportJson: "{corrupt-json",
+    });
+    await prepareSavedOpportunity("user_1", "saved_1");
+    expect(mockAiClient.prepareApplicationPack).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        eligibility_report: null,
+      })
+    );
   });
 });

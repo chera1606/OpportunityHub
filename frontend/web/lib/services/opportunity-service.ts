@@ -26,6 +26,7 @@ import type {
   ApplicationPrepPack,
   CollectionReport,
   DiscoveryResult,
+  EligibilityReport,
   IndexedOpportunitiesResponse,
   UrlAnalysisResponse,
 } from "@/lib/types/ai";
@@ -765,6 +766,33 @@ export async function prepareSavedOpportunity(
       ? input.formText.trim()
       : null;
 
+  let eligibilityReport: EligibilityReport | null = null;
+  if (prisma.eligibilityAssessmentRecord?.findFirst) {
+    const snapshotWhere = existing.opportunityId
+      ? { userId, opportunityId: existing.opportunityId }
+      : {
+          userId,
+          title: existing.title,
+          organization: existing.organization,
+        };
+    const latestAssessment = await prisma.eligibilityAssessmentRecord.findFirst({
+      where: snapshotWhere,
+      orderBy: { evaluatedAt: "desc" },
+    });
+    if (latestAssessment?.eligibilityReportJson) {
+      try {
+        const parsed = JSON.parse(
+          latestAssessment.eligibilityReportJson
+        ) as EligibilityReport;
+        if (parsed && typeof parsed.outcome === "string") {
+          eligibilityReport = parsed;
+        }
+      } catch {
+        eligibilityReport = null;
+      }
+    }
+  }
+
   const pack = await prepareApplicationPack({
     title: existing.title,
     organization: existing.organization,
@@ -775,6 +803,7 @@ export async function prepareSavedOpportunity(
     description_summary: existing.descriptionSummary,
     form_text: formText,
     candidate,
+    eligibility_report: eligibilityReport,
   });
 
   const existingChecklist = parseChecklistJson(existing.checklistJson);

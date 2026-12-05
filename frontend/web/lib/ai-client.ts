@@ -7,6 +7,7 @@ import type {
     CollectionReport,
     DiscoveryResult,
     DocumentKind,
+    EligibilityReport,
     ExtractedDocumentProfile,
     IndexedOpportunitiesResponse,
     UrlAnalysisResponse,
@@ -181,6 +182,7 @@ export async function prepareApplicationPack(payload: {
     description_summary: string | null;
     form_text: string | null;
     candidate: CandidateProfilePayload;
+    eligibility_report?: EligibilityReport | null;
 }): Promise<ApplicationPrepPack> {
     return requestAi(
         "/api/v1/prepare",
