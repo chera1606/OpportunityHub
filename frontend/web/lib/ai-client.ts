@@ -6,6 +6,8 @@ import type {
     ChatResponsePayload,
     CollectionReport,
     DiscoveryResult,
+    DocumentKind,
+    ExtractedDocumentProfile,
     IndexedOpportunitiesResponse,
     UrlAnalysisResponse,
 } from "@/lib/types/ai";
@@ -188,4 +190,50 @@ export async function prepareApplicationPack(payload: {
         },
         60000
     );
+}
+
+export async function extractDocumentProfile(params: {
+    buffer: Uint8Array;
+    filename: string;
+    mimeType: string;
+    documentKind: DocumentKind;
+}): Promise<ExtractedDocumentProfile> {
+    const form = new FormData();
+    const copy = new Uint8Array(params.buffer.byteLength);
+    copy.set(params.buffer);
+    const blob = new Blob([copy], {
+        type: params.mimeType || "application/octet-stream",
+    });
+    form.append("file", blob, params.filename);
+    form.append("document_kind", params.documentKind);
+
+    const url = `${getAiBaseUrl()}/api/v1/documents/extract`;
+    let response: Response;
+    try {
+        response = await fetch(url, {
+            method: "POST",
+            body: form,
+            cache: "no-store",
+            signal: AbortSignal.timeout(90000),
+        });
+    } catch (error) {
+        if (error instanceof Error && error.name === "TimeoutError") {
+            throw new AiServiceError(504, "Document extraction request timed out.");
+        }
+        throw new AiServiceError(
+            502,
+            "AI service is unreachable. Verify backend/ai-agent is running on port 8000."
+        );
+    }
+
+    if (!response.ok) {
+        const parsed = await parseErrorDetail(response);
+        const status =
+            response.status >= 400 && response.status < 500
+                ? response.status
+                : 502;
+        throw new AiServiceError(status, parsed.message, parsed.rule);
+    }
+
+    return (await response.json()) as ExtractedDocumentProfile;
 }

@@ -1,6 +1,12 @@
 export type OpportunityType = "internship" | "scholarship" | "fellowship" | "job";
 
-export type VerificationStatus = "verified" | "user_provided" | "unverified";
+export type VerificationStatus =
+    | "verified"
+    | "user_confirmed"
+    | "document_extracted"
+    | "user_provided"
+    | "unverified"
+    | "rejected";
 
 export type WorkAuthType =
     | "citizen_or_pr"
@@ -21,8 +27,99 @@ export interface WorkAuthorizationRecord {
 export interface ProfileFieldMetadata {
     verification_status: VerificationStatus;
     updated_at?: string | null;
+    confirmed_at?: string | null;
     verified_at?: string | null;
+    verification_method?: string | null;
+    verifier?: string | null;
+    source_document_id?: string | null;
     freshness_days?: number;
+}
+
+export type DocumentKind = "cv" | "transcript" | "certificate" | "other";
+
+export type ExperienceType =
+    | "full_time"
+    | "part_time"
+    | "internship"
+    | "freelance"
+    | "volunteer"
+    | "research";
+
+export interface EducationRecord {
+    institution: string;
+    degree?: string | null;
+    field_of_study?: string | null;
+    graduation_year?: number | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    gpa?: string | null;
+    evidence_snippet: string;
+    page_number?: number | null;
+    confidence: "high" | "medium" | "low";
+}
+
+export interface ExperienceRecord {
+    role: string;
+    organization: string;
+    experience_type: ExperienceType;
+    start_date?: string | null;
+    end_date?: string | null;
+    is_current: boolean;
+    duration_months?: number | null;
+    summary?: string | null;
+    evidence_snippet: string;
+    page_number?: number | null;
+    confidence: "high" | "medium" | "low";
+}
+
+export interface ProjectRecord {
+    name: string;
+    url?: string | null;
+    summary?: string | null;
+    technologies: string[];
+    start_date?: string | null;
+    end_date?: string | null;
+    evidence_snippet: string;
+    page_number?: number | null;
+    confidence: "high" | "medium" | "low";
+}
+
+export interface LanguageRecord {
+    language: string;
+    proficiency?: string | null;
+    evidence_snippet: string;
+    page_number?: number | null;
+    confidence: "high" | "medium" | "low";
+}
+
+export interface ExtractedEvidenceItem {
+    value: string;
+    evidence_snippet: string;
+    page_number?: number | null;
+    confidence: "high" | "medium" | "low";
+}
+
+export interface ExtractedDocumentProfile {
+    schema_version: string;
+    extraction_model: string;
+    document_kind: DocumentKind;
+    page_count: number;
+    extracted_text_chars: number;
+    ocr_used: boolean;
+    warnings: string[];
+    graduation_year?: ExtractedEvidenceItem | null;
+    education_level?: ExtractedEvidenceItem | null;
+    target_role?: ExtractedEvidenceItem | null;
+    location?: ExtractedEvidenceItem | null;
+    education_records: EducationRecord[];
+    experience_records: ExperienceRecord[];
+    project_records: ProjectRecord[];
+    skills: ExtractedEvidenceItem[];
+    languages: LanguageRecord[];
+    certifications: ExtractedEvidenceItem[];
+    achievements: ExtractedEvidenceItem[];
+    computed_total_experience_months: number;
+    computed_experience_years: number;
 }
 
 export interface CandidateProfilePayload {
@@ -41,6 +138,10 @@ export interface CandidateProfilePayload {
     work_authorizations?: WorkAuthorizationRecord[];
     languages?: string[];
     certifications?: string[];
+    education_records?: EducationRecord[];
+    experience_records?: ExperienceRecord[];
+    project_records?: ProjectRecord[];
+    achievements?: string[];
     field_metadata?: Record<string, ProfileFieldMetadata>;
     profile_updated_at?: string | null;
 }
@@ -114,6 +215,8 @@ export type AssessmentCompleteness =
 
 export type ProfileFieldState =
     | "verified"
+    | "user_confirmed"
+    | "document_extracted"
     | "user_provided"
     | "missing"
     | "outdated";
