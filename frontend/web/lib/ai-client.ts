@@ -1,10 +1,12 @@
 import type {
+    BuiltinSourceInfo,
     CandidateProfilePayload,
     ChatRequestPayload,
     ChatResponsePayload,
     CollectionReport,
     DiscoveryResult,
     IndexedOpportunitiesResponse,
+    UrlAnalysisResponse,
 } from "@/lib/types/ai";
 
 export class AiServiceError extends Error {
@@ -89,10 +91,31 @@ export async function listIndexedOpportunities(): Promise<IndexedOpportunitiesRe
     return requestAi("/api/v1/opportunities", { method: "GET" }, 10000);
 }
 
+export async function listBuiltinSources(): Promise<{ sources: BuiltinSourceInfo[] }> {
+    return requestAi("/api/v1/sources", { method: "GET" }, 5000);
+}
+
+export async function analyzeOpportunity(payload: {
+    url?: string | null;
+    raw_text?: string | null;
+    candidate?: CandidateProfilePayload | null;
+    save_to_index?: boolean;
+}): Promise<UrlAnalysisResponse> {
+    return requestAi(
+        "/api/v1/analyze",
+        {
+            method: "POST",
+            body: JSON.stringify(payload),
+        },
+        60000
+    );
+}
+
 export async function collectOpportunities(
     candidate: CandidateProfilePayload,
     limitPerSource = 3,
-    rssFeeds: string[] = []
+    rssFeeds: string[] = [],
+    enabledSources?: string[]
 ): Promise<CollectionReport> {
     return requestAi(
         "/api/v1/collect",
@@ -102,6 +125,7 @@ export async function collectOpportunities(
                 candidate,
                 limit_per_source: limitPerSource,
                 rss_feeds: rssFeeds,
+                ...(enabledSources !== undefined ? { enabled_sources: enabledSources } : {}),
             }),
         },
         90000

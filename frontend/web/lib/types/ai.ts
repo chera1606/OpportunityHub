@@ -18,6 +18,8 @@ export interface OpportunitySchema {
     mandatory_skills: string[];
     target_graduation_years: number[];
     source_url: string | null;
+    source_name: string | null;
+    description_summary: string | null;
 }
 
 export interface ReActStep {
@@ -36,6 +38,14 @@ export interface AgentExecutionTrace {
 export interface OpportunityRecommendation {
     title: string;
     organization: string;
+    opportunity_type: string;
+    is_remote: boolean;
+    location: string;
+    mandatory_skills: string[];
+    target_graduation_years: number[];
+    source_url: string | null;
+    source_name: string | null;
+    description_summary: string | null;
     relevance_score: number;
     deadline: string | null;
     deadline_status: "ACTIVE" | "EXPIRED" | "UNKNOWN" | string;
@@ -44,6 +54,36 @@ export interface OpportunityRecommendation {
     matched_skills: string[];
     missing_skills: string[];
     reasoning: string;
+}
+
+export interface AssessmentResult {
+    candidate_name: string;
+    opportunity_title: string;
+    is_eligible: boolean;
+    deadline_status: "ACTIVE" | "EXPIRED" | "UNKNOWN" | string;
+    days_remaining: number;
+    matched_skills: string[];
+    missing_skills: string[];
+    verdict_summary: string;
+    trace: AgentExecutionTrace;
+}
+
+export interface UrlAnalysisResponse {
+    is_opportunity: boolean;
+    reason: string;
+    source_name: string;
+    source_url: string | null;
+    opportunity: OpportunitySchema | null;
+    assessment: AssessmentResult | null;
+    indexed: boolean;
+}
+
+export interface BuiltinSourceInfo {
+    key: string;
+    name: string;
+    kind: string;
+    url: string;
+    description: string;
 }
 
 export interface DiscoveryResult {
