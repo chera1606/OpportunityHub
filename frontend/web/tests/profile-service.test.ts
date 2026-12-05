@@ -81,6 +81,10 @@ describe("profile-service", () => {
       workAuthorizations: [],
       languages: [],
       certifications: [],
+      educationRecords: [],
+      experienceRecords: [],
+      projectRecords: [],
+      achievements: [],
       fieldMetadata: {},
       updatedAt: now.toISOString(),
     });
