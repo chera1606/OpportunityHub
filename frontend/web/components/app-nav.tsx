@@ -67,11 +67,13 @@ export function AppNav({
   user,
   pipelineCount,
   activeSourcesCount,
+  urgentDeadlinesCount = 0,
   children,
 }: {
   user: AuthUser;
   pipelineCount: number;
   activeSourcesCount: number;
+  urgentDeadlinesCount?: number;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -119,9 +121,18 @@ export function AppNav({
             OpportunityHub
           </Link>
         </div>
-        <span className="text-xs text-slate-600 truncate max-w-[140px]">
-          {user.name}
-        </span>
+        {urgentDeadlinesCount > 0 ? (
+          <Link
+            href="/pipeline"
+            className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800"
+          >
+            {urgentDeadlinesCount} due soon
+          </Link>
+        ) : (
+          <span className="text-xs text-slate-600 truncate max-w-[140px]">
+            {user.name}
+          </span>
+        )}
       </header>
 
       {mobileOpen ? (
@@ -206,6 +217,16 @@ export function AppNav({
               </Link>
             );
           })}
+          {urgentDeadlinesCount > 0 && !collapsed ? (
+            <Link
+              href="/pipeline"
+              className="mt-2 block rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100"
+            >
+              {urgentDeadlinesCount}{" "}
+              {urgentDeadlinesCount === 1 ? "deadline" : "deadlines"} within 7
+              days
+            </Link>
+          ) : null}
         </nav>
 
         <div className="border-t border-slate-200 p-3 space-y-2">
