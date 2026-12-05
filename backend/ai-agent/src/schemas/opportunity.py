@@ -26,3 +26,11 @@ class OpportunitySchema(BaseModel):
         default=None,
         description="Direct URL to the original opportunity posting"
     )
+    source_name: Optional[str] = Field(
+        default=None,
+        description="Origin source identifier (e.g. 'remotive', 'arbeitnow', 'themuse', 'remoteok', 'rss', 'url', 'pasted-text')"
+    )
+    description_summary: Optional[str] = Field(
+        default=None,
+        description="Cleaned plain-text summary of the role responsibilities and requirements"
+    )

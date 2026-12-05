@@ -120,6 +120,9 @@ def _format_matches(
             "location": opp.location,
             "mandatory_skills": opp.mandatory_skills,
             "target_graduation_years": opp.target_graduation_years,
+            "source_url": opp.source_url,
+            "source_name": opp.source_name,
+            "description_summary": opp.description_summary,
         }
         for score, opp in scored_opportunities
     ]
