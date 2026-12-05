@@ -5,8 +5,9 @@ from google.genai import types
 
 from src.main import app
 from src.memory.session_store import SessionStore
-from src.schemas.chat import ChatRequest, ChatRole
-from src.schemas.profile import CandidateProfile
+from src.schemas.chat import ChatRequest, ChatRole, PipelineOpportunityContext
+from src.schemas.document import EducationRecord, ExperienceRecord, ProjectRecord
+from src.schemas.profile import CandidateProfile, WorkAuthorizationRecord
 from src.services.chat_service import handle_chat_turn
 
 
@@ -176,3 +177,122 @@ def test_clear_chat_endpoint():
     response = client.delete("/api/v1/chat/nonexistent-session")
     assert response.status_code == 200
     assert response.json() == {"session_id": "nonexistent-session", "cleared": False}
+
+
+def test_handle_chat_turn_injects_structured_evidence_and_pipeline_context_across_turns():
+    """
+    Verifies Turn 1 grounds Gemini's system_instruction with structured CV evidence
+    (projects explicitly non-employment, work authorizations) + saved pipeline blockers,
+    and Turn 2 retains that context even when omitted in the follow-up ChatRequest.
+    """
+    store = SessionStore(max_turns=5)
+    mock_client = MagicMock()
+
+    turn1_chat = MagicMock()
+    turn1_resp = MagicMock()
+    turn1_resp.text = "Your AgriPrice Tracker project supports Python/FastAPI, while EuroCloud is NOT_ELIGIBLE due to EU work authorization."
+    turn1_chat.send_message.return_value = turn1_resp
+    turn1_chat.get_history.return_value = [
+        types.Content(role="user", parts=[types.Part.from_text(text="Review my pipeline blockers")]),
+        types.Content(role="model", parts=[types.Part.from_text(text=turn1_resp.text)]),
+    ]
+
+    turn2_chat = MagicMock()
+    turn2_resp = MagicMock()
+    turn2_resp.text = "Your Chapa internship counts as formal experience (3 months)."
+    turn2_chat.send_message.return_value = turn2_resp
+    turn2_chat.get_history.return_value = [
+        types.Content(role="user", parts=[types.Part.from_text(text="Review my pipeline blockers")]),
+        types.Content(role="model", parts=[types.Part.from_text(text=turn1_resp.text)]),
+        types.Content(role="user", parts=[types.Part.from_text(text="Does my internship count?")]),
+        types.Content(role="model", parts=[types.Part.from_text(text=turn2_resp.text)]),
+    ]
+
+    mock_client.chats.create.side_effect = [turn1_chat, turn2_chat]
+
+    candidate = CandidateProfile(
+        name="Hana Tesfaye",
+        location="Addis Ababa, Ethiopia",
+        graduation_year=2027,
+        skills=["Python", "FastAPI"],
+        education_level="Undergraduate",
+        target_role="Backend Engineer",
+        experience_years=0.25,
+        education_records=[
+            EducationRecord(
+                institution="Addis Ababa University",
+                degree="B.Sc.",
+                field_of_study="Computer Science",
+                graduation_year=2027,
+            )
+        ],
+        experience_records=[
+            ExperienceRecord(
+                role="Backend Intern",
+                organization="Chapa",
+                experience_type="internship",
+                start_date="2025-06",
+                end_date="2025-09",
+                duration_months=3.0,
+            )
+        ],
+        project_records=[
+            ProjectRecord(
+                name="AgriPrice Tracker",
+                technologies=["FastAPI", "SQLite"],
+            )
+        ],
+        certifications=["AWS Cloud Practitioner"],
+        work_authorizations=[
+            WorkAuthorizationRecord(
+                region="ET",
+                authorization_type="citizen_or_pr",
+                requires_sponsorship=False,
+            )
+        ],
+    )
+
+    pipeline_ctx = [
+        PipelineOpportunityContext(
+            title="Cloud Backend Intern",
+            organization="EuroCloud",
+            status="Ready",
+            deadline="2026-12-30",
+            last_outcome="NOT_ELIGIBLE",
+            fit_score=0.78,
+            blocking_reasons=["Requires existing EU work authorization."],
+            confirmation_prompts=["Confirm graduation year >= 2026."],
+        )
+    ]
+
+    handle_chat_turn(
+        ChatRequest(
+            session_id="hana-1",
+            message="Review my pipeline blockers",
+            candidate=candidate,
+            pipeline_context=pipeline_ctx,
+        ),
+        store=store,
+        client=mock_client,
+    )
+
+    turn1_sys = mock_client.chats.create.call_args_list[0].kwargs["config"].system_instruction
+    assert "CONFIRMED PROFILE & CV EVIDENCE:" in turn1_sys
+    assert "Addis Ababa University" in turn1_sys
+    assert "Backend Intern at Chapa" in turn1_sys
+    assert "PROJECTS (Do NOT misrepresent as formal employment):" in turn1_sys
+    assert "AgriPrice Tracker" in turn1_sys
+    assert "DECLARED WORK AUTHORIZATIONS:" in turn1_sys
+    assert "SAVED PIPELINE & LATEST ELIGIBILITY SNAPSHOTS:" in turn1_sys
+    assert "Cloud Backend Intern @ EuroCloud" in turn1_sys
+    assert "Requires existing EU work authorization." in turn1_sys
+
+    handle_chat_turn(
+        ChatRequest(session_id="hana-1", message="Does my internship count?"),
+        store=store,
+        client=mock_client,
+    )
+
+    turn2_sys = mock_client.chats.create.call_args_list[1].kwargs["config"].system_instruction
+    assert "Cloud Backend Intern @ EuroCloud" in turn2_sys
+    assert "Backend Intern at Chapa" in turn2_sys

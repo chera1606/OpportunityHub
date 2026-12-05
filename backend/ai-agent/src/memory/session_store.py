@@ -1,7 +1,7 @@
 from typing import Optional
 from pydantic import BaseModel, Field
 
-from src.schemas.chat import ChatMessage, ChatRole
+from src.schemas.chat import ChatMessage, ChatRole, PipelineOpportunityContext
 from src.schemas.profile import CandidateProfile
 
 
@@ -9,6 +9,7 @@ class SessionState(BaseModel):
     """In-memory state for a single student's multi-turn conversation."""
     session_id: str
     candidate: Optional[CandidateProfile] = None
+    pipeline_context: list[PipelineOpportunityContext] = Field(default_factory=list)
     messages: list[ChatMessage] = Field(default_factory=list)
     total_turns: int = 0
 
@@ -35,6 +36,15 @@ class SessionStore:
         """Persists or updates the candidate profile associated with a session."""
         session = self.get_or_create(session_id)
         session.candidate = candidate
+
+    def set_pipeline_context(
+        self,
+        session_id: str,
+        pipeline_context: list[PipelineOpportunityContext],
+    ) -> None:
+        """Persists or refreshes the student's saved pipeline context for this session."""
+        session = self.get_or_create(session_id)
+        session.pipeline_context = list(pipeline_context)
 
     def append_turn(
         self,
