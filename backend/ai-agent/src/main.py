@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from src.collectors.pipeline import CollectionReport, collect_opportunities_for_candidate
@@ -14,11 +14,13 @@ from src.collectors.sources import (
 )
 from src.guardrails.safety import GuardrailViolation
 from src.schemas.profile import CandidateProfile
+from src.schemas.document import DocumentKind, ExtractedDocumentProfile
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.assessment import AssessmentResult
 from src.schemas.discovery import DiscoveryResult
 from src.schemas.chat import ChatRequest, ChatResponse
 
+from src.services.document_parser import extract_profile_from_document
 from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.discovery_service import discover_and_assess_opportunities
@@ -250,4 +252,26 @@ def prepare_application(request: PrepareApplicationRequest):
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"Application preparation failed: {str(e)}"
+        )
+
+
+@app.post("/api/v1/documents/extract", response_model=ExtractedDocumentProfile)
+def extract_document_profile(
+    file: UploadFile = File(...),
+    document_kind: DocumentKind = Form("cv"),
+):
+    raw_bytes = file.file.read()
+    try:
+        return extract_profile_from_document(
+            raw_bytes=raw_bytes,
+            filename=file.filename or "document.pdf",
+            document_kind=document_kind,
+        )
+    except GuardrailViolation as gv:
+        raise HTTPException(
+            status_code=400, detail={"rule": gv.rule, "message": str(gv)}
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Document extraction failed: {str(e)}"
         )
