@@ -29,6 +29,8 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         location="London, UK",
         mandatory_skills=["Python", "PyTorch", "Deep Learning"],
         target_graduation_years=[2027, 2028],
+        source_name="catalog",
+        schema_version=2,
     ),
     OpportunitySchema(
         title="Cloud Infrastructure & DevOps Internship",
@@ -39,6 +41,8 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         location="Remote",
         mandatory_skills=["Linux", "Docker", "Kubernetes", "Terraform"],
         target_graduation_years=[2026, 2027],
+        source_name="catalog",
+        schema_version=2,
     ),
     OpportunitySchema(
         title="Frontend Web Engineering Internship",
@@ -49,6 +53,8 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         location="San Francisco, CA",
         mandatory_skills=["React", "TypeScript", "Tailwind CSS"],
         target_graduation_years=[2027, 2028],
+        source_name="catalog",
+        schema_version=2,
     ),
     OpportunitySchema(
         title="Cybersecurity Threat Intelligence Fellow",
@@ -59,6 +65,8 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         location="Austin, TX",
         mandatory_skills=["Network Security", "Python", "Linux"],
         target_graduation_years=[2026, 2027],
+        source_name="catalog",
+        schema_version=2,
     ),
     OpportunitySchema(
         title="Quantitative Algorithmic Trading Internship",
@@ -69,6 +77,8 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
         location="New York, NY",
         mandatory_skills=["C++", "Algorithms", "Probability"],
         target_graduation_years=[2027],
+        source_name="catalog",
+        schema_version=2,
     ),
 ]
 
@@ -109,23 +119,12 @@ def ensure_catalog_indexed(
 def _format_matches(
     scored_opportunities: list[tuple[float, OpportunitySchema]],
 ) -> list[dict]:
-    return [
-        {
-            "relevance_score": round(score, 4),
-            "title": opp.title,
-            "organization": opp.organization,
-            "opportunity_type": opp.opportunity_type.value,
-            "deadline": opp.deadline,
-            "is_remote": opp.is_remote,
-            "location": opp.location,
-            "mandatory_skills": opp.mandatory_skills,
-            "target_graduation_years": opp.target_graduation_years,
-            "source_url": opp.source_url,
-            "source_name": opp.source_name,
-            "description_summary": opp.description_summary,
-        }
-        for score, opp in scored_opportunities
-    ]
+    formatted: list[dict] = []
+    for score, opp in scored_opportunities:
+        payload = opp.model_dump(mode="json")
+        payload["relevance_score"] = round(score, 4)
+        formatted.append(payload)
+    return formatted
 
 
 def search_opportunities_internal(
