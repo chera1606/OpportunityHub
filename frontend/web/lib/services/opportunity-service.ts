@@ -4,25 +4,75 @@ import {
   collectOpportunities,
   discoverOpportunities,
   listIndexedOpportunities,
+  prepareApplicationPack,
 } from "@/lib/ai-client";
 import { ServiceError } from "@/lib/http";
+import { countUrgentDeadlines } from "@/lib/deadline-utils";
 import {
   getProfileForUser,
   toFastApiCandidatePayload,
 } from "@/lib/services/profile-service";
 import { listSourcesForUser } from "@/lib/services/source-service";
 import {
+  OUTCOME_STAGES,
   PIPELINE_STATUSES,
+  SUBMISSION_CHANNELS,
+  type ChecklistItem,
+  type OutcomeStage,
   type PipelineStatus,
+  type SubmissionChannel,
 } from "@/lib/types/pipeline";
 import type {
+  ApplicationPrepPack,
   CollectionReport,
   DiscoveryResult,
   IndexedOpportunitiesResponse,
   UrlAnalysisResponse,
 } from "@/lib/types/ai";
 
-export { PIPELINE_STATUSES, type PipelineStatus };
+export {
+  OUTCOME_STAGES,
+  PIPELINE_STATUSES,
+  SUBMISSION_CHANNELS,
+  countUrgentDeadlines,
+  type ChecklistItem,
+  type OutcomeStage,
+  type PipelineStatus,
+  type SubmissionChannel,
+};
+
+export interface SavedOpportunityDto {
+  id: string;
+  userId: string;
+  title: string;
+  organization: string;
+  opportunityType: string;
+  deadline: string | null;
+  sourceUrl: string | null;
+  sourceName: string | null;
+  descriptionSummary: string | null;
+  fitScore: number | null;
+  eligibilityStatus: string | null;
+  rationale: string | null;
+  status: string;
+  notes: string;
+  applicationUrl: string | null;
+  submissionChannel: string;
+  submittedAt: string | null;
+  outcomeStage: string;
+  checklist: ChecklistItem[];
+  prepPack: ApplicationPrepPack | null;
+  prepGeneratedAt: string | null;
+  prepApproved: boolean;
+  prepApprovedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PrepareSavedOpportunityInput {
+  formText?: string | null;
+  appendChecklistSteps?: boolean;
+}
 
 export interface SaveOpportunityInput {
   title: string;
@@ -37,11 +87,22 @@ export interface SaveOpportunityInput {
   rationale?: string | null;
   status?: string;
   notes?: string;
+  applicationUrl?: string | null;
+  submissionChannel?: string;
+  outcomeStage?: string;
+  checklist?: ChecklistItem[];
 }
 
 export interface UpdateSavedOpportunityInput {
   status?: string;
   notes?: string;
+  deadline?: string | null;
+  applicationUrl?: string | null;
+  submissionChannel?: string;
+  outcomeStage?: string;
+  checklist?: ChecklistItem[];
+  prepPack?: ApplicationPrepPack;
+  prepApproved?: boolean;
 }
 
 export interface AnalyzeOpportunityInput {
@@ -59,6 +120,190 @@ function assertPipelineStatus(value: string): PipelineStatus {
     `status must be one of: ${PIPELINE_STATUSES.join(", ")}.`,
     "VALIDATION_ERROR"
   );
+}
+
+function assertSubmissionChannel(value: string): SubmissionChannel {
+  if ((SUBMISSION_CHANNELS as readonly string[]).includes(value)) {
+    return value as SubmissionChannel;
+  }
+  throw new ServiceError(
+    400,
+    `submissionChannel must be one of: ${SUBMISSION_CHANNELS.join(", ")}.`,
+    "VALIDATION_ERROR"
+  );
+}
+
+function assertOutcomeStage(value: string): OutcomeStage {
+  if ((OUTCOME_STAGES as readonly string[]).includes(value)) {
+    return value as OutcomeStage;
+  }
+  throw new ServiceError(
+    400,
+    `outcomeStage must be one of: ${OUTCOME_STAGES.join(", ")}.`,
+    "VALIDATION_ERROR"
+  );
+}
+
+function sanitizeOptionalUrl(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^https?:\/\//i.test(trimmed) && !/^mailto:/i.test(trimmed)) {
+    throw new ServiceError(
+      400,
+      "applicationUrl must start with http://, https://, or mailto:.",
+      "VALIDATION_ERROR"
+    );
+  }
+  return trimmed;
+}
+
+function parseChecklistJson(raw: string | null | undefined): ChecklistItem[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter(
+        (item): item is ChecklistItem =>
+          Boolean(item) &&
+          typeof item.id === "string" &&
+          typeof item.label === "string" &&
+          typeof item.done === "boolean"
+      )
+      .slice(0, 25);
+  } catch {
+    return [];
+  }
+}
+
+function serializeChecklist(items: unknown): string {
+  if (!Array.isArray(items)) {
+    throw new ServiceError(
+      400,
+      "checklist must be an array of { id, label, done } items.",
+      "VALIDATION_ERROR"
+    );
+  }
+
+  const normalized: ChecklistItem[] = items
+    .slice(0, 25)
+    .map((entry, idx) => {
+      if (!entry || typeof entry !== "object") {
+        throw new ServiceError(
+          400,
+          "Each checklist item must be an object.",
+          "VALIDATION_ERROR"
+        );
+      }
+      const record = entry as Record<string, unknown>;
+      const label =
+        typeof record.label === "string" ? record.label.trim() : "";
+      if (!label) {
+        throw new ServiceError(
+          400,
+          "Checklist item label cannot be empty.",
+          "VALIDATION_ERROR"
+        );
+      }
+      const id =
+        typeof record.id === "string" && record.id.trim()
+          ? record.id.trim()
+          : `step_${idx + 1}`;
+      return {
+        id,
+        label,
+        done: Boolean(record.done),
+      };
+    });
+
+  return JSON.stringify(normalized);
+}
+
+function parsePrepPackJson(
+  raw: string | null | undefined
+): ApplicationPrepPack | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as ApplicationPrepPack;
+    if (!parsed || typeof parsed !== "object" || !parsed.draft_text) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function toSavedOpportunityDto(row: {
+  id: string;
+  userId: string;
+  title: string;
+  organization: string;
+  opportunityType?: string;
+  deadline?: string | null;
+  sourceUrl?: string | null;
+  sourceName?: string | null;
+  descriptionSummary?: string | null;
+  fitScore?: number | null;
+  eligibilityStatus?: string | null;
+  rationale?: string | null;
+  status: string;
+  notes?: string;
+  applicationUrl?: string | null;
+  submissionChannel?: string;
+  submittedAt?: Date | string | null;
+  outcomeStage?: string;
+  checklistJson?: string;
+  prepPackJson?: string | null;
+  prepGeneratedAt?: Date | string | null;
+  prepApproved?: boolean;
+  prepApprovedAt?: Date | string | null;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}): SavedOpportunityDto {
+  const toIso = (val: Date | string | undefined | null): string => {
+    if (!val) return new Date(0).toISOString();
+    return val instanceof Date ? val.toISOString() : String(val);
+  };
+
+  return {
+    id: row.id,
+    userId: row.userId,
+    title: row.title,
+    organization: row.organization,
+    opportunityType: row.opportunityType ?? "Internship",
+    deadline: row.deadline ?? null,
+    sourceUrl: row.sourceUrl ?? null,
+    sourceName: row.sourceName ?? null,
+    descriptionSummary: row.descriptionSummary ?? null,
+    fitScore: row.fitScore ?? null,
+    eligibilityStatus: row.eligibilityStatus ?? null,
+    rationale: row.rationale ?? null,
+    status: row.status,
+    notes: row.notes ?? "",
+    applicationUrl: row.applicationUrl ?? null,
+    submissionChannel: row.submissionChannel ?? "web_form",
+    submittedAt: row.submittedAt ? toIso(row.submittedAt) : null,
+    outcomeStage: row.outcomeStage ?? "Pending",
+    checklist: parseChecklistJson(row.checklistJson),
+    prepPack: parsePrepPackJson(row.prepPackJson),
+    prepGeneratedAt: row.prepGeneratedAt ? toIso(row.prepGeneratedAt) : null,
+    prepApproved: Boolean(row.prepApproved),
+    prepApprovedAt: row.prepApprovedAt ? toIso(row.prepApprovedAt) : null,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
+  };
 }
 
 async function loadReadyCandidatePayload(userId: string) {
@@ -151,24 +396,29 @@ export async function listIndexedFeed(): Promise<IndexedOpportunitiesResponse> {
   return listIndexedOpportunities();
 }
 
+export function getCurrentEpochMs(): number {
+  return Date.now();
+}
+
 export async function listSavedOpportunities(
   userId: string,
   statusFilter?: string | null
-) {
+): Promise<SavedOpportunityDto[]> {
   const status = statusFilter ? assertPipelineStatus(statusFilter) : undefined;
-  return prisma.savedOpportunity.findMany({
+  const rows = await prisma.savedOpportunity.findMany({
     where: {
       userId,
       ...(status ? { status } : {}),
     },
     orderBy: { updatedAt: "desc" },
   });
+  return rows.map(toSavedOpportunityDto);
 }
 
 export async function saveOpportunityForUser(
   userId: string,
   input: SaveOpportunityInput
-) {
+): Promise<SavedOpportunityDto> {
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const organization =
     typeof input.organization === "string" ? input.organization.trim() : "";
@@ -182,10 +432,26 @@ export async function saveOpportunityForUser(
   }
 
   const status = input.status ? assertPipelineStatus(input.status) : "Discovered";
+  const submissionChannel = input.submissionChannel
+    ? assertSubmissionChannel(input.submissionChannel)
+    : "web_form";
+  const outcomeStage = input.outcomeStage
+    ? assertOutcomeStage(input.outcomeStage)
+    : status === "Submitted"
+      ? "Applied"
+      : "Pending";
+  const applicationUrl =
+    input.applicationUrl !== undefined
+      ? sanitizeOptionalUrl(input.applicationUrl)
+      : null;
+  const checklistJson =
+    input.checklist !== undefined ? serializeChecklist(input.checklist) : "[]";
+
   const opportunityType = input.opportunityType?.trim() || "Internship";
   const notes = typeof input.notes === "string" ? input.notes : "";
+  const submittedAt = status === "Submitted" ? new Date() : null;
 
-  return prisma.savedOpportunity.upsert({
+  const row = await prisma.savedOpportunity.upsert({
     where: {
       userId_title_organization: {
         userId,
@@ -207,6 +473,11 @@ export async function saveOpportunityForUser(
       rationale: input.rationale ?? null,
       status,
       notes,
+      applicationUrl,
+      submissionChannel,
+      submittedAt,
+      outcomeStage,
+      checklistJson,
     },
     update: {
       opportunityType,
@@ -219,15 +490,21 @@ export async function saveOpportunityForUser(
       rationale: input.rationale ?? undefined,
       status,
       ...(input.notes !== undefined ? { notes } : {}),
+      ...(input.applicationUrl !== undefined ? { applicationUrl } : {}),
+      ...(input.submissionChannel !== undefined ? { submissionChannel } : {}),
+      ...(input.outcomeStage !== undefined ? { outcomeStage } : {}),
+      ...(input.checklist !== undefined ? { checklistJson } : {}),
     },
   });
+
+  return toSavedOpportunityDto(row);
 }
 
 export async function updateSavedOpportunity(
   userId: string,
   id: string,
   input: UpdateSavedOpportunityInput
-) {
+): Promise<SavedOpportunityDto> {
   const existing = await prisma.savedOpportunity.findFirst({
     where: { id, userId },
   });
@@ -237,17 +514,165 @@ export async function updateSavedOpportunity(
   }
 
   const nextStatus =
-    input.status !== undefined ? assertPipelineStatus(input.status) : existing.status;
+    input.status !== undefined
+      ? assertPipelineStatus(input.status)
+      : existing.status;
   const nextNotes =
     input.notes !== undefined ? String(input.notes) : existing.notes;
+  const nextDeadline =
+    input.deadline !== undefined
+      ? input.deadline?.trim() || null
+      : existing.deadline;
+  const nextApplicationUrl =
+    input.applicationUrl !== undefined
+      ? sanitizeOptionalUrl(input.applicationUrl)
+      : existing.applicationUrl;
+  const nextChannel =
+    input.submissionChannel !== undefined
+      ? assertSubmissionChannel(input.submissionChannel)
+      : existing.submissionChannel;
 
-  return prisma.savedOpportunity.update({
+  let nextOutcomeStage = existing.outcomeStage;
+  if (input.outcomeStage !== undefined) {
+    nextOutcomeStage = assertOutcomeStage(input.outcomeStage);
+  } else if (nextStatus === "Submitted" && existing.outcomeStage === "Pending") {
+    nextOutcomeStage = "Applied";
+  }
+
+  let nextSubmittedAt = existing.submittedAt;
+  if (nextStatus === "Submitted" && !existing.submittedAt) {
+    nextSubmittedAt = new Date();
+  } else if (nextStatus !== "Submitted" && input.status !== undefined) {
+    nextSubmittedAt = null;
+  }
+
+  const nextChecklistJson =
+    input.checklist !== undefined
+      ? serializeChecklist(input.checklist)
+      : existing.checklistJson;
+
+  let nextPrepPackJson = existing.prepPackJson;
+  let nextPrepApproved = existing.prepApproved;
+  let nextPrepApprovedAt = existing.prepApprovedAt;
+
+  if (input.prepPack !== undefined) {
+    if (!input.prepPack || typeof input.prepPack.draft_text !== "string") {
+      throw new ServiceError(
+        400,
+        "prepPack must include draft_text.",
+        "VALIDATION_ERROR"
+      );
+    }
+    nextPrepPackJson = JSON.stringify(input.prepPack);
+  }
+
+  if (input.prepApproved !== undefined) {
+    nextPrepApproved = Boolean(input.prepApproved);
+    nextPrepApprovedAt = nextPrepApproved ? new Date() : null;
+  }
+
+  const updated = await prisma.savedOpportunity.update({
     where: { id: existing.id },
     data: {
       status: nextStatus,
       notes: nextNotes,
+      deadline: nextDeadline,
+      applicationUrl: nextApplicationUrl,
+      submissionChannel: nextChannel,
+      outcomeStage: nextOutcomeStage,
+      submittedAt: nextSubmittedAt,
+      checklistJson: nextChecklistJson,
+      prepPackJson: nextPrepPackJson,
+      prepApproved: nextPrepApproved,
+      prepApprovedAt: nextPrepApprovedAt,
     },
   });
+
+  return toSavedOpportunityDto(updated);
+}
+
+export async function prepareSavedOpportunity(
+  userId: string,
+  id: string,
+  input: PrepareSavedOpportunityInput = {}
+): Promise<SavedOpportunityDto> {
+  const existing = await prisma.savedOpportunity.findFirst({
+    where: { id, userId },
+  });
+
+  if (!existing) {
+    throw new ServiceError(404, "Saved opportunity not found.", "NOT_FOUND");
+  }
+
+  const profile = await getProfileForUser(userId);
+  const candidate = toFastApiCandidatePayload(profile);
+  const formText =
+    typeof input.formText === "string" && input.formText.trim()
+      ? input.formText.trim()
+      : null;
+
+  const pack = await prepareApplicationPack({
+    title: existing.title,
+    organization: existing.organization,
+    opportunity_type: existing.opportunityType,
+    deadline: existing.deadline,
+    application_url: existing.applicationUrl,
+    source_url: existing.sourceUrl,
+    description_summary: existing.descriptionSummary,
+    form_text: formText,
+    candidate,
+  });
+
+  const existingChecklist = parseChecklistJson(existing.checklistJson);
+  let nextChecklist = existingChecklist;
+  if (input.appendChecklistSteps !== false && pack.action_steps.length > 0) {
+    const existingLabels = new Set(
+      existingChecklist.map((step) => step.label.trim().toLowerCase())
+    );
+    const additions: ChecklistItem[] = pack.action_steps
+      .map((step) => step.trim())
+      .filter((label) => label && !existingLabels.has(label.toLowerCase()))
+      .slice(0, Math.max(0, 25 - existingChecklist.length))
+      .map((label, idx) => ({
+        id: `prep_${Date.now()}_${idx + 1}`,
+        label,
+        done: false,
+      }));
+    nextChecklist = [...existingChecklist, ...additions];
+  }
+
+  let nextAppUrl = existing.applicationUrl;
+  const candidateTarget = pack.discovered_apply_url || pack.submission_target;
+  if (!nextAppUrl && candidateTarget) {
+    const target = candidateTarget.trim();
+    if (/^https?:\/\//i.test(target)) {
+      nextAppUrl = target;
+    } else if (/^mailto:/i.test(target)) {
+      nextAppUrl = target;
+    } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+      nextAppUrl = `mailto:${target}`;
+    }
+  }
+
+  const nextChannel =
+    pack.detected_channel && pack.detected_channel !== "unknown"
+      ? pack.detected_channel
+      : existing.submissionChannel;
+
+  const updated = await prisma.savedOpportunity.update({
+    where: { id: existing.id },
+    data: {
+      prepPackJson: JSON.stringify(pack),
+      prepGeneratedAt: new Date(),
+      prepApproved: false,
+      prepApprovedAt: null,
+      submissionChannel: nextChannel,
+      applicationUrl: nextAppUrl,
+      checklistJson: JSON.stringify(nextChecklist),
+    },
+  });
+
+  return toSavedOpportunityDto(updated);
 }
 
 export async function deleteSavedOpportunity(

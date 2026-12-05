@@ -1,4 +1,5 @@
 import type {
+    ApplicationPrepPack,
     BuiltinSourceInfo,
     CandidateProfilePayload,
     ChatRequestPayload,
@@ -165,5 +166,26 @@ export async function clearChatSession(sessionId: string): Promise<{ session_id:
         `/api/v1/chat/${encodeURIComponent(sessionId)}`,
         { method: "DELETE" },
         10000
+    );
+}
+
+export async function prepareApplicationPack(payload: {
+    title: string;
+    organization: string;
+    opportunity_type: string;
+    deadline: string | null;
+    application_url: string | null;
+    source_url: string | null;
+    description_summary: string | null;
+    form_text: string | null;
+    candidate: CandidateProfilePayload;
+}): Promise<ApplicationPrepPack> {
+    return requestAi(
+        "/api/v1/prepare",
+        {
+            method: "POST",
+            body: JSON.stringify(payload),
+        },
+        60000
     );
 }
