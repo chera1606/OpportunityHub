@@ -19,6 +19,7 @@ model User {
   profile            CandidateProfile?
   savedOpportunities SavedOpportunity[]
   chatSessions       ChatSession[]
+  jobSources         JobSource[]
 }
 
 model AuthSession {
@@ -52,21 +53,40 @@ model SavedOpportunity {
   userId            String
   title             String
   organization      String
-  opportunityType   String   @default("Internship")
-  deadline          String?
-  sourceUrl         String?
-  fitScore          Float?
-  eligibilityStatus String?
-  rationale         String?
-  status            String   @default("Discovered")
-  notes             String   @default("")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  opportunityType    String   @default("Internship")
+  deadline           String?
+  sourceUrl          String?
+  sourceName         String?
+  descriptionSummary String?
+  fitScore           Float?
+  eligibilityStatus  String?
+  rationale          String?
+  status             String   @default("Discovered")
+  notes              String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, title, organization])
   @@index([userId, status])
+}
+
+model JobSource {
+  id        String   @id @default(cuid())
+  userId    String
+  key       String
+  name      String
+  kind      String   @default("rss")
+  url       String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId, enabled])
 }
 
 model ChatSession {
