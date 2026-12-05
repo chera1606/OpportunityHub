@@ -21,10 +21,15 @@ const mockProfileService = vi.hoisted(() => ({
   })),
 }));
 
+const mockSourceService = vi.hoisted(() => ({
+  listSourcesForUser: vi.fn(),
+}));
+
 const mockAiClient = vi.hoisted(() => ({
   collectOpportunities: vi.fn(),
   discoverOpportunities: vi.fn(),
   listIndexedOpportunities: vi.fn(),
+  analyzeOpportunity: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -32,9 +37,11 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 vi.mock("@/lib/services/profile-service", () => mockProfileService);
+vi.mock("@/lib/services/source-service", () => mockSourceService);
 vi.mock("@/lib/ai-client", () => mockAiClient);
 
 import {
+  analyzeForUser,
   collectForUser,
   deleteSavedOpportunity,
   discoverForUser,
@@ -66,7 +73,7 @@ describe("opportunity-service", () => {
     expect(mockAiClient.collectOpportunities).not.toHaveBeenCalled();
   });
 
-  it("clamps limitPerSource and topK and filters empty RSS feed URLs", async () => {
+  it("forwards enabled user sources, RSS feeds, and clamps limitPerSource and topK", async () => {
     mockProfileService.getProfileForUser.mockResolvedValue({
       userId: "user_1",
       name: "Chera",
@@ -77,6 +84,11 @@ describe("opportunity-service", () => {
       skills: ["Python"],
       updatedAt: "2026-12-04T12:00:00.000Z",
     });
+    mockSourceService.listSourcesForUser.mockResolvedValue([
+      { id: "1", key: "remotive", name: "Remotive", kind: "builtin", url: "", enabled: true, updatedAt: "" },
+      { id: "2", key: "arbeitnow", name: "Arbeitnow", kind: "builtin", url: "", enabled: false, updatedAt: "" },
+      { id: "3", key: "custom-1", name: "Uni Feed", kind: "rss", url: "https://uni.example.edu/rss", enabled: true, updatedAt: "" },
+    ]);
     mockAiClient.collectOpportunities.mockResolvedValue({ fetched_count: 2 });
     mockAiClient.discoverOpportunities.mockResolvedValue({ recommendations: [] });
 
@@ -84,13 +96,67 @@ describe("opportunity-service", () => {
     expect(mockAiClient.collectOpportunities).toHaveBeenCalledWith(
       expect.objectContaining({ target_role: "Backend Engineer" }),
       10,
-      ["https://example.com/rss"]
+      ["https://uni.example.edu/rss", "https://example.com/rss"],
+      ["remotive"]
     );
 
     await discoverForUser("user_1", 0);
     expect(mockAiClient.discoverOpportunities).toHaveBeenCalledWith(
       expect.objectContaining({ target_role: "Backend Engineer" }),
       1
+    );
+  });
+
+  it("blocks collection when user disabled all job sources", async () => {
+    mockProfileService.getProfileForUser.mockResolvedValue({
+      userId: "user_1",
+      name: "Chera",
+      email: "chera@example.com",
+      graduationYear: 2027,
+      educationLevel: "Undergraduate",
+      targetRole: "Backend Engineer",
+      skills: ["Python"],
+      updatedAt: "2026-12-04T12:00:00.000Z",
+    });
+    mockSourceService.listSourcesForUser.mockResolvedValue([
+      { id: "1", key: "remotive", name: "Remotive", kind: "builtin", url: "", enabled: false, updatedAt: "" },
+    ]);
+
+    await expect(collectForUser("user_1")).rejects.toMatchObject({
+      status: 400,
+      code: "NO_ACTIVE_SOURCES",
+    });
+  });
+
+  it("validates analyzeForUser input and forwards URL/text with candidate profile", async () => {
+    await expect(analyzeForUser("user_1", {})).rejects.toMatchObject({
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+
+    mockProfileService.getProfileForUser.mockResolvedValue({
+      userId: "user_1",
+      name: "Chera",
+      email: "chera@example.com",
+      graduationYear: 2027,
+      educationLevel: "Undergraduate",
+      targetRole: "Backend Engineer",
+      skills: ["Python"],
+      updatedAt: "2026-12-04T12:00:00.000Z",
+    });
+    mockAiClient.analyzeOpportunity.mockResolvedValue({ is_opportunity: true });
+
+    await analyzeForUser("user_1", {
+      url: "https://t.me/s/afriwork_channel/10",
+      saveToIndex: true,
+    });
+
+    expect(mockAiClient.analyzeOpportunity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://t.me/s/afriwork_channel/10",
+        raw_text: null,
+        save_to_index: true,
+      })
     );
   });
 
@@ -118,6 +184,8 @@ describe("opportunity-service", () => {
     await saveOpportunityForUser("user_1", {
       title: " Intern ",
       organization: " Acme ",
+      sourceName: "remotive",
+      descriptionSummary: "Build APIs.",
       fitScore: 0.91,
     });
 
