@@ -2,10 +2,16 @@ export type OpportunityType = "internship" | "scholarship" | "fellowship" | "job
 
 export interface CandidateProfilePayload {
     name: string;
+    email?: string | null;
+    location?: string | null;
     graduation_year: number;
     skills: string[];
     education_level: string;
     target_role: string | null;
+    github_url?: string | null;
+    linkedin_url?: string | null;
+    cv_filename?: string | null;
+    cv_summary?: string | null;
 }
 
 export interface OpportunitySchema {
@@ -123,4 +129,36 @@ export interface ChatResponsePayload {
 export interface IndexedOpportunitiesResponse {
     total: number;
     opportunities: OpportunitySchema[];
+}
+
+export interface FormFieldDraft {
+    question: string;
+    field_status?: "ready" | "needs_input" | "human_action";
+    human_instruction?: string;
+    suggested_answer: string;
+    needs_student_input: boolean;
+    evidence_used: string;
+}
+
+export interface MissingInputPrompt {
+    key: "github_url" | "linkedin_url" | "cv_summary" | "other";
+    label: string;
+    why_needed: string;
+}
+
+export interface ApplicationPrepPack {
+    detected_channel: "web_form" | "email" | "portal" | "telegram" | "unknown";
+    applying_format?: string;
+    submission_target: string | null;
+    discovered_apply_url?: string | null;
+    inspection_note: string;
+    action_steps: string[];
+    draft_kind: "email" | "cover_letter" | "form_answers" | "essay_outline";
+    email_subject: string | null;
+    draft_text: string;
+    form_qa: FormFieldDraft[];
+    used_profile_assets?: string[];
+    missing_student_inputs?: MissingInputPrompt[];
+    missing_info_warnings: string[];
+    requires_human_approval?: boolean;
 }

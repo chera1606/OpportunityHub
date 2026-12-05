@@ -54,6 +54,7 @@ describe("profile-service", () => {
       graduationYear: 2027,
       educationLevel: "Undergraduate",
       targetRole: "",
+      location: "",
       skillsJson: "[]",
       updatedAt: now,
     });
@@ -70,7 +71,12 @@ describe("profile-service", () => {
       graduationYear: 2027,
       educationLevel: "Undergraduate",
       targetRole: "",
+      location: "",
       skills: [],
+      githubUrl: null,
+      linkedinUrl: null,
+      cvFileName: null,
+      cvText: "",
       updatedAt: now.toISOString(),
     });
   });
@@ -118,7 +124,12 @@ describe("profile-service", () => {
         graduationYear: 2028,
         educationLevel: "Master's",
         targetRole: "AI Systems Engineer",
+        location: "Addis Ababa, Ethiopia",
         skillsJson: '["Python","Next.js"]',
+        githubUrl: "https://github.com/chera",
+        linkedinUrl: null,
+        cvFileName: "resume.txt",
+        cvText: "Built FastAPI services.",
         updatedAt: now,
       },
     ]);
@@ -128,16 +139,25 @@ describe("profile-service", () => {
       graduationYear: 2028,
       educationLevel: "Master's",
       targetRole: "  AI Systems Engineer ",
+      location: "Addis Ababa, Ethiopia",
       skills: ["Python", "python", "Next.js"],
+      githubUrl: "https://github.com/chera",
+      cvFileName: "resume.txt",
+      cvText: "Built FastAPI services.",
     });
 
     expect(updated.skills).toEqual(["Python", "Next.js"]);
     expect(toFastApiCandidatePayload(updated)).toEqual({
       name: "Chera Updated",
+      email: "chera@example.com",
+      location: "Addis Ababa, Ethiopia",
       graduation_year: 2028,
       skills: ["Python", "Next.js"],
       education_level: "Master's",
       target_role: "AI Systems Engineer",
+      github_url: "https://github.com/chera",
+      cv_filename: "resume.txt",
+      cv_summary: "Built FastAPI services.",
     });
 
     expect(
