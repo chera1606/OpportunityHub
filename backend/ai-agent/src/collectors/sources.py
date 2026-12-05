@@ -241,7 +241,7 @@ class ArbeitnowSource(BaseOpportunitySource):
 
 
 class RssFeedSource(BaseOpportunitySource):
-    """Collects postings from any standard RSS 2.0 XML feed filtered by profile."""
+    """Collects postings from any standard RSS 2.0 or Atom XML feed filtered by profile."""
 
     def __init__(self, feed_url: str, name: str = "rss", timeout: float = 15.0):
         self.feed_url = feed_url
@@ -254,12 +254,19 @@ class RssFeedSource(BaseOpportunitySource):
         search_terms: Optional[list[str]] = None,
         categories: Optional[list[str]] = None,
     ) -> list[RawOpportunityPost]:
-        with httpx.Client(timeout=self.timeout) as client:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
             resp = client.get(self.feed_url)
             resp.raise_for_status()
             xml_text = resp.text
 
         return self.parse_xml(xml_text, limit=limit, search_terms=search_terms)
+
+    @staticmethod
+    def _local_tag(tag: str) -> str:
+        return tag.split("}", 1)[-1].lower()
 
     def parse_xml(
         self,
@@ -270,19 +277,117 @@ class RssFeedSource(BaseOpportunitySource):
         root = ET.fromstring(xml_text)
         scored_posts: list[tuple[int, RawOpportunityPost]] = []
 
-        for item in root.findall(".//item"):
-            title = (item.findtext("title") or "").strip()
-            link = (item.findtext("link") or "").strip()
-            desc = clean_html_to_text(item.findtext("description") or "")
-            pub_date = (item.findtext("pubDate") or "").strip()
+        rss_items = root.findall(".//item")
+        if rss_items:
+            for item in rss_items:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                desc = clean_html_to_text(item.findtext("description") or "")
+                pub_date = (item.findtext("pubDate") or "").strip()
+                raw_text = (
+                    f"Title: {title}\n"
+                    f"Published: {pub_date}\n"
+                    f"Description: {desc}"
+                )[:8000]
+                post = RawOpportunityPost(
+                    source_name=self.name,
+                    source_url=link,
+                    raw_text=raw_text,
+                )
+                score = score_post_for_terms(raw_text, search_terms or [])
+                if not search_terms or score > 0:
+                    scored_posts.append((score, post))
+        else:
+            for elem in root.iter():
+                if self._local_tag(elem.tag) != "entry":
+                    continue
+                title = ""
+                link = ""
+                desc = ""
+                pub_date = ""
+                for child in elem:
+                    tag_name = self._local_tag(child.tag)
+                    if tag_name == "title":
+                        title = (child.text or "").strip()
+                    elif tag_name == "link":
+                        href = (child.attrib.get("href") or child.text or "").strip()
+                        if href:
+                            link = href
+                    elif tag_name in {"summary", "content"} and not desc:
+                        desc = clean_html_to_text(child.text or "")
+                    elif tag_name in {"published", "updated"} and not pub_date:
+                        pub_date = (child.text or "").strip()
+                raw_text = (
+                    f"Title: {title}\n"
+                    f"Published: {pub_date}\n"
+                    f"Description: {desc}"
+                )[:8000]
+                post = RawOpportunityPost(
+                    source_name=self.name,
+                    source_url=link,
+                    raw_text=raw_text,
+                )
+                score = score_post_for_terms(raw_text, search_terms or [])
+                if not search_terms or score > 0:
+                    scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda item: item[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+class TheMuseSource(BaseOpportunitySource):
+    """Collects entry-level, internship, and early-career jobs from The Muse public API."""
+
+    name = "themuse"
+    API_URL = "https://www.themuse.com/api/public/jobs"
+
+    def __init__(self, timeout: float = 15.0):
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
+            resp = client.get(self.API_URL, params={"page": 1, "descending": "true"})
+            resp.raise_for_status()
+            data = resp.json()
+
+        return self.parse_payload(data, limit=limit, search_terms=search_terms)
+
+    def parse_payload(
+        self,
+        data: dict,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        for job in data.get("results", []):
+            company = (job.get("company") or {}).get("name", "")
+            locations = ", ".join(
+                loc.get("name", "") for loc in (job.get("locations") or []) if loc.get("name")
+            )
+            levels = ", ".join(
+                lvl.get("name", "") for lvl in (job.get("levels") or []) if lvl.get("name")
+            )
+            desc = clean_html_to_text(job.get("contents", ""))
+            source_url = (job.get("refs") or {}).get("landing_page", "")
             raw_text = (
-                f"Title: {title}\n"
-                f"Published: {pub_date}\n"
+                f"Title: {job.get('name', '')}\n"
+                f"Company: {company}\n"
+                f"Level: {levels}\n"
+                f"Location: {locations or 'Unspecified'}\n"
+                f"Published: {job.get('publication_date', '')}\n"
                 f"Description: {desc}"
             )[:8000]
             post = RawOpportunityPost(
                 source_name=self.name,
-                source_url=link,
+                source_url=source_url,
                 raw_text=raw_text,
             )
             score = score_post_for_terms(raw_text, search_terms or [])
@@ -291,3 +396,93 @@ class RssFeedSource(BaseOpportunitySource):
 
         scored_posts.sort(key=lambda item: item[0], reverse=True)
         return [post for _, post in scored_posts[:limit]]
+
+
+class RemoteOkSource(BaseOpportunitySource):
+    """Collects remote postings from RemoteOK's public JSON feed."""
+
+    name = "remoteok"
+    API_URL = "https://remoteok.com/api"
+
+    def __init__(self, timeout: float = 15.0):
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
+            resp = client.get(self.API_URL)
+            resp.raise_for_status()
+            data = resp.json()
+
+        return self.parse_payload(data, limit=limit, search_terms=search_terms)
+
+    def parse_payload(
+        self,
+        data: list,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        for job in data:
+            if not isinstance(job, dict) or not job.get("position"):
+                continue
+            desc = clean_html_to_text(job.get("description", ""))
+            tags = ", ".join(job.get("tags") or [])
+            raw_text = (
+                f"Title: {job.get('position', '')}\n"
+                f"Company: {job.get('company', '')}\n"
+                f"Location: {job.get('location', 'Remote')} (Remote)\n"
+                f"Tags: {tags}\n"
+                f"Published: {job.get('date', '')}\n"
+                f"Description: {desc}"
+            )[:8000]
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=job.get("url", ""),
+                raw_text=raw_text,
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda item: item[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+BUILTIN_SOURCE_CATALOG: list[dict[str, str]] = [
+    {
+        "key": "remotive",
+        "name": "Remotive",
+        "kind": "builtin",
+        "url": "https://remotive.com/api/remote-jobs",
+        "description": "Public remote engineering, design, marketing, and product jobs API.",
+    },
+    {
+        "key": "arbeitnow",
+        "name": "Arbeitnow",
+        "kind": "builtin",
+        "url": "https://www.arbeitnow.com/api/job-board-api",
+        "description": "Public international tech and non-tech job board API.",
+    },
+    {
+        "key": "themuse",
+        "name": "The Muse",
+        "kind": "builtin",
+        "url": "https://www.themuse.com/api/public/jobs",
+        "description": "Public job API with internships and entry-level opportunities.",
+    },
+    {
+        "key": "remoteok",
+        "name": "RemoteOK",
+        "kind": "builtin",
+        "url": "https://remoteok.com/api",
+        "description": "Public remote roles JSON feed across engineering and digital fields.",
+    },
+]
