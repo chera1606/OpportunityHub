@@ -10,7 +10,9 @@ from src.collectors.pipeline import (
 from src.collectors.sources import (
     BaseOpportunitySource,
     RawOpportunityPost,
+    RemoteOkSource,
     RssFeedSource,
+    TheMuseSource,
     clean_html_to_text,
 )
 from src.schemas.opportunity import OpportunitySchema, OpportunityType
@@ -129,7 +131,62 @@ def test_collect_pipeline_deduplicates_blocks_injections_and_isolates_failures(t
     assert report.failed_count == 0
     assert len(report.source_errors) == 1
     assert report.collected_opportunities[0].source_url == "https://jobs.example.com/civil-1"
+    assert report.collected_opportunities[0].source_name == "stub-board"
+    assert report.collected_opportunities[0].description_summary
     assert store.count() == 1
+
+
+def test_themuse_remoteok_and_atom_feed_parsers():
+    muse_payload = {
+        "results": [
+            {
+                "name": "Junior Backend Developer",
+                "company": {"name": "CloudStart"},
+                "locations": [{"name": "Remote"}],
+                "levels": [{"name": "Entry Level"}],
+                "contents": "<p>Build Python and FastAPI microservices.</p>",
+                "refs": {"landing_page": "https://www.themuse.com/jobs/cloudstart/backend"},
+                "publication_date": "2026-12-01",
+            }
+        ]
+    }
+    muse_posts = TheMuseSource().parse_payload(muse_payload, limit=3, search_terms=["python"])
+    assert len(muse_posts) == 1
+    assert muse_posts[0].source_name == "themuse"
+    assert "FastAPI" in muse_posts[0].raw_text
+
+    remoteok_payload = [
+        {"legal": "RemoteOK API notice"},
+        {
+            "position": "Full Stack Intern",
+            "company": "DevStudio",
+            "location": "Worldwide",
+            "tags": ["typescript", "react"],
+            "description": "<p>Build React and TypeScript interfaces.</p>",
+            "url": "https://remoteok.com/remote-jobs/123",
+            "date": "2026-12-02",
+        },
+    ]
+    rok_posts = RemoteOkSource().parse_payload(remoteok_payload, limit=3, search_terms=["react"])
+    assert len(rok_posts) == 1
+    assert rok_posts[0].source_name == "remoteok"
+
+    atom_xml = """<?xml version="1.0" encoding="utf-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <title>Python Graduate Fellowship</title>
+        <link href="https://fellowships.example.org/python-1" />
+        <summary>Annual Python fellowship for university seniors.</summary>
+        <published>2026-12-01T00:00:00Z</published>
+      </entry>
+    </feed>"""
+    atom_posts = RssFeedSource("https://fellowships.example.org/atom").parse_xml(
+        atom_xml,
+        limit=3,
+        search_terms=["python"],
+    )
+    assert len(atom_posts) == 1
+    assert atom_posts[0].source_url == "https://fellowships.example.org/python-1"
 
 
 def test_collect_endpoint_returns_report(monkeypatch):
