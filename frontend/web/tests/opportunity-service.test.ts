@@ -8,6 +8,14 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
     deleteMany: vi.fn(),
   },
+  eligibilityAssessmentRecord: {
+    create: vi.fn(),
+    findMany: vi.fn(),
+  },
+  eligibilityOverrideEvent: {
+    create: vi.fn(),
+    findMany: vi.fn(),
+  },
 }));
 
 const mockProfileService = vi.hoisted(() => ({
@@ -46,7 +54,9 @@ import {
   collectForUser,
   deleteSavedOpportunity,
   discoverForUser,
+  listActiveOverrides,
   prepareSavedOpportunity,
+  recordEligibilityOverride,
   saveOpportunityForUser,
   updateSavedOpportunity,
 } from "@/lib/services/opportunity-service";
@@ -454,5 +464,159 @@ describe("opportunity-service", () => {
     expect(approved.status).toBe("Ready");
     expect(approved.prepApproved).toBe(true);
     expect(approved.prepApprovedAt).toBeTruthy();
+  });
+
+  it("persists eligibility assessment snapshots with schemaVersion and engineVersion during discovery", async () => {
+    mockProfileService.getProfileForUser.mockResolvedValue({
+      userId: "user_1",
+      name: "Chera",
+      email: "chera@example.com",
+      graduationYear: 2027,
+      educationLevel: "Undergraduate",
+      targetRole: "Backend Engineer",
+      skills: ["Python"],
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    });
+    mockAiClient.discoverOpportunities.mockResolvedValue({
+      candidate_name: "Chera",
+      summary: "Assessed 1 opportunity",
+      trace: { user_query: "q", steps: [], final_answer: "done" },
+      recommendations: [
+        {
+          opportunity_id: "opp_abc123",
+          external_id: "rem-99",
+          title: "Backend Intern",
+          organization: "Acme",
+          opportunity_type: "internship",
+          is_remote: true,
+          location: "Remote",
+          mandatory_skills: ["Python"],
+          preferred_skills: [],
+          target_graduation_years: [2027],
+          source_url: "https://acme.test/1",
+          source_name: "remotive",
+          description_summary: "API role",
+          relevance_score: 0.85,
+          deadline: null,
+          deadline_status: "NO_DEADLINE",
+          days_remaining: null,
+          is_eligible: true,
+          matched_skills: ["Python"],
+          missing_skills: [],
+          reasoning: "Eligible",
+          eligibility: {
+            outcome: "ELIGIBLE",
+            assessment_completeness: "complete_structured",
+            schema_version: 2,
+            engine_version: "eligibility-engine-v1.0",
+            summary: "Eligible",
+            tier1_checks: [],
+            tier2_checks: [],
+            tier3_checks: [],
+            blocking_reasons: [],
+            confirmation_prompts: [],
+            conflict_warnings: [],
+            completeness_warnings: [],
+            audit_trail: [],
+          },
+          fit: {
+            score: 0.88,
+            label: "High Alignment",
+            components: {
+              mandatory_skill_coverage: 1,
+              preferred_skill_coverage: 1,
+              semantic_similarity: 0.85,
+              role_alignment: 0.9,
+            },
+            weights: {
+              mandatory_skills: 0.45,
+              preferred_skills: 0.2,
+              semantic_similarity: 0.25,
+              role_alignment: 0.1,
+            },
+            explanation: "Alignment index only.",
+          },
+        },
+      ],
+    });
+    mockPrisma.eligibilityAssessmentRecord.create.mockResolvedValue({ id: "snap_1" });
+
+    await discoverForUser("user_1", 3);
+
+    expect(mockPrisma.eligibilityAssessmentRecord.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user_1",
+        opportunityId: "opp_abc123",
+        outcome: "ELIGIBLE",
+        schemaVersion: 2,
+        engineVersion: "eligibility-engine-v1.0",
+        fitScore: 0.88,
+      }),
+    });
+  });
+
+  it("maintains append-only eligibility override audit history and reduces active overrides per user", async () => {
+    const createdAt = new Date("2026-12-05T12:10:00.000Z");
+    mockPrisma.eligibilityOverrideEvent.create.mockResolvedValue({
+      id: "ovr_2",
+      userId: "user_1",
+      opportunityId: "opp_restricted",
+      title: "Senior Cloud Intern",
+      organization: "CloudCo",
+      originalOutcome: "NOT_ELIGIBLE",
+      action: "OVERRIDE_SHOW",
+      reason: "Checking details anyway",
+      createdAt,
+    });
+
+    const event = await recordEligibilityOverride("user_1", {
+      opportunityId: "opp_restricted",
+      title: "Senior Cloud Intern",
+      organization: "CloudCo",
+      originalOutcome: "NOT_ELIGIBLE",
+      action: "OVERRIDE_SHOW",
+      reason: "Checking details anyway",
+    });
+    expect(event.action).toBe("OVERRIDE_SHOW");
+
+    mockPrisma.eligibilityOverrideEvent.findMany.mockResolvedValue([
+      {
+        id: "ovr_3",
+        userId: "user_1",
+        opportunityId: "opp_revoked",
+        title: "Old Role",
+        organization: "CoA",
+        originalOutcome: "NOT_ELIGIBLE",
+        action: "REVOKE_OVERRIDE",
+        reason: "",
+        createdAt: new Date("2026-12-05T12:20:00.000Z"),
+      },
+      {
+        id: "ovr_2",
+        userId: "user_1",
+        opportunityId: "opp_restricted",
+        title: "Senior Cloud Intern",
+        organization: "CloudCo",
+        originalOutcome: "NOT_ELIGIBLE",
+        action: "OVERRIDE_SHOW",
+        reason: "Checking details anyway",
+        createdAt,
+      },
+      {
+        id: "ovr_1",
+        userId: "user_1",
+        opportunityId: "opp_revoked",
+        title: "Old Role",
+        organization: "CoA",
+        originalOutcome: "NOT_ELIGIBLE",
+        action: "OVERRIDE_SHOW",
+        reason: "",
+        createdAt: new Date("2026-12-05T12:00:00.000Z"),
+      },
+    ]);
+
+    const active = await listActiveOverrides("user_1");
+    expect(active.activeOpportunityIds).toEqual(["opp_restricted"]);
+    expect(active.events).toHaveLength(3);
   });
 });
