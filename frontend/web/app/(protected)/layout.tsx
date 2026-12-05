@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
+import { prisma } from "@/lib/prisma";
+import { listSourcesForUser } from "@/lib/services/source-service";
 import { AppNav } from "@/components/app-nav";
 
 async function ProtectedShell({ children }: { children: React.ReactNode }) {
@@ -9,13 +11,21 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
     redirect("/login");
   }
 
+  const [pipelineCount, sources] = await Promise.all([
+    prisma.savedOpportunity.count({ where: { userId: session.user.id } }),
+    listSourcesForUser(session.user.id),
+  ]);
+
+  const activeSourcesCount = sources.filter((src) => src.enabled).length;
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <AppNav user={session.user} />
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
-        {children}
-      </main>
-    </div>
+    <AppNav
+      user={session.user}
+      pipelineCount={pipelineCount}
+      activeSourcesCount={activeSourcesCount}
+    >
+      {children}
+    </AppNav>
   );
 }
 
