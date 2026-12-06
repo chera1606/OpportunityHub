@@ -10,7 +10,9 @@ from src.collectors.sources import (
     RemoteOkSource,
     RemotiveSource,
     RssFeedSource,
+    TelegramChannelSource,
     TheMuseSource,
+    is_telegram_channel_url,
 )
 from src.guardrails.safety import GuardrailViolation
 from src.schemas.profile import CandidateProfile
@@ -81,6 +83,10 @@ class CollectOpportunitiesRequest(BaseModel):
     rss_feeds: list[str] = Field(
         default_factory=list,
         description="Optional custom RSS 2.0 or Atom feed URLs to include in collection"
+    )
+    telegram_channels: list[str] = Field(
+        default_factory=list,
+        description="Optional public Telegram channel URLs (t.me/<channel> or t.me/s/<channel>)"
     )
 
 
@@ -223,8 +229,19 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
             if key in builtin_registry
         ]
         for url in request.rss_feeds:
-            if url.strip():
-                sources.append(RssFeedSource(feed_url=url.strip()))
+            cleaned = url.strip()
+            if not cleaned:
+                continue
+            if is_telegram_channel_url(cleaned):
+                sources.append(TelegramChannelSource(channel_url=cleaned))
+            else:
+                sources.append(RssFeedSource(feed_url=cleaned))
+        seen_tg = {u.strip().lower() for u in request.rss_feeds if u.strip()}
+        for tg_url in request.telegram_channels:
+            cleaned = tg_url.strip()
+            if cleaned and cleaned.lower() not in seen_tg:
+                seen_tg.add(cleaned.lower())
+                sources.append(TelegramChannelSource(channel_url=cleaned))
 
         return collect_opportunities_for_candidate(
             candidate=request.candidate,

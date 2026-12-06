@@ -3,6 +3,7 @@ from html import unescape
 from html.parser import HTMLParser
 import re
 from typing import Optional
+from urllib.parse import urlparse
 import xml.etree.ElementTree as ET
 
 import httpx
@@ -61,6 +62,48 @@ def clean_html_to_text(raw_html: str) -> str:
     parser.feed(raw_html)
     parser.close()
     return parser.get_text()
+
+
+def _parse_telegram_segments(url: str) -> list[str]:
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower()
+    if host not in {"t.me", "www.t.me", "telegram.me", "www.telegram.me"}:
+        return []
+    segments = [seg for seg in parsed.path.split("/") if seg]
+    if segments and segments[0].lower() == "s":
+        segments = segments[1:]
+    return segments
+
+
+def is_telegram_channel_url(url: str) -> bool:
+    """True for public Telegram channel links like https://t.me/freelance_ethio or t.me/s/channel."""
+    segments = _parse_telegram_segments(url)
+    if len(segments) != 1:
+        return False
+    handle = segments[0]
+    if not handle or handle.startswith("+") or handle.lower() in {"joinchat", "addstickers", "share", "proxy", "socks"}:
+        return False
+    return bool(re.match(r"^[A-Za-z0-9_]{3,}$", handle))
+
+
+def normalize_telegram_channel_url(url: str) -> str:
+    """Normalizes t.me/<channel> or t.me/s/<channel> into https://t.me/s/<channel>."""
+    segments = _parse_telegram_segments(url)
+    if not segments:
+        return url.strip()
+    return f"https://t.me/s/{segments[0]}"
+
+
+def normalize_telegram_post_url(url: str) -> tuple[Optional[str], Optional[str]]:
+    """
+    If `url` is a specific Telegram post link (t.me/<channel>/<id> or t.me/s/<channel>/<id>),
+    returns (canonical_post_url, embed_fetch_url). Otherwise returns (None, None).
+    """
+    segments = _parse_telegram_segments(url)
+    if len(segments) == 2 and re.match(r"^[A-Za-z0-9_]{3,}$", segments[0]) and segments[1].isdigit():
+        canonical = f"https://t.me/{segments[0]}/{segments[1]}"
+        return canonical, f"{canonical}?embed=1&mode=tme"
+    return None, None
 
 
 def build_search_terms(candidate: CandidateProfile) -> list[str]:
@@ -485,6 +528,216 @@ class RemoteOkSource(BaseOpportunitySource):
                 scored_posts.append((score, post))
 
         scored_posts.sort(key=lambda item: item[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+class _TelegramPreviewParser(HTMLParser):
+    """Parses `.tgme_widget_message` cards from public `t.me/s/<channel>` or `?embed=1` HTML."""
+
+    def __init__(self):
+        super().__init__()
+        self.posts: list[dict[str, str]] = []
+        self._current: Optional[dict[str, object]] = None
+        self._msg_div_depth = 0
+        self._owner_depth = 0
+        self._text_depth = 0
+        self._in_date_link = False
+        self._skip_depth = 0
+
+    @staticmethod
+    def _has_class(class_attr: str, target: str) -> bool:
+        return target in class_attr.split()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        lower = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        cls = attr_map.get("class", "")
+
+        if lower in {"script", "style"}:
+            self._skip_depth += 1
+            return
+
+        if lower == "div" and self._has_class(cls, "tgme_widget_message") and attr_map.get("data-post"):
+            self._current = {
+                "data_post": attr_map["data-post"].strip(),
+                "channel": "",
+                "text_parts": [],
+                "post_url": "",
+                "published_at": "",
+                "action_urls": [],
+            }
+            self._msg_div_depth = 1
+            return
+
+        if self._current is None:
+            return
+
+        if lower == "div":
+            self._msg_div_depth += 1
+            if self._owner_depth > 0:
+                self._owner_depth += 1
+            elif self._has_class(cls, "tgme_widget_message_owner_name"):
+                self._owner_depth = 1
+            if self._text_depth > 0:
+                self._text_depth += 1
+                self._current["text_parts"].append("\n")  # type: ignore[attr-defined]
+            elif self._has_class(cls, "tgme_widget_message_text"):
+                self._text_depth = 1
+            return
+
+        if lower in {"p", "br", "li"} and self._text_depth > 0:
+            self._current["text_parts"].append("\n")  # type: ignore[attr-defined]
+            return
+
+        if lower == "a":
+            if self._has_class(cls, "tgme_widget_message_owner_name") and self._owner_depth == 0:
+                self._owner_depth = 1
+            elif self._has_class(cls, "tgme_widget_message_date"):
+                self._in_date_link = True
+                if attr_map.get("href"):
+                    self._current["post_url"] = attr_map["href"].strip()
+            elif self._has_class(cls, "tgme_widget_message_inline_button") and attr_map.get("href"):
+                href = attr_map["href"].strip()
+                if href.startswith(("http://", "https://")):
+                    self._current["action_urls"].append(href)  # type: ignore[attr-defined]
+            elif self._text_depth > 0 and attr_map.get("href"):
+                href = attr_map["href"].strip()
+                if href.startswith(("http://", "https://")) and "t.me/" not in href:
+                    self._current["action_urls"].append(href)  # type: ignore[attr-defined]
+            return
+
+        if lower == "time" and (self._in_date_link or not self._current["published_at"]):
+            dt = attr_map.get("datetime", "").strip()
+            if dt:
+                self._current["published_at"] = dt
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0 or self._current is None:
+            return
+        if self._owner_depth > 0:
+            self._current["channel"] = f"{self._current['channel']}{data}"
+        if self._text_depth > 0:
+            self._current["text_parts"].append(data)  # type: ignore[attr-defined]
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in {"script", "style"} and self._skip_depth > 0:
+            self._skip_depth -= 1
+            return
+        if self._current is None:
+            return
+
+        if lower == "a":
+            if self._in_date_link:
+                self._in_date_link = False
+            if self._owner_depth == 1:
+                self._owner_depth = 0
+            return
+
+        if lower == "div":
+            if self._owner_depth > 0:
+                self._owner_depth -= 1
+            if self._text_depth > 0:
+                self._text_depth -= 1
+            self._msg_div_depth -= 1
+            if self._msg_div_depth <= 0:
+                raw_body = unescape("".join(self._current["text_parts"]))  # type: ignore[arg-type]
+                cleaned_body = re.sub(r"[ \t]+", " ", raw_body)
+                cleaned_body = re.sub(r"\n{3,}", "\n\n", cleaned_body).strip()
+                channel = re.sub(r"\s+", " ", unescape(str(self._current["channel"]))).strip()
+                data_post = str(self._current["data_post"])
+                post_url = str(self._current["post_url"]) or f"https://t.me/{data_post}"
+                action_urls = list(dict.fromkeys(self._current["action_urls"]))  # type: ignore[arg-type]
+                self.posts.append(
+                    {
+                        "data_post": data_post,
+                        "channel": channel,
+                        "text": cleaned_body,
+                        "post_url": post_url,
+                        "published_at": str(self._current["published_at"]),
+                        "action_urls": ", ".join(action_urls[:2]),
+                    }
+                )
+                self._current = None
+                self._msg_div_depth = 0
+                self._owner_depth = 0
+                self._text_depth = 0
+
+
+class TelegramChannelSource(BaseOpportunitySource):
+    """Collects public postings from Telegram channel preview feeds (`https://t.me/s/<channel>`)."""
+
+    name = "telegram"
+
+    def __init__(self, channel_url: str, name: str = "telegram", timeout: float = 15.0):
+        self.channel_url = normalize_telegram_channel_url(channel_url)
+        self.name = name
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        with httpx.Client(
+            timeout=self.timeout,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; OpportunityHub/1.0)"},
+        ) as client:
+            resp = client.get(self.channel_url)
+            resp.raise_for_status()
+            html_text = resp.text
+
+        return self.parse_html(html_text, limit=limit, search_terms=search_terms)
+
+    @staticmethod
+    def parse_messages(html_text: str) -> list[dict[str, str]]:
+        parser = _TelegramPreviewParser()
+        parser.feed(html_text)
+        parser.close()
+        return parser.posts
+
+    def parse_html(
+        self,
+        html_text: str,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        parsed_messages = self.parse_messages(html_text)
+        if not parsed_messages:
+            raise ValueError(
+                "No public Telegram posts found (verify this is a public channel with t.me/s/ preview enabled)."
+            )
+
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        # Newest messages appear last in t.me/s HTML; reverse so newest tie-breaks first
+        for item in reversed(parsed_messages):
+            body = item["text"]
+            if len(body) < 40:
+                continue
+            links_line = (
+                f"\nApply/Details Links: {item['action_urls']}"
+                if item["action_urls"]
+                else ""
+            )
+            raw_text = (
+                f"Channel: {item['channel'] or 'Telegram'}\n"
+                f"Published: {item['published_at']}\n"
+                f"{body}{links_line}"
+            )[:8000]
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=item["post_url"],
+                raw_text=raw_text,
+                external_id=item["data_post"] or item["post_url"] or None,
+                published_at=item["published_at"] or None,
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda pair: pair[0], reverse=True)
         return [post for _, post in scored_posts[:limit]]
 
 

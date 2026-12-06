@@ -83,6 +83,42 @@ def test_infer_source_name():
     assert infer_source_name("https://careers.acme.org/intern") == "url"
 
 
+def test_fetch_public_webpage_text_rejects_bare_telegram_channel_and_fetches_embed_post():
+    with pytest.raises(GuardrailViolation) as exc_chan:
+        fetch_public_webpage_text(
+            "https://t.me/freelance_ethio",
+            resolver=lambda _: ["149.154.167.99"],
+        )
+    assert exc_chan.value.rule == "ACCESS_BLOCKED"
+    assert "Sources" in str(exc_chan.value)
+
+    seen_urls: list[str] = []
+
+    def telegram_embed_handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        return httpx.Response(
+            status_code=200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="""
+            <div class="tgme_widget_message" data-post="freelance_ethio/108508">
+              <div class="tgme_widget_message_author"><a class="tgme_widget_message_owner_name" href="https://t.me/freelance_ethio"><span>Afriwork</span></a></div>
+              <div class="tgme_widget_message_text">Job Title: Backend Engineering Intern. Python, FastAPI, SQLite. Apply before December 20, 2026.</div>
+              <a class="tgme_widget_message_date" href="https://t.me/freelance_ethio/108508"><time datetime="2026-12-05T06:45:13+00:00">06:45</time></a>
+            </div>
+            """,
+        )
+
+    client_tg = httpx.Client(transport=httpx.MockTransport(telegram_embed_handler))
+    final_url, cleaned = fetch_public_webpage_text(
+        "https://t.me/freelance_ethio/108508",
+        client=client_tg,
+        resolver=lambda _: ["149.154.167.99"],
+    )
+    assert final_url == "https://t.me/freelance_ethio/108508"
+    assert seen_urls == ["https://t.me/freelance_ethio/108508?embed=1&mode=tme"]
+    assert "Backend Engineering Intern" in cleaned
+
+
 def test_analyze_url_or_text_handles_non_job_and_valid_job():
     mock_client = MagicMock()
 
