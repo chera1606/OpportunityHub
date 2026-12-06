@@ -4,11 +4,22 @@ const globalForPrisma = globalThis as unknown as {
     prisma: PrismaClient | undefined;
 };
 
-export const prisma =
-    globalForPrisma.prisma ??
-    new PrismaClient({
-        log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
-    });
+function isPrismaClientCurrent(client: PrismaClient | undefined): client is PrismaClient {
+    if (!client) return false;
+    const candidate = client as unknown as Record<string, unknown>;
+    return (
+        "uploadedDocument" in candidate &&
+        "profileEvidence" in candidate &&
+        "eligibilityAssessmentRecord" in candidate &&
+        "eligibilityOverrideEvent" in candidate
+    );
+}
+
+export const prisma = isPrismaClientCurrent(globalForPrisma.prisma)
+    ? globalForPrisma.prisma
+    : new PrismaClient({
+          log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+      });
 
 if (process.env.NODE_ENV !== "production") {
     globalForPrisma.prisma = prisma;

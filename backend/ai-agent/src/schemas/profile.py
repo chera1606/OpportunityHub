@@ -1,7 +1,15 @@
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-ProfileVerificationStatus = Literal["verified", "user_provided", "missing"]
+from src.schemas.document import EducationRecord, ExperienceRecord, ProjectRecord
+
+ProfileVerificationStatus = Literal[
+    "verified",
+    "user_confirmed",
+    "document_extracted",
+    "user_provided",
+    "missing",
+]
 WorkAuthType = Literal[
     "citizen_or_pr",
     "work_permit",
@@ -29,11 +37,21 @@ class WorkAuthorizationRecord(BaseModel):
 
 
 class ProfileFieldMetadata(BaseModel):
-    """Per-field freshness and verification tracking metadata."""
+    """Per-field freshness, student confirmation, and independent verification metadata."""
 
     verification_status: ProfileVerificationStatus = Field(default="user_provided")
     updated_at: Optional[str] = Field(default=None, description="ISO-8601 timestamp of last field update")
-    verified_at: Optional[str] = Field(default=None, description="ISO-8601 timestamp of last verification")
+    confirmed_at: Optional[str] = Field(
+        default=None,
+        description="ISO-8601 timestamp when student explicitly confirmed extracted suggestion",
+    )
+    verified_at: Optional[str] = Field(
+        default=None,
+        description="ISO-8601 timestamp of independent verification (never set by student self-confirm)",
+    )
+    verification_method: Optional[str] = Field(default=None)
+    verifier: Optional[str] = Field(default=None)
+    source_document_id: Optional[str] = Field(default=None)
     freshness_days: int = Field(
         default=180,
         ge=1,
@@ -94,6 +112,22 @@ class CandidateProfile(BaseModel):
     certifications: list[str] = Field(
         default_factory=list,
         description="Verified or user-listed certifications",
+    )
+    education_records: list[EducationRecord] = Field(
+        default_factory=list,
+        description="Structured education records (confirmed or user-supplied)",
+    )
+    experience_records: list[ExperienceRecord] = Field(
+        default_factory=list,
+        description="Structured professional/internship experience records",
+    )
+    project_records: list[ProjectRecord] = Field(
+        default_factory=list,
+        description="Academic or personal projects (kept distinct from formal employment)",
+    )
+    achievements: list[str] = Field(
+        default_factory=list,
+        description="Confirmed or user-listed honors, awards, and achievements",
     )
     field_metadata: dict[str, ProfileFieldMetadata] = Field(
         default_factory=dict,

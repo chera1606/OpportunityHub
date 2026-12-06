@@ -11,7 +11,12 @@ from google.genai import types
 import httpx
 from pydantic import BaseModel, Field
 
-from src.collectors.sources import clean_html_to_text
+from src.collectors.sources import (
+    TelegramChannelSource,
+    clean_html_to_text,
+    is_telegram_channel_url,
+    normalize_telegram_post_url,
+)
 from src.guardrails.safety import GuardrailViolation, validate_scraped_text
 from src.schemas.assessment import AssessmentResult
 from src.schemas.opportunity import OpportunitySchema
@@ -164,6 +169,15 @@ def fetch_public_webpage_text(
     and converting HTML into cleaned plain text.
     """
     current_url = validate_public_url(url, resolver=resolver)
+    if is_telegram_channel_url(current_url):
+        raise GuardrailViolation(
+            "ACCESS_BLOCKED",
+            "This is a Telegram channel feed link, not a single job post. Add it on Sources as a Telegram Channel to collect jobs automatically, or paste a specific post link (t.me/channel/12345) or job text.",
+        )
+
+    canonical_tg_url, tg_embed_url = normalize_telegram_post_url(current_url)
+    fetch_target_url = tg_embed_url or current_url
+
     owns_client = client is None
     active_client = client or httpx.Client(
         timeout=timeout,
@@ -176,11 +190,12 @@ def fetch_public_webpage_text(
 
     try:
         response: Optional[httpx.Response] = None
+        current_fetch = fetch_target_url
         for _ in range(MAX_REDIRECTS + 1):
-            response = active_client.get(current_url)
+            response = active_client.get(current_fetch)
             if 300 <= response.status_code < 400 and response.headers.get("location"):
-                next_url = urljoin(current_url, response.headers["location"])
-                current_url = validate_public_url(next_url, resolver=resolver)
+                next_url = urljoin(current_fetch, response.headers["location"])
+                current_fetch = validate_public_url(next_url, resolver=resolver)
                 continue
             break
 
@@ -201,6 +216,14 @@ def fetch_public_webpage_text(
 
         content_type = response.headers.get("content-type", "").lower()
         body_text = response.text[:MAX_FETCH_BYTES]
+        if tg_embed_url:
+            tg_posts = TelegramChannelSource.parse_messages(body_text)
+            if tg_posts and tg_posts[0].get("text"):
+                item = tg_posts[0]
+                links = f"\nApply/Details Links: {item['action_urls']}" if item.get("action_urls") else ""
+                cleaned = f"Channel: {item.get('channel') or 'Telegram'}\nPublished: {item.get('published_at')}\n{item['text']}{links}".strip()
+                return canonical_tg_url or current_fetch, cleaned
+
         cleaned = (
             body_text.strip()
             if "text/plain" in content_type
@@ -213,7 +236,7 @@ def fetch_public_webpage_text(
                 "Could not extract readable job text from that URL (the site may render via JavaScript or require login). Copy and paste the job text instead.",
             )
 
-        return current_url, cleaned
+        return canonical_tg_url or current_fetch, cleaned
     except httpx.HTTPError as exc:
         raise GuardrailViolation(
             "FETCH_FAILED",

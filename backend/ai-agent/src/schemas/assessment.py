@@ -22,7 +22,14 @@ AssessmentCompleteness = Literal[
     "partial_extraction",
     "legacy_minimal",
 ]
-ProfileFieldState = Literal["verified", "user_provided", "missing", "outdated"]
+ProfileFieldState = Literal[
+    "verified",
+    "user_confirmed",
+    "document_extracted",
+    "user_provided",
+    "missing",
+    "outdated",
+]
 
 
 class CriterionCheck(BaseModel):

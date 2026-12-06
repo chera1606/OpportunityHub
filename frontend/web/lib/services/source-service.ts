@@ -52,6 +52,48 @@ export interface CreateCustomSourceInput {
   kind?: string;
 }
 
+export function isTelegramChannelUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host !== "t.me" &&
+      host !== "www.t.me" &&
+      host !== "telegram.me" &&
+      host !== "www.telegram.me"
+    ) {
+      return false;
+    }
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const cleaned =
+      segments[0]?.toLowerCase() === "s" ? segments.slice(1) : segments;
+    if (cleaned.length !== 1) {
+      return false;
+    }
+    const handle = cleaned[0];
+    if (
+      !handle ||
+      handle.startsWith("+") ||
+      ["joinchat", "addstickers", "share", "proxy", "socks"].includes(
+        handle.toLowerCase()
+      )
+    ) {
+      return false;
+    }
+    return /^[A-Za-z0-9_]{3,}$/.test(handle);
+  } catch {
+    return false;
+  }
+}
+
+function normalizeTelegramSourceUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl.trim());
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  const cleaned =
+    segments[0]?.toLowerCase() === "s" ? segments.slice(1) : segments;
+  return `https://t.me/s/${cleaned[0]}`;
+}
+
 function validateCustomSourceUrl(rawUrl: unknown): string {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) {
     throw new ServiceError(400, "Source URL is required.", "VALIDATION_ERROR");
@@ -163,8 +205,24 @@ export async function addCustomSourceForUser(
     throw new ServiceError(400, "Source name is required.", "VALIDATION_ERROR");
   }
 
-  const url = validateCustomSourceUrl(input.url);
-  const kind = input.kind === "webpage" ? "webpage" : "rss";
+  const rawValidated = validateCustomSourceUrl(input.url);
+  const telegramDetected = isTelegramChannelUrl(rawValidated);
+  if (input.kind === "telegram" && !telegramDetected) {
+    throw new ServiceError(
+      400,
+      "Provide a public Telegram channel URL like https://t.me/freelance_ethio.",
+      "VALIDATION_ERROR"
+    );
+  }
+
+  const url = telegramDetected
+    ? normalizeTelegramSourceUrl(rawValidated)
+    : rawValidated;
+  const kind = telegramDetected
+    ? "telegram"
+    : input.kind === "webpage"
+      ? "webpage"
+      : "rss";
   const digest = createHash("sha256").update(url.toLowerCase()).digest("hex").slice(0, 12);
   const key = `custom-${digest}`;
 

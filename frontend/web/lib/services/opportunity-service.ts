@@ -12,7 +12,10 @@ import {
   getProfileForUser,
   toFastApiCandidatePayload,
 } from "@/lib/services/profile-service";
-import { listSourcesForUser } from "@/lib/services/source-service";
+import {
+  isTelegramChannelUrl,
+  listSourcesForUser,
+} from "@/lib/services/source-service";
 import {
   OUTCOME_STAGES,
   PIPELINE_STATUSES,
@@ -26,6 +29,7 @@ import type {
   ApplicationPrepPack,
   CollectionReport,
   DiscoveryResult,
+  EligibilityReport,
   IndexedOpportunitiesResponse,
   UrlAnalysisResponse,
 } from "@/lib/types/ai";
@@ -376,8 +380,22 @@ export async function collectForUser(
   const enabledBuiltinKeys = userSources
     .filter((src) => src.kind === "builtin" && src.enabled)
     .map((src) => src.key);
+  const enabledTelegramChannels = Array.from(
+    new Set(
+      userSources
+        .filter(
+          (src) =>
+            src.enabled &&
+            (src.kind === "telegram" || isTelegramChannelUrl(src.url))
+        )
+        .map((src) => src.url)
+    )
+  );
   const enabledRssFeeds = userSources
-    .filter((src) => src.kind === "rss" && src.enabled)
+    .filter(
+      (src) =>
+        src.kind === "rss" && src.enabled && !isTelegramChannelUrl(src.url)
+    )
     .map((src) => src.url);
 
   const combinedFeeds = Array.from(
@@ -387,20 +405,32 @@ export async function collectForUser(
     ])
   );
 
-  if (enabledBuiltinKeys.length === 0 && combinedFeeds.length === 0) {
+  if (
+    enabledBuiltinKeys.length === 0 &&
+    combinedFeeds.length === 0 &&
+    enabledTelegramChannels.length === 0
+  ) {
     throw new ServiceError(
       400,
-      "Enable at least one job source or add a custom RSS feed before collecting.",
+      "Enable at least one job source, Telegram channel, or custom RSS feed before collecting.",
       "NO_ACTIVE_SOURCES"
     );
   }
 
-  return collectOpportunities(
-    candidate,
-    clampedLimit,
-    combinedFeeds,
-    enabledBuiltinKeys
-  );
+  return enabledTelegramChannels.length > 0
+    ? collectOpportunities(
+      candidate,
+      clampedLimit,
+      combinedFeeds,
+      enabledBuiltinKeys,
+      enabledTelegramChannels
+    )
+    : collectOpportunities(
+      candidate,
+      clampedLimit,
+      combinedFeeds,
+      enabledBuiltinKeys
+    );
 }
 
 async function recordAssessmentSnapshots(
@@ -765,6 +795,33 @@ export async function prepareSavedOpportunity(
       ? input.formText.trim()
       : null;
 
+  let eligibilityReport: EligibilityReport | null = null;
+  if (prisma.eligibilityAssessmentRecord?.findFirst) {
+    const snapshotWhere = existing.opportunityId
+      ? { userId, opportunityId: existing.opportunityId }
+      : {
+        userId,
+        title: existing.title,
+        organization: existing.organization,
+      };
+    const latestAssessment = await prisma.eligibilityAssessmentRecord.findFirst({
+      where: snapshotWhere,
+      orderBy: { evaluatedAt: "desc" },
+    });
+    if (latestAssessment?.eligibilityReportJson) {
+      try {
+        const parsed = JSON.parse(
+          latestAssessment.eligibilityReportJson
+        ) as EligibilityReport;
+        if (parsed && typeof parsed.outcome === "string") {
+          eligibilityReport = parsed;
+        }
+      } catch {
+        eligibilityReport = null;
+      }
+    }
+  }
+
   const pack = await prepareApplicationPack({
     title: existing.title,
     organization: existing.organization,
@@ -775,6 +832,7 @@ export async function prepareSavedOpportunity(
     description_summary: existing.descriptionSummary,
     form_text: formText,
     candidate,
+    eligibility_report: eligibilityReport,
   });
 
   const existingChecklist = parseChecklistJson(existing.checklistJson);

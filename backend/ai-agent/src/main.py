@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from src.collectors.pipeline import CollectionReport, collect_opportunities_for_candidate
@@ -10,15 +10,19 @@ from src.collectors.sources import (
     RemoteOkSource,
     RemotiveSource,
     RssFeedSource,
+    TelegramChannelSource,
     TheMuseSource,
+    is_telegram_channel_url,
 )
 from src.guardrails.safety import GuardrailViolation
 from src.schemas.profile import CandidateProfile
+from src.schemas.document import DocumentKind, ExtractedDocumentProfile
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.assessment import AssessmentResult
 from src.schemas.discovery import DiscoveryResult
 from src.schemas.chat import ChatRequest, ChatResponse
 
+from src.services.document_parser import extract_profile_from_document
 from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.discovery_service import discover_and_assess_opportunities
@@ -79,6 +83,10 @@ class CollectOpportunitiesRequest(BaseModel):
     rss_feeds: list[str] = Field(
         default_factory=list,
         description="Optional custom RSS 2.0 or Atom feed URLs to include in collection"
+    )
+    telegram_channels: list[str] = Field(
+        default_factory=list,
+        description="Optional public Telegram channel URLs (t.me/<channel> or t.me/s/<channel>)"
     )
 
 
@@ -221,8 +229,19 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
             if key in builtin_registry
         ]
         for url in request.rss_feeds:
-            if url.strip():
-                sources.append(RssFeedSource(feed_url=url.strip()))
+            cleaned = url.strip()
+            if not cleaned:
+                continue
+            if is_telegram_channel_url(cleaned):
+                sources.append(TelegramChannelSource(channel_url=cleaned))
+            else:
+                sources.append(RssFeedSource(feed_url=cleaned))
+        seen_tg = {u.strip().lower() for u in request.rss_feeds if u.strip()}
+        for tg_url in request.telegram_channels:
+            cleaned = tg_url.strip()
+            if cleaned and cleaned.lower() not in seen_tg:
+                seen_tg.add(cleaned.lower())
+                sources.append(TelegramChannelSource(channel_url=cleaned))
 
         return collect_opportunities_for_candidate(
             candidate=request.candidate,
@@ -250,4 +269,26 @@ def prepare_application(request: PrepareApplicationRequest):
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"Application preparation failed: {str(e)}"
+        )
+
+
+@app.post("/api/v1/documents/extract", response_model=ExtractedDocumentProfile)
+def extract_document_profile(
+    file: UploadFile = File(...),
+    document_kind: DocumentKind = Form("cv"),
+):
+    raw_bytes = file.file.read()
+    try:
+        return extract_profile_from_document(
+            raw_bytes=raw_bytes,
+            filename=file.filename or "document.pdf",
+            document_kind=document_kind,
+        )
+    except GuardrailViolation as gv:
+        raise HTTPException(
+            status_code=400, detail={"rule": gv.rule, "message": str(gv)}
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Document extraction failed: {str(e)}"
         )

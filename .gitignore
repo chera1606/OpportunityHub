@@ -50,6 +50,7 @@ dist/
 # Temporary / Starter kit reference
 opportunityiq-starter-kit/
 
-# Local Vector Store Databases
+# Local Vector Store & Private Document Storage
 *.db
 backend/ai-agent/data/
+frontend/web/storage/

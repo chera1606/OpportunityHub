@@ -11,10 +11,11 @@ OpportunityHub is a 2-tier full-stack platform designed with strict separation b
 
 1. **Live Profile-Driven Collector:** Expands a candidate's target role and skills to fetch postings from Remotive, Arbeitnow, The Muse, RemoteOK, and custom RSS/Atom feeds, extract structured schemas with provenance, and deduplicate into a persistent vector index.
 2. **SSRF-Safe URL & Post Analyzer:** Paste any public job link or raw post text (e.g. LinkedIn or Telegram Afriwork) to detect whether a real job is posted, extract full details, and check eligibility against your profile.
-3. **Deterministic Eligibility Verification:** Evaluates deadlines and mandatory criteria (`verify_deadline`, `check_student_eligibility`) with auditable execution traces instead of LLM guesswork.
-4. **Multi-Turn AI Career Chat:** Supports follow-up questions with sliding-window memory, prompt-injection guardrails, and expandable tool traces.
-5. **Application Pipeline Tracker & Job Details Drawer:** Inspect full posting summaries and source links in a slide-over drawer and track applications from `Discovered` -> `Ready` -> `Submitted`.
-6. **Mobile & Telegram-Ready BFF:** All business logic lives in `frontend/web/lib/services/` behind standard JSON REST endpoints (`/api/*`) supporting both `HttpOnly` web cookies and `Authorization: Bearer <token>` headers.
+3. **Deterministic Eligibility Verification & Evidence Management:** Evaluates 3-tier eligibility (`ELIGIBLE` / `POTENTIALLY_ELIGIBLE` / `NEEDS_REVIEW` / `NOT_ELIGIBLE`) and separates explainable Opportunity Fit from qualification blockers.
+4. **CV & Document Parsing (Profile Verification Center):** Upload PDF or DOCX CVs, transcripts, or certificates privately via the BFF, extract structured profile suggestions via PyMuPDF / `python-docx` + Gemini, and review/edit/confirm/reject each attribute individually (`user_provided` -> `document_extracted` -> `user_confirmed` vs independently `verified`).
+5. **Multi-Turn AI Career Chat:** Supports follow-up questions with sliding-window memory, prompt-injection guardrails, and expandable tool traces.
+6. **Application Pipeline Tracker & Job Details Drawer:** Inspect full posting summaries and source links in a slide-over drawer and track applications from `Discovered` -> `Ready` -> `Submitted`.
+7. **Mobile & Telegram-Ready BFF:** All business logic lives in `frontend/web/lib/services/` behind standard JSON REST endpoints (`/api/*`) supporting both `HttpOnly` web cookies and `Authorization: Bearer <token>` headers.
 
 ---
 

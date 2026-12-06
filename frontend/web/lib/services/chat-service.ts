@@ -6,7 +6,11 @@ import {
   getProfileForUser,
   toFastApiCandidatePayload,
 } from "@/lib/services/profile-service";
-import type { ChatResponsePayload } from "@/lib/types/ai";
+import type {
+  ChatResponsePayload,
+  EligibilityReport,
+  PipelineChatContextItem,
+} from "@/lib/types/ai";
 
 export interface SendChatInput {
   sessionId?: string;
@@ -29,6 +33,95 @@ function buildChatTitle(message: string): string {
     return singleLine;
   }
   return `${singleLine.slice(0, 45).trimEnd()}...`;
+}
+
+async function buildPipelineContextForUser(
+  userId: string
+): Promise<PipelineChatContextItem[] | undefined> {
+  if (!prisma.savedOpportunity?.findMany) {
+    return undefined;
+  }
+
+  const savedRows = await prisma.savedOpportunity.findMany({
+    where: { userId },
+    orderBy: { updatedAt: "desc" },
+    take: 8,
+    select: {
+      title: true,
+      organization: true,
+      status: true,
+      deadline: true,
+      opportunityId: true,
+      lastOutcome: true,
+      fitScore: true,
+    },
+  });
+
+  if (savedRows.length === 0) {
+    return [];
+  }
+
+  const assessments = prisma.eligibilityAssessmentRecord?.findMany
+    ? await prisma.eligibilityAssessmentRecord.findMany({
+        where: { userId },
+        orderBy: { evaluatedAt: "desc" },
+        take: 30,
+        select: {
+          opportunityId: true,
+          title: true,
+          organization: true,
+          outcome: true,
+          fitScore: true,
+          eligibilityReportJson: true,
+        },
+      })
+    : [];
+
+  const byOpportunityId = new Map<string, (typeof assessments)[number]>();
+  const byTitleOrg = new Map<string, (typeof assessments)[number]>();
+  for (const row of assessments) {
+    if (row.opportunityId && !byOpportunityId.has(row.opportunityId)) {
+      byOpportunityId.set(row.opportunityId, row);
+    }
+    const key = `${row.organization.trim().toLowerCase()}::${row.title.trim().toLowerCase()}`;
+    if (!byTitleOrg.has(key)) {
+      byTitleOrg.set(key, row);
+    }
+  }
+
+  return savedRows.map((saved) => {
+    const key = `${saved.organization.trim().toLowerCase()}::${saved.title.trim().toLowerCase()}`;
+    const matched =
+      (saved.opportunityId
+        ? byOpportunityId.get(saved.opportunityId)
+        : undefined) ?? byTitleOrg.get(key);
+
+    let report: EligibilityReport | null = null;
+    if (matched?.eligibilityReportJson) {
+      try {
+        const parsed = JSON.parse(
+          matched.eligibilityReportJson
+        ) as EligibilityReport;
+        if (parsed && typeof parsed.outcome === "string") {
+          report = parsed;
+        }
+      } catch {
+        report = null;
+      }
+    }
+
+    return {
+      title: saved.title,
+      organization: saved.organization,
+      status: saved.status,
+      deadline: saved.deadline,
+      last_outcome: report?.outcome ?? saved.lastOutcome ?? matched?.outcome ?? null,
+      fit_score: saved.fitScore ?? matched?.fitScore ?? null,
+      blocking_reasons: report?.blocking_reasons ?? [],
+      confirmation_prompts: report?.confirmation_prompts ?? [],
+      conflict_warnings: report?.conflict_warnings ?? [],
+    };
+  });
 }
 
 export async function listChatSessions(userId: string) {
@@ -69,12 +162,14 @@ export async function sendUserChatTurn(
 
   const profile = await getProfileForUser(userId);
   const candidate = toFastApiCandidatePayload(profile);
+  const pipelineContext = await buildPipelineContextForUser(userId);
   const externalSessionId = existingSession?.externalSessionId ?? randomUUID();
 
   const chat = await sendChatTurn({
     session_id: externalSessionId,
     message,
     candidate,
+    ...(pipelineContext !== undefined ? { pipeline_context: pipelineContext } : {}),
   });
 
   const savedSession = existingSession

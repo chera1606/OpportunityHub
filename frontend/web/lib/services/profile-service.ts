@@ -2,7 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/http";
 import type {
   CandidateProfilePayload,
+  EducationRecord,
+  ExperienceRecord,
   ProfileFieldMetadata,
+  ProjectRecord,
   VerificationStatus,
   WorkAuthType,
   WorkAuthorizationRecord,
@@ -25,6 +28,10 @@ export interface CandidateProfileDto {
   workAuthorizations: WorkAuthorizationRecord[];
   languages: string[];
   certifications: string[];
+  educationRecords: EducationRecord[];
+  experienceRecords: ExperienceRecord[];
+  projectRecords: ProjectRecord[];
+  achievements: string[];
   fieldMetadata: Record<string, ProfileFieldMetadata>;
   updatedAt: string;
 }
@@ -44,6 +51,10 @@ export interface UpdateProfileInput {
   workAuthorizations?: WorkAuthorizationRecord[];
   languages?: string[];
   certifications?: string[];
+  educationRecords?: EducationRecord[];
+  experienceRecords?: ExperienceRecord[];
+  projectRecords?: ProjectRecord[];
+  achievements?: string[];
 }
 
 const VALID_WORK_AUTH_TYPES: readonly WorkAuthType[] = [
@@ -57,9 +68,27 @@ const VALID_WORK_AUTH_TYPES: readonly WorkAuthType[] = [
 
 const VALID_VERIFICATION_STATUSES: readonly VerificationStatus[] = [
   "verified",
+  "user_confirmed",
+  "document_extracted",
   "user_provided",
   "unverified",
+  "rejected",
 ];
+
+function parseObjectArrayJson<T>(rawJson: string | null | undefined): T[] {
+  if (!rawJson) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((item): item is T => Boolean(item) && typeof item === "object");
+  } catch {
+    return [];
+  }
+}
 
 function parseStringArrayJson(rawJson: string | null | undefined): string[] {
   if (!rawJson) {
@@ -118,7 +147,11 @@ function parseFieldMetadataJson(
             ? meta.verification_status
             : "user_provided",
           updated_at: meta.updated_at ?? null,
+          confirmed_at: meta.confirmed_at ?? null,
           verified_at: meta.verified_at ?? null,
+          verification_method: meta.verification_method ?? null,
+          verifier: meta.verifier ?? null,
+          source_document_id: meta.source_document_id ?? null,
           ...(typeof meta.freshness_days === "number"
             ? { freshness_days: meta.freshness_days }
             : {}),
@@ -254,6 +287,10 @@ function mapProfileRowToDto(
     workAuthorizationsJson?: string | null;
     languagesJson?: string | null;
     certificationsJson?: string | null;
+    educationRecordsJson?: string | null;
+    experienceRecordsJson?: string | null;
+    projectRecordsJson?: string | null;
+    achievementRecordsJson?: string | null;
     fieldMetadataJson?: string | null;
     updatedAt: Date;
   }
@@ -276,6 +313,10 @@ function mapProfileRowToDto(
     workAuthorizations: parseWorkAuthsJson(profile.workAuthorizationsJson),
     languages: parseStringArrayJson(profile.languagesJson),
     certifications: parseStringArrayJson(profile.certificationsJson),
+    educationRecords: parseObjectArrayJson<EducationRecord>(profile.educationRecordsJson),
+    experienceRecords: parseObjectArrayJson<ExperienceRecord>(profile.experienceRecordsJson),
+    projectRecords: parseObjectArrayJson<ProjectRecord>(profile.projectRecordsJson),
+    achievements: parseStringArrayJson(profile.achievementRecordsJson),
     fieldMetadata: parseFieldMetadataJson(profile.fieldMetadataJson),
     updatedAt: profile.updatedAt.toISOString(),
   };
@@ -516,6 +557,18 @@ export function toFastApiCandidatePayload(
     ...(profile.languages.length > 0 ? { languages: profile.languages } : {}),
     ...(profile.certifications.length > 0
       ? { certifications: profile.certifications }
+      : {}),
+    ...(profile.educationRecords.length > 0
+      ? { education_records: profile.educationRecords }
+      : {}),
+    ...(profile.experienceRecords.length > 0
+      ? { experience_records: profile.experienceRecords }
+      : {}),
+    ...(profile.projectRecords.length > 0
+      ? { project_records: profile.projectRecords }
+      : {}),
+    ...(profile.achievements.length > 0
+      ? { achievements: profile.achievements }
       : {}),
     ...(Object.keys(profile.fieldMetadata).length > 0
       ? { field_metadata: profile.fieldMetadata }

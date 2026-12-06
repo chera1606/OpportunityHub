@@ -12,8 +12,11 @@ from src.collectors.sources import (
     RawOpportunityPost,
     RemoteOkSource,
     RssFeedSource,
+    TelegramChannelSource,
     TheMuseSource,
     clean_html_to_text,
+    is_telegram_channel_url,
+    normalize_telegram_channel_url,
 )
 from src.schemas.opportunity import OpportunitySchema, OpportunityType
 from src.schemas.profile import CandidateProfile
@@ -219,3 +222,49 @@ def test_collect_endpoint_returns_report(monkeypatch):
 
     assert res.status_code == 200
     assert res.json()["indexed_count"] == 1
+
+
+def test_telegram_channel_source_parses_preview_html_and_normalizes_urls():
+    assert is_telegram_channel_url("https://t.me/freelance_ethio") is True
+    assert is_telegram_channel_url("https://t.me/s/freelance_ethio") is True
+    assert is_telegram_channel_url("https://t.me/freelance_ethio/108508") is False
+    assert is_telegram_channel_url("https://t.me/+InviteCode123") is False
+    assert normalize_telegram_channel_url("https://t.me/freelance_ethio") == "https://t.me/s/freelance_ethio"
+
+    sample_tg_html = """
+    <div class="tgme_widget_message_wrap">
+      <div class="tgme_widget_message" data-post="freelance_ethio/108508">
+        <div class="tgme_widget_message_author"><a class="tgme_widget_message_owner_name" href="https://t.me/freelance_ethio"><span>Afriwork (Freelance Ethiopia)</span></a></div>
+        <div class="tgme_widget_message_text" dir="auto">Job Title: <b>Software Engineering Intern</b><br/>Work Location: <b>Addis Ababa, Ethiopia</b><br/>Skills: Python, FastAPI, SQL.<br/>Deadline: December 20th, 2026</div>
+        <div class="tgme_widget_message_footer">
+          <a class="tgme_widget_message_date" href="https://t.me/freelance_ethio/108508"><time datetime="2026-12-05T06:45:13+00:00">06:45</time></a>
+        </div>
+        <div class="tgme_widget_message_inline_keyboard">
+          <a class="tgme_widget_message_inline_button" href="https://t.me/afriworkapplicantbot/apply">Apply</a>
+        </div>
+      </div>
+      <div class="tgme_widget_message" data-post="freelance_ethio/108509">
+        <div class="tgme_widget_message_author"><a class="tgme_widget_message_owner_name" href="https://t.me/freelance_ethio"><span>Afriwork (Freelance Ethiopia)</span></a></div>
+        <div class="tgme_widget_message_text" dir="auto">Job Title: <b>Senior Accountant</b><br/>Work Location: Addis Ababa. Requires 5 years IFRS experience.</div>
+        <div class="tgme_widget_message_footer">
+          <a class="tgme_widget_message_date" href="https://t.me/freelance_ethio/108509"><time datetime="2026-12-05T07:00:00+00:00">07:00</time></a>
+        </div>
+      </div>
+    </div>
+    """
+
+    source = TelegramChannelSource("https://t.me/freelance_ethio")
+    assert source.channel_url == "https://t.me/s/freelance_ethio"
+
+    posts = source.parse_html(
+        sample_tg_html,
+        limit=5,
+        search_terms=["software engineering", "python", "fastapi"],
+    )
+    assert len(posts) == 1
+    assert posts[0].source_name == "telegram"
+    assert posts[0].source_url == "https://t.me/freelance_ethio/108508"
+    assert posts[0].external_id == "freelance_ethio/108508"
+    assert posts[0].published_at == "2026-12-05T06:45:13+00:00"
+    assert "Software Engineering Intern" in posts[0].raw_text
+    assert "https://t.me/afriworkapplicantbot/apply" in posts[0].raw_text

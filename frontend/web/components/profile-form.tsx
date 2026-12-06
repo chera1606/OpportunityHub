@@ -1,6 +1,11 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
@@ -39,16 +44,37 @@ function FieldFreshnessTag({
       </span>
     );
   }
-  const dateLabel = meta.updated_at ? meta.updated_at.slice(0, 10) : "unknown";
+  const dateLabel = (
+    meta.verified_at ||
+    meta.confirmed_at ||
+    meta.updated_at ||
+    ""
+  ).slice(0, 10) || "unknown";
+
+  if (meta.verification_status === "verified" && meta.verified_at) {
+    return (
+      <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+        Independently Verified ({dateLabel})
+      </span>
+    );
+  }
+  if (meta.verification_status === "user_confirmed") {
+    return (
+      <span className="ml-2 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+        Student-Confirmed ({dateLabel})
+      </span>
+    );
+  }
+  if (meta.verification_status === "document_extracted") {
+    return (
+      <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+        Extracted — Needs Review ({dateLabel})
+      </span>
+    );
+  }
   return (
-    <span
-      className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-        meta.verification_status === "verified"
-          ? "bg-emerald-50 text-emerald-700"
-          : "bg-indigo-50 text-indigo-700"
-      }`}
-    >
-      {meta.verification_status === "verified" ? "Verified" : "Self-reported"} ({dateLabel})
+    <span className="ml-2 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+      Self-reported ({dateLabel})
     </span>
   );
 }
@@ -702,6 +728,112 @@ export function ProfileForm({
           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
         />
       </div>
+
+      {initialProfile.educationRecords.length > 0 ||
+      initialProfile.experienceRecords.length > 0 ||
+      initialProfile.projectRecords.length > 0 ||
+      initialProfile.achievements.length > 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Confirmed Structured Records
+            </h2>
+            <p className="text-xs text-slate-600">
+              Confirmed from your uploaded documents. Work/internship roles count toward formal experience duration; projects remain clearly separated.
+            </p>
+          </div>
+
+          {initialProfile.educationRecords.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-slate-700">Education</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {initialProfile.educationRecords.map((edu, i) => (
+                  <div
+                    key={`edu-rec-${i}`}
+                    className="rounded-lg border border-slate-200 bg-white p-3 text-xs"
+                  >
+                    <p className="font-semibold text-slate-900">
+                      {[edu.degree, edu.field_of_study].filter(Boolean).join(" in ") || edu.institution}
+                    </p>
+                    <p className="text-slate-600">{edu.institution}</p>
+                    {edu.graduation_year ? (
+                      <p className="text-[11px] text-slate-500">
+                        Class of {edu.graduation_year}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {initialProfile.experienceRecords.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-slate-700">
+                Work Experience &amp; Internships
+              </p>
+              <div className="space-y-2">
+                {initialProfile.experienceRecords.map((exp, i) => (
+                  <div
+                    key={`exp-rec-${i}`}
+                    className="rounded-lg border border-slate-200 bg-white p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">
+                        {exp.role} &mdash; {exp.organization}
+                      </span>
+                      <span className="rounded bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-800">
+                        {exp.experience_type}
+                        {typeof exp.duration_months === "number"
+                          ? ` · ${exp.duration_months} mo`
+                          : ""}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      {exp.start_date || "?"} &rarr;{" "}
+                      {exp.is_current ? "Present" : exp.end_date || "?"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {initialProfile.projectRecords.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-slate-700">
+                Projects (Non-Employment Context)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {initialProfile.projectRecords.map((proj, i) => (
+                  <div
+                    key={`proj-rec-${i}`}
+                    className="rounded-lg border border-slate-200 bg-white p-3 text-xs space-y-1"
+                  >
+                    <p className="font-semibold text-slate-900">{proj.name}</p>
+                    {proj.technologies.length > 0 ? (
+                      <p className="text-[11px] text-slate-600">
+                        Tech: {proj.technologies.join(", ")}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {initialProfile.achievements.length > 0 ? (
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-700">Achievements</p>
+              <ul className="list-disc pl-4 text-xs text-slate-700 space-y-0.5">
+                {initialProfile.achievements.map((ach, i) => (
+                  <li key={`ach-${i}`}>{ach}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex justify-end">
         <button

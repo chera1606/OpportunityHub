@@ -14,7 +14,11 @@ from pydantic import BaseModel, Field
 
 from src.collectors.sources import clean_html_to_text
 from src.guardrails.safety import GuardrailViolation, validate_scraped_text
+from src.schemas.assessment import EligibilityReport
 from src.schemas.profile import CandidateProfile
+from src.services.profile_evidence import (
+    build_candidate_evidence_context as _build_evidence_context,
+)
 from src.services.url_analyzer import (
     BLOCKED_HTTP_STATUSES,
     MAX_FETCH_BYTES,
@@ -99,6 +103,16 @@ class MissingInputPrompt(BaseModel):
     why_needed: str = Field(description="Why the job or form asks for it.")
 
 
+class EligibilityPreflight(BaseModel):
+    """Deterministic pre-flight eligibility check attached to an Application Prep Pack."""
+
+    outcome: str = Field(description="ELIGIBLE, POTENTIALLY_ELIGIBLE, NOT_ELIGIBLE, or NEEDS_REVIEW")
+    blocking_reasons: list[str] = Field(default_factory=list)
+    confirmation_prompts: list[str] = Field(default_factory=list)
+    conflict_warnings: list[str] = Field(default_factory=list)
+    advice: str = Field(default="", description="Actionable pre-flight warning or readiness summary")
+
+
 class ApplicationPrepPack(BaseModel):
     """Structured application preparation bundle generated strictly on demand."""
 
@@ -142,6 +156,14 @@ class ApplicationPrepPack(BaseModel):
         default_factory=list,
         description="Profile assets (GitHub, LinkedIn, CV) referenced in the prepared pack.",
     )
+    evidence_citations: list[str] = Field(
+        default_factory=list,
+        description="Structured confirmed education, experience, and project records grounded in the pack.",
+    )
+    eligibility_preflight: Optional[EligibilityPreflight] = Field(
+        default=None,
+        description="Deterministic Step-3 eligibility pre-flight check surfacing blockers or confirmation items.",
+    )
     missing_student_inputs: list[MissingInputPrompt] = Field(
         default_factory=list,
         description="Structured list of missing CV/GitHub/LinkedIn/other details the student is asked to provide.",
@@ -169,6 +191,10 @@ class PrepareApplicationRequest(BaseModel):
         description="Optional form questions or email instructions pasted by the student.",
     )
     candidate: CandidateProfile
+    eligibility_report: Optional[EligibilityReport] = Field(
+        default=None,
+        description="Optional latest deterministic EligibilityReport to enforce pre-flight warnings.",
+    )
 
 
 class _FormSignalParser(HTMLParser):
@@ -476,6 +502,36 @@ def _try_fetch_url(
         return None, "", "", [], str(gv)
 
 
+def _build_preflight_from_report(
+    report: Optional[EligibilityReport],
+) -> Optional[EligibilityPreflight]:
+    if report is None:
+        return None
+    if report.outcome == "NOT_ELIGIBLE":
+        advice = (
+            "Eligibility Pre-Flight Warning: This posting has confirmed mandatory blockers. "
+            "Review blockers carefully before spending time applying or verify if anything on your profile changed."
+        )
+    elif report.outcome == "NEEDS_REVIEW":
+        advice = (
+            "Eligibility Pre-Flight Notice: Extraction warnings or cross-source conflicts require review on the original posting."
+        )
+    elif report.outcome == "POTENTIALLY_ELIGIBLE":
+        advice = (
+            "Eligibility Pre-Flight Notice: Confirm missing or unreviewed items in your Profile Verification Center before submitting."
+        )
+    else:
+        advice = "Eligibility Pre-Flight Passed: All evaluated Tier-1 and Tier-2 mandatory requirements match your profile."
+
+    return EligibilityPreflight(
+        outcome=report.outcome,
+        blocking_reasons=list(report.blocking_reasons),
+        confirmation_prompts=list(report.confirmation_prompts),
+        conflict_warnings=list(report.conflict_warnings),
+        advice=advice,
+    )
+
+
 def prepare_application_pack(
     request: PrepareApplicationRequest,
     client: Optional[genai.Client] = None,
@@ -586,69 +642,64 @@ def prepare_application_pack(
 
     c = request.candidate
     skills_str = ", ".join(c.skills) if c.skills else "None listed yet"
-    available_assets: list[str] = []
-    missing_profile_assets: list[str] = []
+    structured_evidence_text, available_assets, evidence_citations = _build_evidence_context(c)
+    preflight = _build_preflight_from_report(request.eligibility_report)
 
-    if c.github_url:
-        available_assets.append(f"GitHub: {c.github_url}")
-    else:
-        missing_profile_assets.append("github_url (not set in Profile)")
-
-    if c.linkedin_url:
-        available_assets.append(f"LinkedIn: {c.linkedin_url}")
-    else:
-        missing_profile_assets.append("linkedin_url (not set in Profile)")
-
-    if c.cv_summary:
-        available_assets.append(
-            f"CV/Resume ({c.cv_filename or 'Text provided'}): YES"
+    preflight_prompt_block = ""
+    if preflight is not None:
+        preflight_prompt_block = (
+            f"\nELIGIBILITY PRE-FLIGHT REPORT ({preflight.outcome}):\n"
+            f"- Advice: {preflight.advice}\n"
+            f"- Blocking Reasons: {preflight.blocking_reasons or 'None'}\n"
+            f"- Needs Confirmation: {preflight.confirmation_prompts or 'None'}\n"
+            f"- Conflict Warnings: {preflight.conflict_warnings or 'None'}\n"
         )
-    else:
-        missing_profile_assets.append("cv_summary (no CV text uploaded in Profile)")
 
     prompt = (
         "You are an honest, grounded Application Prep Agent assisting a student.\n"
         "You must analyze the job requirements AND the application form requirements, draft everything possible "
-        "using ONLY verified candidate assets, and clearly flag what is missing for human review and approval.\n\n"
+        "using ONLY verified/confirmed candidate assets, and clearly flag what is missing for human review and approval.\n\n"
         "STRICT RULES:\n"
         "1. NEVER invent work experience, projects, GPA, certifications, or URLs.\n"
-        "2. USE PROVIDED ASSETS: Whenever the candidate has GitHub URL, LinkedIn URL, or CV summary below, "
-        "incorporate those exact links and verified CV project bullets into draft_text and form_qa answers.\n"
-        "3. ASK FOR MISSING REQUIREMENTS CLEANLY: If the posting or form asks for CV/resume, GitHub, LinkedIn, "
+        "2. USE PROVIDED ASSETS & EVIDENCE: Cite exact links, structured experience roles/dates, education, and projects below. "
+        "Never misrepresent student projects as formal employment.\n"
+        "3. RESPECT ELIGIBILITY PRE-FLIGHT: If any blocking reasons or confirmation items appear below, include honest warnings in missing_info_warnings.\n"
+        "4. ASK FOR MISSING REQUIREMENTS CLEANLY: If the posting or form asks for CV/resume, GitHub, LinkedIn, "
         "portfolio, transcript, or missing skills that are NOT listed in the candidate profile below:\n"
         "   - Complete every other draft section anyway.\n"
         "   - Put an entry in missing_student_inputs with key in {'github_url','linkedin_url','cv_summary','other'}.\n"
         "   - Insert an explicit [Add your ...] placeholder in draft_text / suggested_answer.\n"
         "   - Add a clear warning to missing_info_warnings.\n"
-        "4. ALWAYS set requires_human_approval=true.\n"
-        "5. ADDRESS EVERY FORM QUESTION IN form_qa WITH 3 CLEAR CATEGORIES:\n"
-        "   - field_status='ready': you have verified facts from the student's profile (name, email, location, "
-        "skills, graduation year, GitHub, LinkedIn, CV) -> write a clean copy-paste-ready answer in suggested_answer.\n"
+        "5. ALWAYS set requires_human_approval=true.\n"
+        "6. ADDRESS EVERY FORM QUESTION IN form_qa WITH 3 CLEAR CATEGORIES:\n"
+        "   - field_status='ready': you have confirmed facts from the student's profile -> write a clean copy-paste-ready answer in suggested_answer.\n"
         "   - field_status='needs_input': personal field not in profile (e.g. GPA, phone number, salary, start date, missing link) "
         "-> set needs_student_input=true, explain what to enter in human_instruction, and provide a fill-in template.\n"
         "   - field_status='human_action': student must perform a manual step (upload CV PDF, attach transcript, check authorization/consent box) "
         "-> set needs_student_input=true and write clear 'Do this: ...' step in human_instruction.\n"
-        "6. Describe the detected applying format in applying_format (e.g. 'Direct Email to jobs@... (CV + motivation note)' "
+        "7. Describe the detected applying format in applying_format (e.g. 'Direct Email to jobs@... (CV + motivation note)' "
         "or 'Google Form (5 questions + CV upload)') and choose detected_channel and draft_kind to match.\n"
-        "7. Include 3 to 6 concrete action_steps.\n\n"
+        "8. Include 3 to 6 concrete action_steps.\n\n"
         f"OPPORTUNITY:\n"
         f"- Title: {request.title}\n"
         f"- Organization: {request.organization}\n"
         f"- Type: {request.opportunity_type}\n"
         f"- Deadline: {request.deadline or 'Not specified'}\n"
         f"- Job Posting URL: {fetched_source_url or source_url or 'None'}\n"
-        f"- Application Form URL: {fetched_form_url or step2_target or mailto_target or 'None'}\n\n"
+        f"- Application Form URL: {fetched_form_url or step2_target or mailto_target or 'None'}\n"
+        f"{preflight_prompt_block}\n"
         f"CANDIDATE PROFILE:\n"
         f"- Name: {c.name}\n"
         f"- Email: {c.email or 'Not provided'}\n"
         f"- Location: {c.location or 'Not specified'}\n"
         f"- Education: {c.education_level} (Class of {c.graduation_year})\n"
         f"- Target Role: {c.target_role or 'Not specified'}\n"
-        f"- Verified Skills: {skills_str}\n"
+        f"- Skills: {skills_str}\n"
         f"- GitHub URL: {c.github_url or 'MISSING'}\n"
         f"- LinkedIn URL: {c.linkedin_url or 'MISSING'}\n"
         f"- CV Filename: {c.cv_filename or 'None'}\n"
         f"- CV / Project Highlights:\n{(c.cv_summary or 'MISSING')[:3500]}\n\n"
+        f"{structured_evidence_text or 'No extra structured CV records confirmed yet.'}\n\n"
         f"SAVED DESCRIPTION SUMMARY:\n{summary_text[:2000] or 'None'}\n\n"
         f"STUDENT-PASTED FORM QUESTIONS / INSTRUCTIONS:\n{pasted_form[:3000] or 'None'}\n\n"
         f"STEP 1 JOB SIGNALS:\n{job_signals[:1500] or 'None'}\n\n"
@@ -673,6 +724,13 @@ def prepare_application_pack(
     pack.requires_human_approval = True
     if not pack.used_profile_assets and available_assets:
         pack.used_profile_assets = available_assets
+    if evidence_citations:
+        pack.evidence_citations = list(dict.fromkeys([*pack.evidence_citations, *evidence_citations]))
+    if preflight is not None:
+        pack.eligibility_preflight = preflight
+        for warn in preflight.blocking_reasons + preflight.confirmation_prompts:
+            if warn not in pack.missing_info_warnings:
+                pack.missing_info_warnings.append(warn)
     if not pack.submission_target:
         pack.submission_target = (
             mailto_target

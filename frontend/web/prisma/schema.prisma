@@ -22,6 +22,8 @@ model User {
   jobSources          JobSource[]
   eligibilityRecords  EligibilityAssessmentRecord[]
   eligibilityOverrides EligibilityOverrideEvent[]
+  uploadedDocuments   UploadedDocument[]
+  profileEvidences    ProfileEvidence[]
 }
 
 model AuthSession {
@@ -53,6 +55,10 @@ model CandidateProfile {
   workAuthorizationsJson String   @default("[]")
   languagesJson          String   @default("[]")
   certificationsJson     String   @default("[]")
+  educationRecordsJson   String   @default("[]")
+  experienceRecordsJson  String   @default("[]")
+  projectRecordsJson     String   @default("[]")
+  achievementRecordsJson String   @default("[]")
   fieldMetadataJson      String   @default("{}")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -165,4 +171,62 @@ model EligibilityOverrideEvent {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, opportunityId, createdAt])
+}
+
+model UploadedDocument {
+  id                   String   @id @default(cuid())
+  userId               String
+  fileName             String
+  mimeType             String
+  documentKind         String   @default("cv")
+  byteSize             Int
+  sha256Hash           String
+  storagePath          String
+  pageCount            Int      @default(1)
+  extractionStatus     String   @default("pending")
+  extractionError      String?
+  extractionModel      String?
+  schemaVersion        String   @default("cv-extract-v1")
+  warningsJson         String   @default("[]")
+  extractedSummaryJson String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  evidences ProfileEvidence[]
+
+  @@index([userId, createdAt])
+  @@index([userId, sha256Hash])
+}
+
+model ProfileEvidence {
+  id                 String    @id @default(cuid())
+  userId             String
+  documentId         String?
+  category           String
+  attributeKey       String
+  displayLabel       String
+  valueJson          String
+  status             String    @default("document_extracted")
+  pageNumber         Int?
+  evidenceSnippet    String    @default("")
+  confidence         Float?
+  confidenceLabel    String?
+  extractionModel    String?
+  schemaVersion      String    @default("cv-extract-v1")
+  extractedAt        DateTime  @default(now())
+  confirmedAt        DateTime?
+  rejectedAt         DateTime?
+  verifiedAt         DateTime?
+  verificationMethod String?
+  verifier           String?
+  conflictWithJson   String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document UploadedDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, category, status])
+  @@index([userId, documentId])
 }

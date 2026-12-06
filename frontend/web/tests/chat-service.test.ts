@@ -9,6 +9,12 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
     delete: vi.fn(),
   },
+  savedOpportunity: {
+    findMany: vi.fn(),
+  },
+  eligibilityAssessmentRecord: {
+    findMany: vi.fn(),
+  },
 }));
 
 const mockProfileService = vi.hoisted(() => ({
@@ -61,6 +67,8 @@ describe("chat-service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockProfileService.getProfileForUser.mockResolvedValue(sampleProfile);
+    mockPrisma.savedOpportunity.findMany.mockResolvedValue([]);
+    mockPrisma.eligibilityAssessmentRecord.findMany.mockResolvedValue([]);
   });
 
   it("rejects empty chat messages before calling FastAPI", async () => {
@@ -165,5 +173,98 @@ describe("chat-service", () => {
     expect(mockPrisma.chatSession.delete).toHaveBeenCalledWith({
       where: { id: "chat_1" },
     });
+  });
+
+  it("joins saved pipeline opportunities with latest eligibility snapshots when sending chat turn", async () => {
+    const now = new Date("2026-12-05T12:00:00.000Z");
+    mockPrisma.savedOpportunity.findMany.mockResolvedValue([
+      {
+        title: "Cloud Intern",
+        organization: "EuroCloud",
+        status: "Ready",
+        deadline: "2026-12-30",
+        opportunityId: "opp_cloud_1",
+        lastOutcome: "NOT_ELIGIBLE",
+        fitScore: 0.81,
+      },
+      {
+        title: "Backend Fellow",
+        organization: "Kifiya",
+        status: "Discovered",
+        deadline: null,
+        opportunityId: null,
+        lastOutcome: "ELIGIBLE",
+        fitScore: 0.9,
+      },
+    ]);
+
+    mockPrisma.eligibilityAssessmentRecord.findMany.mockResolvedValue([
+      {
+        opportunityId: "opp_cloud_1",
+        title: "Cloud Intern",
+        organization: "EuroCloud",
+        outcome: "NOT_ELIGIBLE",
+        fitScore: 0.81,
+        eligibilityReportJson: JSON.stringify({
+          outcome: "NOT_ELIGIBLE",
+          blocking_reasons: ["EU work authorization required."],
+          confirmation_prompts: ["Confirm graduation year >= 2026."],
+          conflict_warnings: [],
+        }),
+      },
+      {
+        opportunityId: null,
+        title: "Backend Fellow",
+        organization: "Kifiya",
+        outcome: "ELIGIBLE",
+        fitScore: 0.9,
+        eligibilityReportJson: "{malformed-json",
+      },
+    ]);
+
+    mockAiClient.sendChatTurn.mockResolvedValue({
+      session_id: "ext-pipe-1",
+      reply: "EuroCloud has a work-authorization blocker, whereas Kifiya is eligible.",
+      turn_number: 1,
+      history_length: 2,
+      trace: { user_query: "Explain my blockers", steps: [], final_answer: "..." },
+    });
+    mockPrisma.chatSession.create.mockResolvedValue({
+      id: "chat_pipe_1",
+      title: "Explain my blockers",
+      turnCount: 1,
+      updatedAt: now,
+    });
+
+    await sendUserChatTurn("user_1", { message: "Explain my blockers" });
+
+    expect(mockAiClient.sendChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pipeline_context: [
+          {
+            title: "Cloud Intern",
+            organization: "EuroCloud",
+            status: "Ready",
+            deadline: "2026-12-30",
+            last_outcome: "NOT_ELIGIBLE",
+            fit_score: 0.81,
+            blocking_reasons: ["EU work authorization required."],
+            confirmation_prompts: ["Confirm graduation year >= 2026."],
+            conflict_warnings: [],
+          },
+          {
+            title: "Backend Fellow",
+            organization: "Kifiya",
+            status: "Discovered",
+            deadline: null,
+            last_outcome: "ELIGIBLE",
+            fit_score: 0.9,
+            blocking_reasons: [],
+            confirmation_prompts: [],
+            conflict_warnings: [],
+          },
+        ],
+      })
+    );
   });
 });

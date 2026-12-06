@@ -3,9 +3,12 @@ import httpx
 import pytest
 
 from src.guardrails.safety import GuardrailViolation
-from src.schemas.profile import CandidateProfile
+from src.schemas.assessment import EligibilityReport
+from src.schemas.document import EducationRecord, ExperienceRecord, ProjectRecord
+from src.schemas.profile import CandidateProfile, WorkAuthorizationRecord
 from src.services.prep_service import (
     ApplicationPrepPack,
+    EligibilityPreflight,
     FormFieldDraft,
     MissingInputPrompt,
     PrepareApplicationRequest,
@@ -235,3 +238,165 @@ def test_extract_google_form_questions_parses_embedded_payload():
     signals, _ = extract_form_signals(html)
     assert "Detected Google Form questions:" in signals
     assert "Work Authorization (Options: Yes, No)" in signals
+
+
+def test_prepare_application_pack_grounds_structured_evidence_and_non_employment_projects():
+    candidate = CandidateProfile(
+        name="Dawit Bekele",
+        graduation_year=2027,
+        skills=["Python", "FastAPI", "PostgreSQL"],
+        education_level="Undergraduate",
+        target_role="Backend Engineer",
+        experience_years=0.25,
+        education_records=[
+            EducationRecord(
+                institution="Addis Ababa University",
+                degree="B.Sc.",
+                field_of_study="Computer Science",
+                graduation_year=2027,
+                gpa="3.85/4.0",
+            )
+        ],
+        experience_records=[
+            ExperienceRecord(
+                role="Backend Intern",
+                organization="Chapa",
+                experience_type="internship",
+                start_date="2025-06",
+                end_date="2025-09",
+                duration_months=3.0,
+                summary="Built webhook reconciliation workers.",
+            )
+        ],
+        project_records=[
+            ProjectRecord(
+                name="AgriPrice Tracker",
+                url="https://github.com/dawit-dev/agriprice",
+                technologies=["FastAPI", "SQLite"],
+                summary="Open-source crop market tracker.",
+            )
+        ],
+        languages=["English (Fluent)", "Amharic (Native)"],
+        certifications=["AWS Certified Cloud Practitioner"],
+        achievements=["1st Place - AAU Hackathon 2025"],
+        work_authorizations=[
+            WorkAuthorizationRecord(
+                region="ET",
+                authorization_type="citizen_or_pr",
+                requires_sponsorship=False,
+            )
+        ],
+    )
+
+    mock_pack = ApplicationPrepPack(
+        detected_channel="email",
+        applying_format="Email application",
+        submission_target="jobs@example.org",
+        inspection_note="Direct mailto target parsed.",
+        action_steps=["Attach CV", "Send email"],
+        draft_kind="email",
+        email_subject="Application: Backend Intern - Dawit Bekele",
+        draft_text="Dear Team, I studied Computer Science at Addis Ababa University and interned at Chapa.",
+        used_profile_assets=[],
+        evidence_citations=[
+            "Education: B.Sc. in Computer Science @ Addis Ababa University",
+            "Custom model citation",
+        ],
+        missing_info_warnings=[],
+        requires_human_approval=True,
+    )
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = MagicMock(
+        text=mock_pack.model_dump_json()
+    )
+
+    req = PrepareApplicationRequest(
+        title="Backend Intern",
+        organization="Example Labs",
+        application_url="mailto:jobs@example.org",
+        description_summary="Seeking Python backend interns.",
+        candidate=candidate,
+    )
+
+    result = prepare_application_pack(req, client=fake_client)
+
+    prompt_sent = fake_client.models.generate_content.call_args.kwargs["contents"]
+    assert "STRUCTURED EDUCATION:" in prompt_sent
+    assert "Addis Ababa University" in prompt_sent
+    assert "FORMAL WORK / INTERNSHIP EXPERIENCE" in prompt_sent
+    assert "PROJECTS (Do NOT misrepresent as formal employment):" in prompt_sent
+    assert "AgriPrice Tracker" in prompt_sent
+    assert "AWS Certified Cloud Practitioner" in prompt_sent
+
+    assert "Education: B.Sc. in Computer Science @ Addis Ababa University" in result.evidence_citations
+    assert "Experience (internship): Backend Intern @ Chapa" in result.evidence_citations
+    assert "Project (non-employment): AgriPrice Tracker" in result.evidence_citations
+    assert "Certification: AWS Certified Cloud Practitioner" in result.evidence_citations
+    assert "Custom model citation" in result.evidence_citations
+    assert (
+        result.evidence_citations.count(
+            "Education: B.Sc. in Computer Science @ Addis Ababa University"
+        )
+        == 1
+    )
+    assert result.eligibility_preflight is None
+
+
+def test_prepare_application_pack_attaches_deterministic_preflight_and_propagates_warnings():
+    blocker_msg = "Posting restricts eligibility to EU work permit holders."
+    confirm_msg = "Confirm graduation year >= 2026 on official portal."
+    conflict_msg = "Aggregator says Remote, posting says Hybrid Berlin."
+
+    report = EligibilityReport(
+        outcome="NOT_ELIGIBLE",
+        assessment_completeness="complete_structured",
+        summary="Mandatory Tier-1 work authorization blocker found.",
+        blocking_reasons=[blocker_msg],
+        confirmation_prompts=[confirm_msg],
+        conflict_warnings=[conflict_msg],
+    )
+
+    mock_pack = ApplicationPrepPack(
+        detected_channel="email",
+        applying_format="Email application",
+        submission_target="hiring@eu.example",
+        inspection_note="Direct mailto target parsed.",
+        action_steps=["Review requirements"],
+        draft_kind="email",
+        email_subject="Inquiry: Backend Engineer",
+        draft_text="Hello hiring team...",
+        missing_info_warnings=["Tailor cover note to distributed systems."],
+        requires_human_approval=True,
+    )
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = MagicMock(
+        text=mock_pack.model_dump_json()
+    )
+
+    req = PrepareApplicationRequest(
+        title="Backend Engineer",
+        organization="EuroCloud",
+        application_url="mailto:hiring@eu.example",
+        description_summary="EU work authorization required.",
+        candidate=_sample_candidate(with_links=True),
+        eligibility_report=report,
+    )
+
+    result = prepare_application_pack(req, client=fake_client)
+
+    prompt_sent = fake_client.models.generate_content.call_args.kwargs["contents"]
+    assert "ELIGIBILITY PRE-FLIGHT REPORT (NOT_ELIGIBLE):" in prompt_sent
+    assert blocker_msg in prompt_sent
+
+    assert isinstance(result.eligibility_preflight, EligibilityPreflight)
+    assert result.eligibility_preflight.outcome == "NOT_ELIGIBLE"
+    assert result.eligibility_preflight.blocking_reasons == [blocker_msg]
+    assert result.eligibility_preflight.confirmation_prompts == [confirm_msg]
+    assert result.eligibility_preflight.conflict_warnings == [conflict_msg]
+    assert "Eligibility Pre-Flight Warning" in result.eligibility_preflight.advice
+
+    assert blocker_msg in result.missing_info_warnings
+    assert confirm_msg in result.missing_info_warnings
+    assert "Tailor cover note to distributed systems." in result.missing_info_warnings

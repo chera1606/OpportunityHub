@@ -44,6 +44,12 @@
 - [x] Add Vitest unit test suite covering auth primitives, FastAPI error/timeout handling, source validation, profile mapping, pipeline tenant isolation, and chat guardrail behavior.
 - [x] Build Next.js App Router UI with a collapsible left sidebar shell, slide-over job details drawer, landing (`/`), login/register (`/login`), profile editor (`/profile`), discovery & URL analyzer dashboard (`/dashboard`), job sources manager (`/sources`), pipeline board (`/pipeline`), and AI chat with tool trace viewer (`/chat`).
 
+### Phase 8: Production Eligibility Engine & Profile Evidence Verification
+- [x] Implement 3-tier deterministic eligibility engine (`NOT_ELIGIBLE > NEEDS_REVIEW > POTENTIALLY_ELIGIBLE > ELIGIBLE`), explainable Fit scoring, canonical opportunity IDs, and persisted `Show anyway` override audit history.
+- [x] Implement private PDF/DOCX CV upload & parsing (`PyMuPDF`, `python-docx`), Gemini structured suggestion extraction with prompt-injection guards, conflict detection, and attribute-level Profile Verification Center (`user_provided`, `document_extracted`, `user_confirmed`, `verified`, `rejected`).
+- [x] Implement Step 5A evidence-grounded Application Prep (`/api/v1/prepare`), forwarding confirmed education/experience/project/certification/work-authorization evidence and latest `EligibilityAssessmentRecord` snapshots to surface deterministic Eligibility Pre-Flight banners and `evidence_citations` in the Pipeline UI.
+- [x] Implement Step 5B evidence-grounded AI Career Chat (`/api/v1/chat`), injecting confirmed CV/profile evidence and saved pipeline + eligibility snapshots into `SessionStore` and the ReAct advisor's system prompt.
+
 ---
 
 ## Future Roadmap (Post-v1.0.0)

@@ -37,9 +37,10 @@ OpportunityHub is built as a **2-Tier Architecture** with strict boundary enforc
 |             Tier 1: frontend/web (Next.js 16 BFF + UI)            |
 |  - App Router UI: /, /login, /dashboard, /sources, /pipeline,     |
 |                   /chat, /profile (Collapsible Left Sidebar)      |
-|  - JSON REST API: /api/auth/*, /api/profile, /api/sources/*,      |
+|  - JSON REST API: /api/auth/*, /api/profile/*, /api/sources/*,     |
 |                   /api/opportunities/*, /api/chat/*               |
 |  - Domain Services: lib/services/* (scrypt + SHA-256 sessions)    |
+|  - Private Document Storage: frontend/web/storage/documents/      |
 |  - Persistence: Prisma ORM -> SQLite (dev.db)                     |
 +---------------------------------+---------------------------------+
                                   | Internal Loopback HTTP (AI_AGENT_URL)
@@ -49,7 +50,8 @@ OpportunityHub is built as a **2-Tier Architecture** with strict boundary enforc
 |          Tier 2: backend/ai-agent (Python + FastAPI)              |
 |  - Endpoints: /health, /extract, /assess, /discover, /chat,       |
 |               /analyze, /sources, /opportunities/ingest,          |
-|               /collect, /opportunities                            |
+|               /collect, /opportunities, /prepare,                 |
+|               /documents/extract                                  |
 |  - Gemini LLM + Structured Pydantic v2 Extraction                 |
 |  - SSRF-Safe URL & Post Analyzer (url_analyzer.py)                |
 |  - Deterministic Tools: verify_deadline, check_student_eligibility|
@@ -73,7 +75,7 @@ OpportunityHub is built as a **2-Tier Architecture** with strict boundary enforc
   * `app/api/`: Thin JSON Route Handlers delegating to `lib/services/*` with `requireAuth()` and `errorResponse()`.
   * `app/(protected)/`: `<Suspense>`-guarded workspace routes (`/dashboard`, `/sources`, `/pipeline`, `/chat`, `/profile`) inside a collapsible left sidebar shell.
 * **Database Models (`prisma/schema.prisma`):**
-  * `User`, `AuthSession`, `CandidateProfile`, `JobSource`, `SavedOpportunity` (`Discovered` -> `Ready` -> `Submitted`), `ChatSession` (mapping user ownership to FastAPI `externalSessionId`).
+  * `User`, `AuthSession`, `CandidateProfile`, `JobSource`, `SavedOpportunity` (`Discovered` -> `Ready` -> `Submitted`), `ChatSession` (mapping user ownership to FastAPI `externalSessionId`), `EligibilityAssessmentRecord`, `EligibilityOverrideEvent`, `UploadedDocument`, and `ProfileEvidence`.
 
 ### 3.2 Internal AI Service (`backend/ai-agent`)
 * **Stack:** Python 3.13, FastAPI, Pydantic v2, Google Gemini API (`google-genai`), SQLite vector index, `pytest`.
