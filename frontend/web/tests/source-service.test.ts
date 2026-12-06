@@ -89,4 +89,33 @@ describe("source-service", () => {
       deleteCustomSourceForUser("user_1", "src_builtin")
     ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
   });
+
+  it("auto-detects and normalizes public Telegram channels to t.me/s/<channel>", async () => {
+    const now = new Date("2026-12-05T12:00:00.000Z");
+    mockPrisma.jobSource.findUnique.mockResolvedValue(null);
+    mockPrisma.jobSource.create.mockResolvedValue({
+      id: "src_tg_1",
+      key: "custom-tg123",
+      name: "Afriwork Telegram",
+      kind: "telegram",
+      url: "https://t.me/s/freelance_ethio",
+      enabled: true,
+      updatedAt: now,
+    });
+
+    const created = await addCustomSourceForUser("user_1", {
+      name: "Afriwork Telegram",
+      url: "https://t.me/freelance_ethio",
+      kind: "rss",
+    });
+
+    expect(mockPrisma.jobSource.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        kind: "telegram",
+        url: "https://t.me/s/freelance_ethio",
+      }),
+    });
+    expect(created.kind).toBe("telegram");
+    expect(created.url).toBe("https://t.me/s/freelance_ethio");
+  });
 });

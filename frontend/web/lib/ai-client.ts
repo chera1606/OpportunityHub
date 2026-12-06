@@ -119,7 +119,8 @@ export async function collectOpportunities(
     candidate: CandidateProfilePayload,
     limitPerSource = 3,
     rssFeeds: string[] = [],
-    enabledSources?: string[]
+    enabledSources?: string[],
+    telegramChannels: string[] = []
 ): Promise<CollectionReport> {
     return requestAi(
         "/api/v1/collect",
@@ -130,6 +131,7 @@ export async function collectOpportunities(
                 limit_per_source: limitPerSource,
                 rss_feeds: rssFeeds,
                 ...(enabledSources !== undefined ? { enabled_sources: enabledSources } : {}),
+                ...(telegramChannels.length > 0 ? { telegram_channels: telegramChannels } : {}),
             }),
         },
         90000

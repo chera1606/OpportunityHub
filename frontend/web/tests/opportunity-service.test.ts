@@ -32,6 +32,11 @@ const mockProfileService = vi.hoisted(() => ({
 
 const mockSourceService = vi.hoisted(() => ({
   listSourcesForUser: vi.fn(),
+  isTelegramChannelUrl: vi.fn((url: string) =>
+    /^https?:\/\/(www\.)?(t\.me|telegram\.me)\/(s\/)?[A-Za-z0-9_]{3,}\/?$/i.test(
+      url.trim()
+    )
+  ),
 }));
 
 const mockAiClient = vi.hoisted(() => ({
@@ -117,6 +122,19 @@ describe("opportunity-service", () => {
     expect(mockAiClient.discoverOpportunities).toHaveBeenCalledWith(
       expect.objectContaining({ target_role: "Backend Engineer" }),
       1
+    );
+
+    mockSourceService.listSourcesForUser.mockResolvedValueOnce([
+      { id: "1", key: "remotive", name: "Remotive", kind: "builtin", url: "", enabled: false, updatedAt: "" },
+      { id: "4", key: "custom-tg", name: "Afriwork", kind: "telegram", url: "https://t.me/s/freelance_ethio", enabled: true, updatedAt: "" },
+    ]);
+    await collectForUser("user_1", 3);
+    expect(mockAiClient.collectOpportunities).toHaveBeenLastCalledWith(
+      expect.objectContaining({ target_role: "Backend Engineer" }),
+      3,
+      [],
+      [],
+      ["https://t.me/s/freelance_ethio"]
     );
   });
 
