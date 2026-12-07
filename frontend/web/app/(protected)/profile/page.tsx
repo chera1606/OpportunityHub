@@ -1,14 +1,33 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { listDocumentsAndEvidenceForUser } from "@/lib/services/document-service";
 import { getProfileForUser } from "@/lib/services/profile-service";
 import { ProfileWorkspace } from "@/components/profile-workspace";
+import { SkeletonRow } from "@/components/ui/skeleton";
 
-export default async function ProfilePage() {
+export const metadata: Metadata = {
+  title: "Profile · OpportunityHub",
+};
+
+export default async function ProfilePage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ returnTo?: string }>;
+}) {
   const session = await getServerCookieSession();
   if (!session) {
     redirect("/login");
   }
+
+  const resolvedParams = searchParams ? await searchParams : {};
+  const returnTo =
+    resolvedParams.returnTo &&
+    resolvedParams.returnTo.startsWith("/") &&
+    !resolvedParams.returnTo.startsWith("//")
+      ? resolvedParams.returnTo
+      : null;
 
   const [profile, docCenter] = await Promise.all([
     getProfileForUser(session.user.id),
@@ -17,11 +36,14 @@ export default async function ProfilePage() {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <ProfileWorkspace
-        initialProfile={profile}
-        initialDocuments={docCenter.documents}
-        initialEvidences={docCenter.evidences}
-      />
+      <Suspense fallback={<SkeletonRow />}>
+        <ProfileWorkspace
+          initialProfile={profile}
+          initialDocuments={docCenter.documents}
+          initialEvidences={docCenter.evidences}
+          returnTo={returnTo}
+        />
+      </Suspense>
     </div>
   );
 }
