@@ -1,9 +1,16 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { apiFetch, BrowserApiError } from "@/lib/api-browser";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { apiFetch } from "@/lib/api-browser";
 import type { AgentExecutionTrace, ChatResponsePayload } from "@/lib/types/ai";
-import { TraceViewer } from "@/components/trace-viewer";
+import { formatFriendlyChatError } from "@/components/chat/chat-helpers";
+import { ChatMessageItem } from "@/components/chat/chat-message-item";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Drawer } from "@/components/ui/drawer";
+import { InlineStatus } from "@/components/ui/inline-status";
+import { Toast } from "@/components/ui/toast";
 
 export interface ChatSessionSummary {
   id: string;
@@ -16,65 +23,118 @@ interface ChatMessageEntry {
   id: string;
   role: "user" | "assistant";
   content: string;
-  turnNumber?: number;
+  timestamp: string;
   trace?: AgentExecutionTrace;
 }
 
-const STARTER_PROMPTS = [
-  "Find active opportunities that match my profile",
-  "Review my saved pipeline opportunities and eligibility blockers",
-  "How does my confirmed CV experience align with backend roles?",
-  "What if I also know Docker and Kubernetes?",
-];
+const MAX_MESSAGE_CHARS = 1500;
+const STARTER_CATEGORIES = ["Deadlines", "Evidence & Fit", "Skill Strategy"];
 
-let localMessageCounter = 0;
-function nextMessageId(prefix: "u" | "a"): string {
-  localMessageCounter += 1;
-  return `${prefix}-${localMessageCounter}`;
+let localMsgSeq = 0;
+function nextMsgId(prefix: "u" | "a"): string {
+  localMsgSeq += 1;
+  return `${prefix}-${localMsgSeq}`;
+}
+
+function nowTimeLabel(): string {
+  return new Date().toTimeString().slice(0, 5);
 }
 
 export function ChatWorkspace({
   initialSessions,
+  starterPrompts = [
+    "Which of my saved jobs close this week?",
+    "Compare my confirmed CV experience with matching backend roles",
+    "What one skill would make me eligible for more opportunities?",
+  ],
+  initialPrefillPrompt = "",
 }: {
   initialSessions: ChatSessionSummary[];
+  starterPrompts?: string[];
+  initialPrefillPrompt?: string;
 }) {
   const [sessions, setSessions] = useState<ChatSessionSummary[]>(initialSessions);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [selectedOldSessionNote, setSelectedOldSessionNote] = useState(false);
   const [messages, setMessages] = useState<ChatMessageEntry[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialPrefillPrompt);
   const [sending, setSending] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ChatSessionSummary | null>(
+    null
+  );
+  const [deleting, setDeleting] = useState(false);
+  const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 4000);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+  }, [input]);
+
+  useEffect(() => {
+    if (!sending) return;
+    function onKey(e: KeyboardEvent | globalThis.KeyboardEvent) {
+      if (e.key === "Escape") {
+        abortRef.current?.abort();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sending]);
 
   function startNewChat() {
     setActiveSessionId(null);
     setMessages([]);
-    setError(null);
+    setSelectedOldSessionNote(false);
+    setErrorMsg(null);
+    setMobileSessionsOpen(false);
   }
 
   function selectSession(sessionId: string) {
     if (sessionId === activeSessionId) {
+      setMobileSessionsOpen(false);
       return;
     }
     setActiveSessionId(sessionId);
     setMessages([]);
-    setError(null);
+    setSelectedOldSessionNote(true);
+    setErrorMsg(null);
+    setMobileSessionsOpen(false);
   }
 
-  async function submitPrompt(promptText: string) {
-    const trimmed = promptText.trim();
-    if (!trimmed || sending) {
+  async function submitPrompt(rawText: string) {
+    const trimmed = rawText.trim();
+    if (!trimmed || sending) return;
+    if (trimmed.length > MAX_MESSAGE_CHARS) {
+      setErrorMsg(`Please keep messages under ${MAX_MESSAGE_CHARS} characters.`);
       return;
     }
 
-    setError(null);
+    setErrorMsg(null);
+    setSelectedOldSessionNote(false);
     setSending(true);
-    const userMsgId = nextMessageId("u");
+
+    const ts = nowTimeLabel();
     setMessages((prev) => [
       ...prev,
-      { id: userMsgId, role: "user", content: trimmed },
+      { id: nextMsgId("u"), role: "user", content: trimmed, timestamp: ts },
     ]);
     setInput("");
+
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     try {
       const data = await apiFetch<{
@@ -82,6 +142,7 @@ export function ChatWorkspace({
         chat: ChatResponsePayload;
       }>("/api/chat", {
         method: "POST",
+        signal: controller.signal,
         body: JSON.stringify({
           ...(activeSessionId ? { sessionId: activeSessionId } : {}),
           message: trimmed,
@@ -90,223 +151,337 @@ export function ChatWorkspace({
 
       setActiveSessionId(data.session.id);
       setSessions((prev) => {
-        const remaining = prev.filter((item) => item.id !== data.session.id);
+        const remaining = prev.filter((s) => s.id !== data.session.id);
         return [data.session, ...remaining];
       });
-
       setMessages((prev) => [
         ...prev,
         {
-          id: nextMessageId("a"),
+          id: nextMsgId("a"),
           role: "assistant",
           content: data.chat.reply,
-          turnNumber: data.chat.turn_number,
+          timestamp: nowTimeLabel(),
           trace: data.chat.trace,
         },
       ]);
     } catch (err) {
-      setMessages((prev) => prev.filter((item) => item.id !== userMsgId));
-      setInput(trimmed);
-      if (err instanceof BrowserApiError) {
-        setError(
-          err.rule
-            ? `Blocked by safety guardrail (${err.rule}): ${err.message}`
-            : err.message
-        );
-      } else {
-        setError("Failed to reach AI career chat.");
-      }
+      setErrorMsg(formatFriendlyChatError(err));
     } finally {
+      abortRef.current = null;
       setSending(false);
     }
   }
 
-  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void submitPrompt(input);
-  }
-
-  async function handleDeleteSession(sessionId: string) {
-    setDeletingId(sessionId);
-    setError(null);
+  async function confirmDeleteSession() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setErrorMsg(null);
     try {
-      await apiFetch(`/api/chat/${encodeURIComponent(sessionId)}`, {
+      await apiFetch(`/api/chat/${encodeURIComponent(deleteTarget.id)}`, {
         method: "DELETE",
       });
-      setSessions((prev) => prev.filter((item) => item.id !== sessionId));
-      if (activeSessionId === sessionId) {
-        startNewChat();
-      }
+      setSessions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
+      if (activeSessionId === deleteTarget.id) startNewChat();
+      setDeleteTarget(null);
+      setToastMsg("Deleted chat session.");
     } catch (err) {
-      setError(
-        err instanceof BrowserApiError
-          ? err.message
-          : "Could not delete chat session."
-      );
+      setErrorMsg(formatFriendlyChatError(err));
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   }
 
-  const activeSession = sessions.find((item) => item.id === activeSessionId) ?? null;
+  function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void submitPrompt(input);
+    }
+  }
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-      <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4 h-fit">
-        <button
-          type="button"
-          onClick={startNewChat}
-          className="w-full rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        >
-          + New Chat
-        </button>
+  function handleFormSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void submitPrompt(input);
+  }
 
-        <div className="space-y-1.5">
-          <p className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Saved Sessions ({sessions.length})
+  const sessionRail = (
+    <div className="space-y-3">
+      <Button
+        variant="primary"
+        size="md"
+        className="w-full"
+        onClick={startNewChat}
+      >
+        + New conversation
+      </Button>
+
+      <div className="space-y-1">
+        <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          Recent sessions ({sessions.length})
+        </p>
+
+        {sessions.length === 0 ? (
+          <p className="px-2 py-4 text-xs text-[var(--ink-muted)]">
+            No conversations started yet.
           </p>
-
-          {sessions.length === 0 ? (
-            <p className="px-1 py-2 text-xs text-slate-500">
-              No chat sessions yet. Start a conversation on the right.
-            </p>
-          ) : (
-            sessions.map((session) => {
-              const isActive = session.id === activeSessionId;
+        ) : (
+          <div className="space-y-1">
+            {sessions.map((s) => {
+              const active = s.id === activeSessionId;
               return (
                 <div
-                  key={session.id}
-                  className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-900 font-medium"
-                      : "text-slate-700 hover:bg-slate-100"
+                  key={s.id}
+                  className={`group flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-xs transition-colors ${
+                    active
+                      ? "bg-[var(--accent-soft)] text-[var(--accent)] font-medium"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
                   }`}
                 >
                   <button
                     type="button"
-                    onClick={() => selectSession(session.id)}
-                    className="flex-1 text-left truncate"
+                    onClick={() => selectSession(s.id)}
+                    className="min-w-0 flex-1 text-left focus-visible:outline-none"
                   >
-                    <span className="block truncate">{session.title}</span>
-                    <span className="text-[11px] text-slate-500">
-                      {session.turnCount} {session.turnCount === 1 ? "turn" : "turns"}
-                    </span>
+                    <p className="truncate font-medium">{s.title}</p>
+                    <p className="tabular-mono text-[10px] text-[var(--ink-muted)]">
+                      {s.turnCount} {s.turnCount === 1 ? "turn" : "turns"}
+                    </p>
                   </button>
                   <button
                     type="button"
-                    disabled={deletingId === session.id}
-                    onClick={() => handleDeleteSession(session.id)}
-                    aria-label={`Delete session ${session.title}`}
-                    className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                    aria-label={`Delete session ${s.title}`}
+                    onClick={() => setDeleteTarget(s)}
+                    className="rounded-[6px] px-1.5 py-1 text-[11px] text-[var(--ink-muted)] opacity-80 group-hover:opacity-100 hover:bg-[var(--surface)] hover:text-[var(--status-missing-fg)]"
                   >
-                    {deletingId === session.id ? "..." : "Del"}
+                    ×
                   </button>
                 </div>
               );
-            })
-          )}
-        </div>
-      </aside>
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col min-h-[540px]">
-        <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">
+  const activeSession = sessions.find((s) => s.id === activeSessionId);
+  const nearLimit = input.length >= MAX_MESSAGE_CHARS - 150;
+
+  return (
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)]">
               AI Career Advisor
             </h1>
-            <p className="text-xs text-slate-600">
-              {activeSession
-                ? `Continuing session "${activeSession.title}" (${activeSession.turnCount} turns)`
-                : "Multi-turn ReAct agent grounded in your confirmed CV evidence, saved pipeline, and indexed opportunities."}
-            </p>
+            <Badge tone="accent">CV &amp; Pipeline grounded</Badge>
           </div>
+          <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+            Ask about eligibility blockers, closing deadlines, or next skill steps with transparent tool checks.
+          </p>
         </div>
 
-        <div className="flex-1 p-6 space-y-4 overflow-y-auto">
-          {messages.length === 0 ? (
-            <div className="space-y-4">
-              <p className="text-sm text-slate-600">
-                {activeSession
-                  ? "Session selected. Ask a follow-up question to continue this conversation."
-                  : "Ask about matching opportunities, deadline status, or hypothetical skill upgrades:"}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {STARTER_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    disabled={sending}
-                    onClick={() => void submitPrompt(prompt)}
-                    className="rounded-full border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+        <Button
+          variant="secondary"
+          className="lg:hidden min-h-[42px]"
+          onClick={() => setMobileSessionsOpen(true)}
+        >
+          Sessions ({sessions.length})
+        </Button>
+      </header>
+
+      <div className="grid gap-5 lg:grid-cols-[260px_1fr] items-start">
+        <aside className="hidden lg:block rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
+          {sessionRail}
+        </aside>
+
+        {/* Studio Conversation Canvas */}
+        <section className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] flex flex-col h-[calc(100dvh-11rem)] min-h-[420px] lg:h-[calc(100vh-12rem)] overflow-hidden">
+          {/* Active Thread Strip */}
+          <div className="border-b border-[var(--border)] px-5 py-3 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--ink)] truncate">
+              {activeSession ? activeSession.title : "New conversation"}
+            </span>
+            {activeSession ? (
+              <Badge mono>{activeSession.turnCount} turns</Badge>
+            ) : (
+              <span className="text-[var(--ink-muted)]">Tool-verified answers</span>
+            )}
+          </div>
+
+          {/* Scrollable Messages */}
+          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+            {selectedOldSessionNote && messages.length === 0 ? (
+              <InlineStatus
+                variant="info"
+                message="Earlier messages from previous visits aren't stored yet, so this view starts fresh. Any follow-up continues your session."
+              />
+            ) : null}
+
+            {initialPrefillPrompt && messages.length === 0 && !activeSessionId ? (
+              <InlineStatus
+                variant="info"
+                message="Your selected opportunity question is ready below — edit it or press Enter to ask."
+              />
+            ) : null}
+
+            {messages.length === 0 ? (
+              <div className="mx-auto max-w-2xl py-6 space-y-5">
+                <div className="text-center space-y-2">
+                  <span
+                    aria-hidden="true"
+                    className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--accent-soft)] text-[var(--accent)]"
                   >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            messages.map((msg) => (
-              <div key={msg.id} className="space-y-2">
-                <div
-                  className={`rounded-xl px-4 py-3 text-sm ${
-                    msg.role === "user"
-                      ? "ml-auto max-w-xl bg-indigo-600 text-white"
-                      : "mr-auto max-w-3xl border border-slate-200 bg-slate-50 text-slate-900"
-                  }`}
-                >
-                  {msg.turnNumber !== undefined ? (
-                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
-                      Turn {msg.turnNumber}
-                    </p>
-                  ) : null}
-                  <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    </svg>
+                  </span>
+                  <h2 className="text-base font-semibold text-[var(--ink)]">
+                    What should we check first?
+                  </h2>
+                  <p className="text-xs text-[var(--ink-secondary)]">
+                    Answers cite only your confirmed profile, CV evidence, and indexed opportunities.
+                  </p>
                 </div>
 
-                {msg.trace ? (
-                  <div className="max-w-3xl">
-                    <TraceViewer
-                      trace={msg.trace}
-                      title="Turn Tool Execution Trace"
-                    />
-                  </div>
-                ) : null}
+                <div className="grid gap-3 grid-cols-1 md:grid-cols-3">
+                  {starterPrompts.map((prompt, idx) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      disabled={sending}
+                      onClick={() => void submitPrompt(prompt)}
+                      className="flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 text-left hover:border-[var(--accent)] hover:bg-[var(--surface-muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                        {STARTER_CATEGORIES[idx] ?? "Advisor"}
+                      </span>
+                      <span className="text-xs font-medium leading-relaxed text-[var(--ink)]">
+                        {prompt}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            ))
-          )}
+            ) : (
+              <div className="mx-auto max-w-[700px] space-y-4">
+                {messages.map((msg) => (
+                  <ChatMessageItem
+                    key={msg.id}
+                    role={msg.role}
+                    content={msg.content}
+                    timestamp={msg.timestamp}
+                    trace={msg.trace}
+                    onCopy={(text) => {
+                      void navigator.clipboard?.writeText(text);
+                      setToastMsg("Copied reply to clipboard.");
+                    }}
+                  />
+                ))}
+              </div>
+            )}
 
-          {sending ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 max-w-xs">
-              Thinking and running verification tools...
+            {sending ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mx-auto max-w-[700px] rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]"
+              >
+                <span>Checking your profile, deadlines, and saved matches...</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => abortRef.current?.abort()}
+                >
+                  Stop (Esc)
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Floating Composer Dock */}
+          <div className="border-t border-[var(--border)] p-4">
+            <div className="mx-auto max-w-[700px] space-y-2">
+              {errorMsg ? <InlineStatus variant="error" message={errorMsg} /> : null}
+
+              <form
+                onSubmit={handleFormSubmit}
+                className="rounded-[12px] border border-[var(--border-strong)] bg-[var(--canvas)] p-2.5 space-y-2 focus-within:ring-2 focus-within:ring-[var(--accent)]"
+              >
+                <textarea
+                  ref={textareaRef}
+                  rows={2}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  disabled={sending}
+                  aria-label="Ask the AI Career Advisor"
+                  placeholder="Ask about matching roles, deadlines, or CV fit (Enter to send)..."
+                  className="w-full resize-none bg-transparent px-1.5 py-1 text-base sm:text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                />
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
+                  <span
+                    className={`tabular-mono text-[11px] ${
+                      nearLimit
+                        ? "font-medium text-[var(--status-confirm-fg)]"
+                        : "text-[var(--ink-muted)]"
+                    }`}
+                  >
+                    {input.length}/{MAX_MESSAGE_CHARS} · Shift+Enter for new line
+                  </span>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={
+                      sending ||
+                      !input.trim() ||
+                      input.trim().length > MAX_MESSAGE_CHARS
+                    }
+                  >
+                    {sending ? "Sending..." : "Send"}
+                  </Button>
+                </div>
+              </form>
             </div>
-          ) : null}
-        </div>
+          </div>
+        </section>
+      </div>
 
-        <div className="border-t border-slate-200 p-4 space-y-3">
-          {error ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
-              {error}
-            </div>
-          ) : null}
+      <Drawer
+        open={mobileSessionsOpen}
+        onClose={() => setMobileSessionsOpen(false)}
+        title="Conversations"
+        subtitle="Select a session or start a new one"
+      >
+        {sessionRail}
+      </Drawer>
 
-          <form onSubmit={handleFormSubmit} className="flex gap-2">
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={sending}
-              placeholder="Ask about matching jobs, deadlines, or what-if skills..."
-              className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
-            />
-            <button
-              type="submit"
-              disabled={sending || !input.trim()}
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {sending ? "Sending..." : "Send"}
-            </button>
-          </form>
-        </div>
-      </section>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete chat session?"
+        description={
+          deleteTarget
+            ? `"${deleteTarget.title}" will be permanently removed from your session history.`
+            : ""
+        }
+        confirmLabel="Delete session"
+        busy={deleting}
+        onConfirm={() => void confirmDeleteSession()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      {toastMsg ? (
+        <Toast message={toastMsg} onDismiss={() => setToastMsg(null)} />
+      ) : null}
     </div>
   );
 }
