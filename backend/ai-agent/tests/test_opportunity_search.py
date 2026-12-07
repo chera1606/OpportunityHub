@@ -4,7 +4,6 @@ from src.tools.opportunity_search import (
     cosine_similarity,
     search_opportunities,
     search_opportunities_internal,
-    OPPORTUNITY_CATALOG
 )
 from src.schemas.opportunity import OpportunitySchema, OpportunityType
 

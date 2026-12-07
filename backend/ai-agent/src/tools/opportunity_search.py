@@ -4,7 +4,7 @@ from typing import Callable, Optional
 from dotenv import load_dotenv
 from google import genai
 
-from src.schemas.opportunity import OpportunitySchema, OpportunityType
+from src.schemas.opportunity import OpportunitySchema
 from src.vectorstore.opportunity_store import (
     OpportunityVectorStore,
     cosine_similarity,
@@ -18,69 +18,9 @@ if _env_path.exists():
 else:
     load_dotenv()
 
-# Pre-seeded catalog of opportunities
-OPPORTUNITY_CATALOG: list[OpportunitySchema] = [
-    OpportunitySchema(
-        title="DeepMind Research Scientist Fellowship",
-        organization="Google DeepMind",
-        opportunity_type=OpportunityType.FELLOWSHIP,
-        deadline="2026-11-30",
-        is_remote=False,
-        location="London, UK",
-        mandatory_skills=["Python", "PyTorch", "Deep Learning"],
-        target_graduation_years=[2027, 2028],
-        source_name="catalog",
-        schema_version=2,
-    ),
-    OpportunitySchema(
-        title="Cloud Infrastructure & DevOps Internship",
-        organization="Amazon Web Services",
-        opportunity_type=OpportunityType.INTERNSHIP,
-        deadline="2026-12-15",
-        is_remote=True,
-        location="Remote",
-        mandatory_skills=["Linux", "Docker", "Kubernetes", "Terraform"],
-        target_graduation_years=[2026, 2027],
-        source_name="catalog",
-        schema_version=2,
-    ),
-    OpportunitySchema(
-        title="Frontend Web Engineering Internship",
-        organization="Stripe",
-        opportunity_type=OpportunityType.INTERNSHIP,
-        deadline="2026-10-31",
-        is_remote=True,
-        location="San Francisco, CA",
-        mandatory_skills=["React", "TypeScript", "Tailwind CSS"],
-        target_graduation_years=[2027, 2028],
-        source_name="catalog",
-        schema_version=2,
-    ),
-    OpportunitySchema(
-        title="Cybersecurity Threat Intelligence Fellow",
-        organization="CrowdStrike",
-        opportunity_type=OpportunityType.FELLOWSHIP,
-        deadline="2026-09-01",
-        is_remote=False,
-        location="Austin, TX",
-        mandatory_skills=["Network Security", "Python", "Linux"],
-        target_graduation_years=[2026, 2027],
-        source_name="catalog",
-        schema_version=2,
-    ),
-    OpportunitySchema(
-        title="Quantitative Algorithmic Trading Internship",
-        organization="Jane Street",
-        opportunity_type=OpportunityType.INTERNSHIP,
-        deadline="2026-12-31",
-        is_remote=False,
-        location="New York, NY",
-        mandatory_skills=["C++", "Algorithms", "Probability"],
-        target_graduation_years=[2027],
-        source_name="catalog",
-        schema_version=2,
-    ),
-]
+# Kept empty in production so only live collected or URL/text-analyzed
+# opportunities stored in the persistent index are ever surfaced.
+OPPORTUNITY_CATALOG: list[OpportunitySchema] = []
 
 # Shared persistent vector store for the AI Agent service
 default_vector_store = OpportunityVectorStore()
@@ -105,11 +45,13 @@ def ensure_catalog_indexed(
     client: Optional[genai.Client] = None,
 ) -> dict[str, int]:
     """
-    Idempotently seeds the persistent vector store with OPPORTUNITY_CATALOG.
-    Already-indexed opportunities with unchanged content hashes are skipped.
+    Idempotently indexes an explicitly supplied catalog list into the persistent vector store.
+    When `catalog` is omitted, no static mock opportunities are injected.
     """
     active_store = store if store is not None else default_vector_store
-    target_catalog = catalog if catalog is not None else OPPORTUNITY_CATALOG
+    target_catalog = catalog if catalog is not None else []
+    if not target_catalog:
+        return {"indexed": 0, "skipped": 0}
     active_embed_fn = embed_fn if embed_fn is not None else (
         lambda text: get_embedding(text, client=client)
     )
@@ -135,10 +77,12 @@ def search_opportunities_internal(
     client: Optional[genai.Client] = None,
     catalog: Optional[list[OpportunitySchema]] = None,
     store: Optional[OpportunityVectorStore] = None,
+    user_id: Optional[str] = None,
 ) -> dict:
     """
-    Internal search implementation supporting dependency injection for tests
-    and persistent pre-indexed retrieval in production.
+    Searches indexed opportunities (collected from live feeds or analyzed via URL/text).
+    Supports dependency injection (`catalog` / `store` / `client`) for unit tests
+    and per-user ownership filtering via `user_id`.
     """
     if not query.strip():
         return {
@@ -149,11 +93,9 @@ def search_opportunities_internal(
         }
 
     try:
-        query_vector = get_embedding(query, client=client)
-
-        # If a custom in-memory catalog was passed without a store (e.g. unit tests),
-        # search that isolated catalog directly without touching data/opportunities.db.
+        # Isolated in-memory catalog path for unit tests when no store is passed
         if catalog is not None and store is None:
+            query_vector = get_embedding(query, client=client)
             scored: list[tuple[float, OpportunitySchema]] = []
             for opp in catalog:
                 if remote_only and not opp.is_remote:
@@ -168,16 +110,28 @@ def search_opportunities_internal(
             formatted_results = _format_matches(scored[:top_k])
         else:
             active_store = store if store is not None else default_vector_store
-            ensure_catalog_indexed(
-                store=active_store,
-                catalog=catalog,
-                client=client,
-            )
+            if catalog is not None:
+                ensure_catalog_indexed(
+                    store=active_store,
+                    catalog=catalog,
+                    client=client,
+                )
+
+            if active_store.count(user_id=user_id) == 0:
+                return {
+                    "query": query,
+                    "total_matches": 0,
+                    "results": [],
+                    "message": "No collected or analyzed opportunities indexed yet. Refresh feeds or analyze a job link/post first.",
+                }
+
+            query_vector = get_embedding(query, client=client)
             top_matches = active_store.search(
                 query_vector=query_vector,
                 top_k=top_k,
                 remote_only=remote_only,
                 opportunity_type=opportunity_type,
+                user_id=user_id,
             )
             formatted_results = _format_matches(top_matches)
 
