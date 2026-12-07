@@ -1,0 +1,427 @@
+"use client";
+
+import type { DashboardOpportunityItem } from "@/components/dashboard/types";
+import {
+  isClosingSoon,
+  resolveOpportunityOutcomeToken,
+} from "@/lib/dashboard-filters";
+import { Badge } from "@/components/ui/badge";
+import { StatusPill } from "@/components/ui/status-pill";
+
+function getOrgMonogram(org: string): string {
+  const words = org.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "OP";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
+}
+
+export function FitRadialGauge({
+  percent,
+  assessed,
+  size = 44,
+}: {
+  percent: number;
+  assessed: boolean;
+  size?: number;
+}) {
+  if (!assessed) {
+    return (
+      <div
+        className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] px-2.5 py-1.5 text-center shrink-0"
+        title="Profile fit has not been assessed yet"
+      >
+        <span className="text-[10px] font-medium text-[var(--ink-muted)] whitespace-nowrap">
+          Unassessed
+        </span>
+      </div>
+    );
+  }
+
+  const clamped = Math.max(0, Math.min(100, percent));
+  const strokeWidth = size >= 52 ? 4 : 3.5;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (clamped / 100) * circumference;
+
+  return (
+    <div
+      className="relative inline-flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
+      title={`Profile fit: ${clamped}% (separate from mandatory eligibility)`}
+      aria-label={`Profile fit ${clamped} percent`}
+    >
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--surface-subtle)"
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={clamped >= 70 ? "var(--accent)" : "var(--ink-secondary)"}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span
+        className={`absolute inset-0 flex items-center justify-center tabular-mono font-semibold text-[var(--ink)] ${
+          size >= 52 ? "text-xs" : "text-[11px]"
+        }`}
+      >
+        {clamped}%
+      </span>
+    </div>
+  );
+}
+
+export function MatchCard({
+  item,
+  selected,
+  featured = false,
+  isSaved,
+  isSaving = false,
+  isPreparing = false,
+  isAssessing = false,
+  isOverridden = false,
+  onSelect,
+  onSave,
+  onPrepare,
+  onAssess,
+}: {
+  item: DashboardOpportunityItem;
+  selected: boolean;
+  featured?: boolean;
+  isSaved: boolean;
+  isSaving?: boolean;
+  isPreparing?: boolean;
+  isAssessing?: boolean;
+  isOverridden?: boolean;
+  onSelect: () => void;
+  onSave: () => void;
+  onPrepare?: () => void;
+  onAssess?: () => void;
+  onOpenOriginal?: () => void;
+}) {
+  const { token, label } = resolveOpportunityOutcomeToken(item);
+  const closingSoon = isClosingSoon(item);
+  const showFit =
+    item.hasFitAssessment ?? Boolean(item.fit || item.fitScore > 0);
+  const fitPercent = Math.max(0, Math.min(100, Math.round(item.fitScore * 100)));
+  const monogram = getOrgMonogram(item.organization);
+  const workLocationLabel = item.isRemote
+    ? `Remote${item.location && item.location !== "Remote" ? ` (${item.location})` : ""}`
+    : item.location || "On-site";
+
+  const footerActions = (
+    <div
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--surface-muted)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          <span>Inspect requirements</span>
+          <span aria-hidden="true">→</span>
+        </button>
+
+        {!showFit && onAssess ? (
+          <button
+            type="button"
+            disabled={isAssessing}
+            onClick={onAssess}
+            className="rounded-[6px] border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors disabled:opacity-50"
+          >
+            {isAssessing ? "Checking..." : "Check eligibility"}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={onSave}
+          aria-label={
+            isSaved
+              ? `Remove ${item.title} from saved opportunities`
+              : `Save ${item.title}`
+          }
+          className={`inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            isSaved
+              ? "border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
+              : "border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+          }`}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill={isSaved ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth={1.75}
+            className="h-3.5 w-3.5 shrink-0"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z"
+            />
+          </svg>
+          <span>{isSaved ? "Saved" : isSaving ? "Saving..." : "Save"}</span>
+        </button>
+
+        {onPrepare ? (
+          <button
+            type="button"
+            disabled={isPreparing}
+            onClick={onPrepare}
+            className="rounded-[6px] bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            {isPreparing ? "Opening..." : "Prepare"}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  if (featured) {
+    return (
+      <article
+        role="option"
+        aria-selected={selected}
+        tabIndex={0}
+        onClick={onSelect}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onSelect();
+          }
+        }}
+        className={`group md:col-span-2 overflow-hidden rounded-[12px] border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          selected
+            ? "border-[var(--accent)] bg-[var(--surface)] ring-1 ring-[var(--accent)]"
+            : "border-[var(--status-matched-border)] bg-[var(--surface)] hover:border-[var(--accent)]"
+        }`}
+      >
+        {/* Top Accent Ribbon */}
+        <div
+          className="h-1 w-full bg-[var(--accent)]"
+          aria-hidden="true"
+        />
+
+        <div className="p-5 sm:p-6 grid gap-5 md:grid-cols-[1.45fr_1fr] items-stretch">
+          {/* Editorial Left Story */}
+          <div className="flex flex-col justify-between gap-4 min-w-0">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                  ★ Top Spotlight Match
+                </span>
+                <StatusPill token={token} label={label} />
+                {closingSoon && typeof item.daysRemaining === "number" ? (
+                  <StatusPill
+                    token="CLOSING_SOON"
+                    mono
+                    label={`${item.daysRemaining}d left`}
+                  />
+                ) : (
+                  <Badge mono>
+                    {item.deadline ? item.deadline : "Rolling"}
+                  </Badge>
+                )}
+                {item.sourceName ? (
+                  <Badge className="uppercase">{item.sourceName}</Badge>
+                ) : null}
+              </div>
+
+              <div className="flex items-start gap-3.5">
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-xs font-semibold text-[var(--ink)]"
+                >
+                  {monogram}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-lg sm:text-xl font-semibold text-[var(--ink)] leading-snug group-hover:text-[var(--accent)] transition-colors">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+                    <span className="font-semibold text-[var(--ink)]">
+                      {item.organization}
+                    </span>
+                    {" · "}
+                    {item.opportunityType}
+                    {" · "}
+                    {workLocationLabel}
+                  </p>
+                </div>
+              </div>
+
+              {item.reasoning ? (
+                <p className="border-l-2 border-[var(--accent)] pl-3 text-xs sm:text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                  {item.reasoning}
+                </p>
+              ) : null}
+            </div>
+
+            {footerActions}
+          </div>
+
+          {/* Right Signal Studio Inset */}
+          <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 p-4 flex flex-col justify-between gap-4 min-w-0">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  Signal Alignment
+                </p>
+                <p className="text-xs font-medium text-[var(--ink)]">
+                  {showFit
+                    ? fitPercent >= 75
+                      ? "Strong skill & requirement overlap"
+                      : "Partial skill alignment"
+                    : "Pending live AI assessment"}
+                </p>
+                <p className="text-[11px] text-[var(--ink-secondary)]">
+                  Click anywhere to read verbatim source evidence.
+                </p>
+              </div>
+              <FitRadialGauge
+                percent={fitPercent}
+                assessed={showFit}
+                size={54}
+              />
+            </div>
+
+            <div className="space-y-2 border-t border-[var(--border)] pt-3">
+              <p className="text-[11px] font-medium text-[var(--ink-secondary)]">
+                Skill &amp; credential signals
+              </p>
+              {item.matchedSkills.length > 0 || item.missingSkills.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {item.matchedSkills.slice(0, 4).map((skill) => (
+                    <Badge key={`m-${skill}`} tone="accent">
+                      ✓ {skill}
+                    </Badge>
+                  ))}
+                  {item.missingSkills.slice(0, 3).map((skill) => (
+                    <Badge key={`g-${skill}`} tone="dashed">
+                      + {skill}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Open requirement inspector to review checklist details.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article
+      role="option"
+      aria-selected={selected}
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+      className={`group flex h-full flex-col justify-between rounded-[12px] border p-4 sm:p-5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        selected
+          ? "border-[var(--accent)] bg-[var(--surface)] ring-1 ring-[var(--accent)]"
+          : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
+      }`}
+    >
+      <div className="space-y-3.5">
+        {/* Card Header: Org Monogram + Role Identity + Radial Fit Ring */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-xs font-semibold text-[var(--ink-secondary)]"
+            >
+              {monogram}
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-base font-semibold text-[var(--ink)] leading-snug group-hover:text-[var(--accent)] transition-colors">
+                {item.title}
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--ink-secondary)] truncate">
+                <span className="font-medium text-[var(--ink)]">
+                  {item.organization}
+                </span>
+                {" · "}
+                {item.opportunityType}
+                {" · "}
+                {workLocationLabel}
+              </p>
+            </div>
+          </div>
+
+          <FitRadialGauge percent={fitPercent} assessed={showFit} size={44} />
+        </div>
+
+        {/* Signal Badges */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusPill token={token} label={label} />
+          {closingSoon && typeof item.daysRemaining === "number" ? (
+            <StatusPill
+              token="CLOSING_SOON"
+              mono
+              label={`${item.daysRemaining}d left`}
+            />
+          ) : (
+            <Badge mono>{item.deadline ? item.deadline : "Rolling"}</Badge>
+          )}
+          {item.sourceName ? (
+            <Badge className="uppercase">{item.sourceName}</Badge>
+          ) : null}
+          {isOverridden ? <Badge tone="dashed">Shown</Badge> : null}
+        </div>
+
+        {/* Evidence Quote Verdict */}
+        {item.reasoning ? (
+          <p className="border-l-2 border-[var(--border-strong)] group-hover:border-[var(--accent)] pl-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)] transition-colors">
+            {item.reasoning}
+          </p>
+        ) : null}
+
+        {/* Visual Skill Alignment Chips */}
+        {item.matchedSkills.length > 0 || item.missingSkills.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {item.matchedSkills.slice(0, 3).map((skill) => (
+              <Badge key={`m-${skill}`} tone="accent">
+                ✓ {skill}
+              </Badge>
+            ))}
+            {item.missingSkills.slice(0, 2).map((skill) => (
+              <Badge key={`g-${skill}`} tone="dashed">
+                + {skill}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Card Action Footer */}
+      <div className="mt-4">{footerActions}</div>
+    </article>
+  );
+}
