@@ -52,6 +52,29 @@ def test_vector_store_idempotent_upsert_skips_unchanged_and_reindexes_on_change(
     assert store.count() == 1
 
 
+def test_vector_store_isolates_private_user_rows_from_other_users(tmp_path):
+    store = OpportunityVectorStore(db_path=tmp_path / "tenant.db")
+    user_a_collected = _make_opp("Collected Backend Role", org="RemotiveBoard")
+    user_a_pasted = _make_opp("Pasted Private Role", org="PrivateLink")
+
+    assert store.upsert(user_a_collected, lambda _: [1.0, 0.0], owner_user_id="user-a") is True
+    assert store.upsert(user_a_pasted, lambda _: [1.0, 0.0], owner_user_id="user-a") is True
+
+    # User A sees both of their own jobs
+    assert {o.title for o in store.list_all(user_id="user-a")} == {
+        "Collected Backend Role",
+        "Pasted Private Role",
+    }
+    # Brand-new User B sees 0 jobs until User B collects or analyzes their own
+    assert store.list_all(user_id="user-b") == []
+    assert store.search([1.0, 0.0], top_k=5, user_id="user-b") == []
+    assert store.count(user_id="user-b") == 0
+
+    # When User B collects the same role independently, User B gets their own copy
+    assert store.upsert(user_a_collected, lambda _: [1.0, 0.0], owner_user_id="user-b") is True
+    assert [o.title for o in store.list_all(user_id="user-b")] == ["Collected Backend Role"]
+
+
 def test_vector_store_prefiltering_remote_and_type(tmp_path):
     store = OpportunityVectorStore(db_path=tmp_path / "filter.db")
 

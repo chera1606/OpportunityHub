@@ -56,8 +56,8 @@ def format_opportunity_for_embedding(opp: OpportunitySchema) -> str:
 class OpportunityVectorStore:
     """
     SQLite-backed persistent vector store supporting stable canonical IDs,
-    legacy row promotion, idempotent upserts, cross-source fingerprint queries,
-    and SQL pre-filtered cosine similarity search.
+    legacy row promotion, idempotent upserts, per-user visibility isolation,
+    cross-source fingerprint queries, and SQL pre-filtered cosine similarity search.
     """
 
     def __init__(self, db_path: Optional[Path] = None):
@@ -87,7 +87,8 @@ class OpportunityVectorStore:
                     external_id TEXT,
                     source_name TEXT,
                     fingerprint_key TEXT,
-                    schema_version INTEGER NOT NULL DEFAULT 1
+                    schema_version INTEGER NOT NULL DEFAULT 1,
+                    owner_user_id TEXT
                 )
                 """
             )
@@ -101,6 +102,7 @@ class OpportunityVectorStore:
                 ("source_name", "TEXT"),
                 ("fingerprint_key", "TEXT"),
                 ("schema_version", "INTEGER NOT NULL DEFAULT 1"),
+                ("owner_user_id", "TEXT"),
             ]
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
@@ -116,6 +118,9 @@ class OpportunityVectorStore:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_opp_fingerprint ON opportunities(fingerprint_key)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_opp_owner ON opportunities(owner_user_id)"
             )
 
             # Backfill legacy rows smoothly in place
@@ -152,14 +157,31 @@ class OpportunityVectorStore:
             conn.commit()
 
     @staticmethod
-    def _compute_id(opp: OpportunitySchema) -> str:
-        return opp.opportunity_id or compute_canonical_opportunity_id(
+    def _owner_filter_clause(user_id: Optional[str]) -> tuple[str, list[object]]:
+        cleaned = user_id.strip() if isinstance(user_id, str) and user_id.strip() else None
+        if cleaned:
+            return "owner_user_id = ?", [cleaned]
+        return "owner_user_id IS NULL", []
+
+    @staticmethod
+    def _compute_id(opp: OpportunitySchema, owner_user_id: Optional[str] = None) -> str:
+        base_id = opp.opportunity_id or compute_canonical_opportunity_id(
             organization=opp.organization,
             title=opp.title,
             source_name=opp.source_name,
             external_id=opp.external_id,
             source_url=opp.source_url,
         )
+        cleaned_owner = (
+            owner_user_id.strip()
+            if isinstance(owner_user_id, str) and owner_user_id.strip()
+            else None
+        )
+        if not cleaned_owner:
+            return base_id
+        # Scope private user-submitted/custom rows so distinct users never collide on PK
+        scoped_hash = hashlib.sha256(f"{cleaned_owner}::{base_id}".encode("utf-8")).hexdigest()[:16]
+        return f"opp_u_{scoped_hash}"
 
     @staticmethod
     def _compute_hash(opp: OpportunitySchema, embedding_text: str) -> str:
@@ -167,38 +189,43 @@ class OpportunityVectorStore:
         return hashlib.sha256(f"{embedding_text}||{canonical_payload}".encode("utf-8")).hexdigest()
 
     def _find_existing_row(
-        self, conn: sqlite3.Connection, opp: OpportunitySchema, canonical_id: str
+        self,
+        conn: sqlite3.Connection,
+        opp: OpportunitySchema,
+        canonical_id: str,
+        owner_user_id: Optional[str] = None,
     ) -> Optional[tuple[str, str]]:
-        # 1. Exact canonical opportunity_id match
+        # 1. Exact canonical row ID match (scoped to same owner)
         row = conn.execute(
-            "SELECT id, content_hash FROM opportunities WHERE id = ? OR opportunity_id = ?",
-            (canonical_id, canonical_id),
+            "SELECT id, content_hash FROM opportunities WHERE (id = ? OR opportunity_id = ?) AND owner_user_id IS ?",
+            (canonical_id, canonical_id, owner_user_id),
         ).fetchone()
         if row is not None:
             return row[0], row[1]
 
-        # 2. Provider-specific (source_name, external_id) match
+        # 2. Provider-specific (source_name, external_id) match within same owner scope
         if opp.source_name and opp.external_id:
             row = conn.execute(
-                "SELECT id, content_hash FROM opportunities WHERE source_name = ? AND external_id = ?",
-                (opp.source_name, opp.external_id),
+                "SELECT id, content_hash FROM opportunities WHERE source_name = ? AND external_id = ? AND owner_user_id IS ?",
+                (opp.source_name, opp.external_id, owner_user_id),
             ).fetchone()
             if row is not None:
                 return row[0], row[1]
 
-        # 3. Promote legacy sha256(org::title) row if unassigned to another external provider
-        legacy_id = compute_legacy_id(opp.organization, opp.title)
-        row = conn.execute(
-            "SELECT id, content_hash, source_name, external_id FROM opportunities WHERE id = ?",
-            (legacy_id,),
-        ).fetchone()
-        if row is not None:
-            existing_src, existing_ext = row[2], row[3]
-            same_or_unassigned_source = (
-                existing_src is None or opp.source_name is None or existing_src == opp.source_name
-            )
-            if existing_ext is None and same_or_unassigned_source:
-                return row[0], row[1]
+        # 3. Promote legacy sha256(org::title) row when public/same owner
+        if owner_user_id is None:
+            legacy_id = compute_legacy_id(opp.organization, opp.title)
+            row = conn.execute(
+                "SELECT id, content_hash, source_name, external_id FROM opportunities WHERE id = ? AND owner_user_id IS NULL",
+                (legacy_id,),
+            ).fetchone()
+            if row is not None:
+                existing_src, existing_ext = row[2], row[3]
+                same_or_unassigned_source = (
+                    existing_src is None or opp.source_name is None or existing_src == opp.source_name
+                )
+                if existing_ext is None and same_or_unassigned_source:
+                    return row[0], row[1]
 
         return None
 
@@ -206,13 +233,19 @@ class OpportunityVectorStore:
         self,
         opp: OpportunitySchema,
         embed_fn: Callable[[str], list[float]],
+        owner_user_id: Optional[str] = None,
     ) -> bool:
         """
         Indexes an opportunity if it is new or its structured content changed.
-        Promotes legacy sha256(org::title) rows in place without creating orphans or duplicates.
-        Returns True if an embedding was generated and stored, False if skipped.
+        Public feed rows leave `owner_user_id=None`; private pasted/custom-feed
+        rows set `owner_user_id` so other users cannot view them.
         """
-        canonical_id = self._compute_id(opp)
+        cleaned_owner = (
+            owner_user_id.strip()
+            if isinstance(owner_user_id, str) and owner_user_id.strip()
+            else None
+        )
+        canonical_id = self._compute_id(opp, owner_user_id=cleaned_owner)
         fingerprint_key = opp.fingerprint_key or compute_fingerprint_key(opp.organization, opp.title)
         normalized_opp = opp.model_copy(
             update={"opportunity_id": canonical_id, "fingerprint_key": fingerprint_key}
@@ -222,7 +255,12 @@ class OpportunityVectorStore:
         content_hash = self._compute_hash(normalized_opp, text)
 
         with self._connect() as conn:
-            existing = self._find_existing_row(conn, normalized_opp, canonical_id)
+            existing = self._find_existing_row(
+                conn,
+                normalized_opp,
+                canonical_id,
+                owner_user_id=cleaned_owner,
+            )
             if existing is not None and existing[1] == content_hash:
                 return False
 
@@ -246,7 +284,8 @@ class OpportunityVectorStore:
                         external_id = ?,
                         source_name = ?,
                         fingerprint_key = ?,
-                        schema_version = ?
+                        schema_version = ?,
+                        owner_user_id = ?
                     WHERE id = ?
                     """,
                     (
@@ -265,6 +304,7 @@ class OpportunityVectorStore:
                         normalized_opp.source_name,
                         fingerprint_key,
                         normalized_opp.schema_version,
+                        cleaned_owner,
                         existing_pk,
                     ),
                 )
@@ -274,8 +314,9 @@ class OpportunityVectorStore:
                     INSERT INTO opportunities (
                         id, content_hash, title, organization, opportunity_type,
                         deadline, is_remote, location, opportunity_json, embedding_json,
-                        opportunity_id, external_id, source_name, fingerprint_key, schema_version
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        opportunity_id, external_id, source_name, fingerprint_key, schema_version,
+                        owner_user_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         canonical_id,
@@ -293,6 +334,7 @@ class OpportunityVectorStore:
                         normalized_opp.source_name,
                         fingerprint_key,
                         normalized_opp.schema_version,
+                        cleaned_owner,
                     ),
                 )
             conn.commit()
@@ -302,12 +344,13 @@ class OpportunityVectorStore:
         self,
         opportunities: list[OpportunitySchema],
         embed_fn: Callable[[str], list[float]],
+        owner_user_id: Optional[str] = None,
     ) -> dict[str, int]:
         """Batch-indexes opportunities and reports how many were indexed vs skipped."""
         indexed = 0
         skipped = 0
         for opp in opportunities:
-            if self.upsert(opp, embed_fn):
+            if self.upsert(opp, embed_fn, owner_user_id=owner_user_id):
                 indexed += 1
             else:
                 skipped += 1
@@ -320,12 +363,15 @@ class OpportunityVectorStore:
         remote_only: bool = False,
         opportunity_type: Optional[str] = None,
         min_score: float = 0.0,
+        user_id: Optional[str] = None,
     ) -> list[tuple[float, OpportunitySchema]]:
         """
         Performs SQL metadata pre-filtering followed by cosine similarity ranking.
+        Visible rows include public feed items (`owner_user_id IS NULL`) plus items
+        owned by `user_id` when provided.
         """
-        clauses: list[str] = []
-        params: list[object] = []
+        owner_clause, params = self._owner_filter_clause(user_id)
+        clauses: list[str] = [owner_clause]
 
         if remote_only:
             clauses.append("is_remote = 1")
@@ -333,7 +379,7 @@ class OpportunityVectorStore:
             clauses.append("opportunity_type = ?")
             params.append(opportunity_type.strip().lower())
 
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        where_sql = f"WHERE {' AND '.join(clauses)}"
         sql = f"SELECT opportunity_json, embedding_json FROM opportunities {where_sql}"
 
         with self._connect() as conn:
@@ -350,20 +396,27 @@ class OpportunityVectorStore:
         scored.sort(key=lambda item: item[0], reverse=True)
         return scored[:top_k]
 
-    def list_all(self) -> list[OpportunitySchema]:
-        """Returns all opportunities stored in the index."""
+    def list_all(self, user_id: Optional[str] = None) -> list[OpportunitySchema]:
+        """Returns public opportunities plus private opportunities owned by `user_id`."""
+        owner_clause, params = self._owner_filter_clause(user_id)
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT opportunity_json FROM opportunities ORDER BY organization, title"
+                f"SELECT opportunity_json FROM opportunities WHERE {owner_clause} ORDER BY organization, title",
+                params,
             ).fetchall()
         return [OpportunitySchema.model_validate_json(r[0]) for r in rows]
 
-    def find_by_fingerprint(self, fingerprint_key: str) -> list[OpportunitySchema]:
-        """Returns all indexed opportunities sharing the given organization::title fingerprint."""
+    def find_by_fingerprint(
+        self,
+        fingerprint_key: str,
+        user_id: Optional[str] = None,
+    ) -> list[OpportunitySchema]:
+        """Returns visible indexed opportunities sharing the given organization::title fingerprint."""
+        owner_clause, owner_params = self._owner_filter_clause(user_id)
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT opportunity_json FROM opportunities WHERE fingerprint_key = ?",
-                (fingerprint_key,),
+                f"SELECT opportunity_json FROM opportunities WHERE fingerprint_key = ? AND {owner_clause}",
+                [fingerprint_key, *owner_params],
             ).fetchall()
         return [OpportunitySchema.model_validate_json(r[0]) for r in rows]
 
@@ -376,8 +429,12 @@ class OpportunityVectorStore:
             ).fetchone()
         return OpportunitySchema.model_validate_json(row[0]) if row else None
 
-    def count(self) -> int:
-        """Returns total number of indexed opportunities."""
+    def count(self, user_id: Optional[str] = None) -> int:
+        """Returns number of visible opportunities (public + owned by `user_id`)."""
+        owner_clause, params = self._owner_filter_clause(user_id)
         with self._connect() as conn:
-            row = conn.execute("SELECT COUNT(*) FROM opportunities").fetchone()
+            row = conn.execute(
+                f"SELECT COUNT(*) FROM opportunities WHERE {owner_clause}",
+                params,
+            ).fetchone()
         return int(row[0]) if row else 0
