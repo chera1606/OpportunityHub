@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   analyzeOpportunity,
+  assessOpportunity,
   collectOpportunities,
   discoverOpportunities,
   listIndexedOpportunities,
@@ -27,10 +28,13 @@ import {
 } from "@/lib/types/pipeline";
 import type {
   ApplicationPrepPack,
+  AssessmentResult,
+  CatalogRefreshMeta,
   CollectionReport,
   DiscoveryResult,
   EligibilityReport,
   IndexedOpportunitiesResponse,
+  OpportunitySchema,
   UrlAnalysisResponse,
 } from "@/lib/types/ai";
 
@@ -368,6 +372,18 @@ async function loadReadyCandidatePayload(userId: string) {
   return toFastApiCandidatePayload(profile);
 }
 
+const inFlightCollections = new Map<string, Promise<CollectionReport>>();
+let lastRefreshedAt: string | null = null;
+let lastSourceErrors: string[] = [];
+
+export function getCatalogRefreshStatus(): CatalogRefreshMeta {
+  return {
+    last_refreshed_at: lastRefreshedAt,
+    refreshing: inFlightCollections.size > 0,
+    last_source_errors: [...lastSourceErrors],
+  };
+}
+
 export async function collectForUser(
   userId: string,
   limitPerSource = 3,
@@ -417,20 +433,40 @@ export async function collectForUser(
     );
   }
 
-  return enabledTelegramChannels.length > 0
-    ? collectOpportunities(
-      candidate,
-      clampedLimit,
-      combinedFeeds,
-      enabledBuiltinKeys,
-      enabledTelegramChannels
-    )
-    : collectOpportunities(
-      candidate,
-      clampedLimit,
-      combinedFeeds,
-      enabledBuiltinKeys
-    );
+  const lockKey = JSON.stringify({
+    ownerScope: userId,
+    builtins: [...enabledBuiltinKeys].sort(),
+    feeds: [...combinedFeeds].sort(),
+    telegram: [...enabledTelegramChannels].sort(),
+    limit: clampedLimit,
+  });
+
+  const existingJob = inFlightCollections.get(lockKey);
+  if (existingJob) {
+    return existingJob;
+  }
+
+  const runPromise = collectOpportunities(
+    candidate,
+    clampedLimit,
+    combinedFeeds,
+    enabledBuiltinKeys,
+    enabledTelegramChannels,
+    userId
+  )
+    .then((report) => {
+      lastRefreshedAt = new Date().toISOString();
+      lastSourceErrors = Array.isArray(report.source_errors)
+        ? [...report.source_errors]
+        : [];
+      return report;
+    })
+    .finally(() => {
+      inFlightCollections.delete(lockKey);
+    });
+
+  inFlightCollections.set(lockKey, runPromise);
+  return runPromise;
 }
 
 async function recordAssessmentSnapshots(
@@ -493,7 +529,7 @@ export async function discoverForUser(
   }
   const candidate = toFastApiCandidatePayload(profile);
   const clampedTopK = Math.min(Math.max(Math.trunc(topK), 1), 10);
-  const result = await discoverOpportunities(candidate, clampedTopK);
+  const result = await discoverOpportunities(candidate, clampedTopK, userId);
 
   const snapshots = result.recommendations
     .filter((rec) => rec.eligibility)
@@ -540,6 +576,7 @@ export async function analyzeForUser(
     raw_text: rawText || null,
     candidate,
     save_to_index: Boolean(input.saveToIndex),
+    user_id: userId,
   });
 
   if (analysis.is_opportunity && analysis.opportunity && analysis.assessment?.eligibility) {
@@ -570,8 +607,64 @@ export async function analyzeForUser(
   return analysis;
 }
 
-export async function listIndexedFeed(): Promise<IndexedOpportunitiesResponse> {
-  return listIndexedOpportunities();
+export async function assessIndexedOpportunityForUser(
+  userId: string,
+  opportunity: OpportunitySchema
+): Promise<AssessmentResult> {
+  if (
+    !opportunity ||
+    typeof opportunity.title !== "string" ||
+    !opportunity.title.trim() ||
+    typeof opportunity.organization !== "string" ||
+    !opportunity.organization.trim()
+  ) {
+    throw new ServiceError(
+      400,
+      "opportunity with title and organization is required.",
+      "VALIDATION_ERROR"
+    );
+  }
+
+  const profile = await getProfileForUser(userId);
+  const candidate = toFastApiCandidatePayload(profile);
+  const assessment = await assessOpportunity({
+    candidate,
+    opportunity,
+  });
+
+  if (assessment.eligibility) {
+    await recordAssessmentSnapshots(userId, candidate, [
+      {
+        opportunityId:
+          assessment.opportunity_id ||
+          opportunity.opportunity_id ||
+          `${opportunity.organization.toLowerCase()}::${opportunity.title.toLowerCase()}`,
+        externalId: assessment.external_id ?? opportunity.external_id ?? null,
+        sourceName: opportunity.source_name ?? null,
+        title: opportunity.title,
+        organization: opportunity.organization,
+        outcome: assessment.eligibility.outcome,
+        fitScore: assessment.fit?.score ?? 0,
+        completeness: assessment.eligibility.assessment_completeness,
+        schemaVersion: assessment.eligibility.schema_version,
+        engineVersion: assessment.eligibility.engine_version,
+        eligibilityReport: assessment.eligibility,
+        fitReport: assessment.fit ?? null,
+      },
+    ]);
+  }
+
+  return assessment;
+}
+
+export async function listIndexedFeed(
+  userId?: string
+): Promise<IndexedOpportunitiesResponse> {
+  const feed = await listIndexedOpportunities(userId);
+  return {
+    ...feed,
+    catalog_meta: getCatalogRefreshStatus(),
+  };
 }
 
 export function getCurrentEpochMs(): number {

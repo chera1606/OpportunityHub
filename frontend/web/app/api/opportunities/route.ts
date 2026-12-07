@@ -4,8 +4,8 @@ import { listIndexedFeed } from "@/lib/services/opportunity-service";
 
 export async function GET(request: Request) {
   try {
-    await requireAuth(request);
-    const data = await listIndexedFeed();
+    const auth = await requireAuth(request);
+    const data = await listIndexedFeed(auth.user.id);
     return NextResponse.json(data);
   } catch (error) {
     return errorResponse(error);

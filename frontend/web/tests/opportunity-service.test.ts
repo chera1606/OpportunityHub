@@ -44,6 +44,7 @@ const mockAiClient = vi.hoisted(() => ({
   discoverOpportunities: vi.fn(),
   listIndexedOpportunities: vi.fn(),
   analyzeOpportunity: vi.fn(),
+  assessOpportunity: vi.fn(),
   prepareApplicationPack: vi.fn(),
 }));
 
@@ -57,9 +58,11 @@ vi.mock("@/lib/ai-client", () => mockAiClient);
 
 import {
   analyzeForUser,
+  assessIndexedOpportunityForUser,
   collectForUser,
   deleteSavedOpportunity,
   discoverForUser,
+  getCatalogRefreshStatus,
   listActiveOverrides,
   prepareSavedOpportunity,
   recordEligibilityOverride,
@@ -115,13 +118,16 @@ describe("opportunity-service", () => {
       expect.objectContaining({ target_role: "Backend Engineer" }),
       10,
       ["https://uni.example.edu/rss", "https://example.com/rss"],
-      ["remotive"]
+      ["remotive"],
+      [],
+      "user_1"
     );
 
     await discoverForUser("user_1", 0);
     expect(mockAiClient.discoverOpportunities).toHaveBeenCalledWith(
       expect.objectContaining({ target_role: "Backend Engineer" }),
-      1
+      1,
+      "user_1"
     );
 
     mockSourceService.listSourcesForUser.mockResolvedValueOnce([
@@ -134,7 +140,8 @@ describe("opportunity-service", () => {
       3,
       [],
       [],
-      ["https://t.me/s/freelance_ethio"]
+      ["https://t.me/s/freelance_ethio"],
+      "user_1"
     );
   });
 
@@ -783,5 +790,141 @@ describe("opportunity-service", () => {
         eligibility_report: null,
       })
     );
+  });
+
+  it("deduplicates concurrent catalog refresh calls and tracks last refreshed timestamp", async () => {
+    mockProfileService.getProfileForUser.mockResolvedValue({
+      userId: "user_1",
+      name: "Chera",
+      email: "chera@example.com",
+      graduationYear: 2027,
+      educationLevel: "Undergraduate",
+      targetRole: "Backend Engineer",
+      skills: ["Python"],
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
+    mockSourceService.listSourcesForUser.mockResolvedValue([
+      {
+        id: "s1",
+        key: "remotive",
+        name: "Remotive",
+        kind: "builtin",
+        url: "https://remotive.com",
+        description: "",
+        enabled: true,
+      },
+    ]);
+
+    let resolveCollect!: (value: unknown) => void;
+    mockAiClient.collectOpportunities.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCollect = resolve;
+        })
+    );
+
+    const p1 = collectForUser("user_1", 3);
+    const p2 = collectForUser("user_1", 3);
+
+    await vi.waitFor(() => {
+      expect(mockAiClient.collectOpportunities).toHaveBeenCalledTimes(1);
+    });
+
+    resolveCollect({
+      candidate_name: "Chera",
+      search_keywords_used: ["python"],
+      fetched_count: 5,
+      extracted_count: 5,
+      indexed_count: 2,
+      skipped_existing: 3,
+      blocked_count: 0,
+      failed_count: 0,
+      source_errors: ["arbeitnow: timeout"],
+      collected_opportunities: [],
+    });
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toBe(r2);
+    expect(mockAiClient.collectOpportunities).toHaveBeenCalledTimes(1);
+
+    const status = getCatalogRefreshStatus();
+    expect(status.refreshing).toBe(false);
+    expect(status.last_refreshed_at).toBeTruthy();
+    expect(status.last_source_errors).toEqual(["arbeitnow: timeout"]);
+  });
+
+  it("assesses a single catalog opportunity and persists its eligibility snapshot", async () => {
+    mockProfileService.getProfileForUser.mockResolvedValue({
+      userId: "user_1",
+      name: "Chera",
+      email: "chera@example.com",
+      graduationYear: 2027,
+      educationLevel: "Undergraduate",
+      targetRole: "Backend Engineer",
+      skills: ["Python"],
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
+    mockAiClient.assessOpportunity.mockResolvedValue({
+      candidate_name: "Chera",
+      opportunity_title: "Python Intern",
+      opportunity_id: "opp_py_1",
+      is_eligible: true,
+      deadline_status: "ACTIVE",
+      days_remaining: 12,
+      matched_skills: ["Python"],
+      missing_skills: [],
+      verdict_summary: "Eligible for internship.",
+      eligibility: {
+        outcome: "ELIGIBLE",
+        assessment_completeness: "complete_structured",
+        schema_version: 2,
+        engine_version: "eligibility-engine-v1.0",
+        summary: "Eligible for internship.",
+        tier1_checks: [],
+        tier2_checks: [],
+        tier3_checks: [],
+        blocking_reasons: [],
+        confirmation_prompts: [],
+        conflict_warnings: [],
+        completeness_warnings: [],
+        audit_trail: [],
+      },
+      fit: {
+        score: 0.88,
+        label: "High Alignment",
+        components: {
+          mandatory_skill_coverage: 1,
+          preferred_skill_coverage: 0.5,
+          semantic_similarity: 0.85,
+          role_alignment: 0.9,
+        },
+        weights: {
+          mandatory_skills: 0.4,
+          preferred_skills: 0.2,
+          semantic_similarity: 0.25,
+          role_alignment: 0.15,
+        },
+        explanation: "Strong fit.",
+      },
+      trace: { user_query: "", steps: [], final_answer: "" },
+    });
+
+    const result = await assessIndexedOpportunityForUser("user_1", {
+      opportunity_id: "opp_py_1",
+      title: "Python Intern",
+      organization: "CloudCorp",
+      opportunity_type: "internship",
+      deadline: "2026-12-20",
+      is_remote: true,
+      location: "Remote",
+      mandatory_skills: ["Python"],
+      target_graduation_years: [2027],
+      source_url: "https://example.com/1",
+      source_name: "remotive",
+      description_summary: "Python backend intern.",
+    });
+
+    expect(result.eligibility?.outcome).toBe("ELIGIBLE");
+    expect(mockPrisma.eligibilityAssessmentRecord.create).toHaveBeenCalledTimes(1);
   });
 });

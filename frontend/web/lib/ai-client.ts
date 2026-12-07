@@ -1,5 +1,6 @@
 import type {
     ApplicationPrepPack,
+    AssessmentResult,
     BuiltinSourceInfo,
     CandidateProfilePayload,
     ChatRequestPayload,
@@ -10,6 +11,7 @@ import type {
     EligibilityReport,
     ExtractedDocumentProfile,
     IndexedOpportunitiesResponse,
+    OpportunitySchema,
     UrlAnalysisResponse,
 } from "@/lib/types/ai";
 
@@ -91,12 +93,29 @@ export async function checkAiHealth(): Promise<{ status: string; service: string
     return requestAi("/health", { method: "GET" }, 5000);
 }
 
-export async function listIndexedOpportunities(): Promise<IndexedOpportunitiesResponse> {
-    return requestAi("/api/v1/opportunities", { method: "GET" }, 10000);
+export async function listIndexedOpportunities(
+    userId?: string
+): Promise<IndexedOpportunitiesResponse> {
+    const query = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
+    return requestAi(`/api/v1/opportunities${query}`, { method: "GET" }, 10000);
 }
 
 export async function listBuiltinSources(): Promise<{ sources: BuiltinSourceInfo[] }> {
     return requestAi("/api/v1/sources", { method: "GET" }, 5000);
+}
+
+export async function assessOpportunity(payload: {
+    candidate: CandidateProfilePayload;
+    opportunity: OpportunitySchema;
+}): Promise<AssessmentResult> {
+    return requestAi(
+        "/api/v1/assess",
+        {
+            method: "POST",
+            body: JSON.stringify(payload),
+        },
+        45000
+    );
 }
 
 export async function analyzeOpportunity(payload: {
@@ -104,6 +123,7 @@ export async function analyzeOpportunity(payload: {
     raw_text?: string | null;
     candidate?: CandidateProfilePayload | null;
     save_to_index?: boolean;
+    user_id?: string | null;
 }): Promise<UrlAnalysisResponse> {
     return requestAi(
         "/api/v1/analyze",
@@ -120,7 +140,8 @@ export async function collectOpportunities(
     limitPerSource = 3,
     rssFeeds: string[] = [],
     enabledSources?: string[],
-    telegramChannels: string[] = []
+    telegramChannels: string[] = [],
+    userId?: string
 ): Promise<CollectionReport> {
     return requestAi(
         "/api/v1/collect",
@@ -132,6 +153,7 @@ export async function collectOpportunities(
                 rss_feeds: rssFeeds,
                 ...(enabledSources !== undefined ? { enabled_sources: enabledSources } : {}),
                 ...(telegramChannels.length > 0 ? { telegram_channels: telegramChannels } : {}),
+                ...(userId ? { user_id: userId } : {}),
             }),
         },
         90000
@@ -140,7 +162,8 @@ export async function collectOpportunities(
 
 export async function discoverOpportunities(
     candidate: CandidateProfilePayload,
-    topK = 5
+    topK = 5,
+    userId?: string
 ): Promise<DiscoveryResult> {
     return requestAi(
         "/api/v1/discover",
@@ -149,6 +172,7 @@ export async function discoverOpportunities(
             body: JSON.stringify({
                 candidate,
                 top_k: topK,
+                ...(userId ? { user_id: userId } : {}),
             }),
         },
         90000
