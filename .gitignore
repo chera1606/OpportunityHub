@@ -47,10 +47,25 @@ node_modules/
 .next/
 dist/
 
-# Temporary / Starter kit reference
+# Temporary / Starter kit & local AI/design workspaces
 opportunityiq-starter-kit/
+.kombai/
+.cursor/
+.claude/
+.windsurf/
+.gemini/
+*.log
 
-# Local Vector Store & Private Document Storage
+# TypeScript & test artifacts
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Local SQLite, Vector Store & Private Document Storage
 *.db
+*.db-shm
+*.db-wal
+*.sqlite*
+frontend/web/prisma/dev.db*
 backend/ai-agent/data/
 frontend/web/storage/
