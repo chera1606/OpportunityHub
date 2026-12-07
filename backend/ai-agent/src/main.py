@@ -54,6 +54,10 @@ class AssessmentRequest(BaseModel):
 class DiscoveryRequest(BaseModel):
     candidate: CandidateProfile
     top_k: int = Field(default=2, description="Number of top opportunities to discover and evaluate")
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Authenticated user ID for private pasted/custom-feed scoping"
+    )
 
 
 class IngestOpportunityRequest(BaseModel):
@@ -64,6 +68,10 @@ class IngestOpportunityRequest(BaseModel):
     raw_text: Optional[str] = Field(
         default=None,
         description="Optional unstructured text to extract and index automatically"
+    )
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Optional owner user ID for private postings"
     )
 
 
@@ -88,6 +96,10 @@ class CollectOpportunitiesRequest(BaseModel):
         default_factory=list,
         description="Optional public Telegram channel URLs (t.me/<channel> or t.me/s/<channel>)"
     )
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Authenticated user ID used to scope custom RSS/Telegram channel postings"
+    )
 
 
 class AnalyzeOpportunityRequest(BaseModel):
@@ -106,6 +118,10 @@ class AnalyzeOpportunityRequest(BaseModel):
     save_to_index: bool = Field(
         default=False,
         description="Set True to store extracted opportunity in the persistent vector index"
+    )
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Authenticated user ID used to scope saved URL/pasted postings"
     )
 
 
@@ -143,6 +159,7 @@ def discover_opportunities(request: DiscoveryRequest):
             candidate=request.candidate,
             top_k=request.top_k,
             store=default_vector_store,
+            user_id=request.user_id,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
@@ -177,10 +194,14 @@ def ingest_opportunity(request: IngestOpportunityRequest):
             if request.opportunity is not None
             else extract_opportunity_from_text(request.raw_text)
         )
-        indexed = default_vector_store.upsert(opp, get_embedding)
+        indexed = default_vector_store.upsert(
+            opp,
+            get_embedding,
+            owner_user_id=request.user_id,
+        )
         return IngestOpportunityResponse(
             indexed=indexed,
-            total_indexed=default_vector_store.count(),
+            total_indexed=default_vector_store.count(user_id=request.user_id),
             opportunity=opp
         )
     except GuardrailViolation as gv:
@@ -202,6 +223,7 @@ def analyze_opportunity(request: AnalyzeOpportunityRequest):
             raw_text=request.raw_text,
             candidate=request.candidate,
             save_to_index=request.save_to_index,
+            owner_user_id=request.user_id,
         )
     except GuardrailViolation as gv:
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
@@ -247,14 +269,19 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
             candidate=request.candidate,
             sources=sources,
             limit_per_source=request.limit_per_source,
+            owner_user_id=request.user_id,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Collection failed: {str(e)}")
 
 
 @app.get("/api/v1/opportunities")
-def list_indexed_opportunities():
-    items = default_vector_store.list_all()
+def list_indexed_opportunities(user_id: Optional[str] = None):
+    items = [
+        opp
+        for opp in default_vector_store.list_all(user_id=user_id)
+        if (opp.source_name or "").strip().lower() != "catalog"
+    ]
     return {"total": len(items), "opportunities": items}
 
 

@@ -257,6 +257,7 @@ def analyze_url_or_text(
     http_client: Optional[httpx.Client] = None,
     embed_fn: Optional[Callable[[str], list[float]]] = None,
     resolver: Optional[Callable[[str], list[str]]] = None,
+    owner_user_id: Optional[str] = None,
 ) -> UrlAnalysisResponse:
     """
     Fetches a public URL (if provided) or reads pasted text (LinkedIn/Telegram/web),
@@ -335,7 +336,11 @@ def analyze_url_or_text(
         active_embed_fn = embed_fn if embed_fn is not None else (
             lambda text: get_embedding(text, client=client)
         )
-        indexed = active_store.upsert(opp, active_embed_fn)
+        indexed = active_store.upsert(
+            opp,
+            active_embed_fn,
+            owner_user_id=owner_user_id,
+        )
 
     assessment: Optional[AssessmentResult] = None
     if candidate is not None:

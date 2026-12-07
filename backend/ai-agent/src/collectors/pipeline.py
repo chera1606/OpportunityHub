@@ -106,6 +106,9 @@ def plan_collection_for_candidate(
     )
 
 
+BUILTIN_PUBLIC_SOURCES = {"remotive", "arbeitnow", "themuse", "remoteok"}
+
+
 def collect_opportunities_for_candidate(
     candidate: CandidateProfile,
     sources: Optional[list[BaseOpportunitySource]] = None,
@@ -114,6 +117,7 @@ def collect_opportunities_for_candidate(
     client: Optional[genai.Client] = None,
     embed_fn: Optional[Callable[[str], list[float]]] = None,
     use_llm_planner: bool = True,
+    owner_user_id: Optional[str] = None,
 ) -> CollectionReport:
     """
     End-to-end profile-driven collector:
@@ -173,7 +177,11 @@ def collect_opportunities_for_candidate(
             )
             report.extracted_count += 1
 
-            was_indexed = active_store.upsert(opp, active_embed_fn)
+            was_indexed = active_store.upsert(
+                opp,
+                active_embed_fn,
+                owner_user_id=owner_user_id,
+            )
             if was_indexed:
                 report.indexed_count += 1
             else:

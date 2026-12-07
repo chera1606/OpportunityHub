@@ -36,6 +36,7 @@ def _recommendation_from_item(
     candidate: CandidateProfile,
     all_items_opps: list[OpportunitySchema],
     store: Optional[OpportunityVectorStore] = None,
+    user_id: Optional[str] = None,
 ) -> OpportunityRecommendation:
     opp_payload = dict(item)
     if "schema_version" not in opp_payload:
@@ -46,7 +47,7 @@ def _recommendation_from_item(
 
     peers: list[OpportunitySchema] = []
     if store is not None and opp.fingerprint_key:
-        peers = store.find_by_fingerprint(opp.fingerprint_key)
+        peers = store.find_by_fingerprint(opp.fingerprint_key, user_id=user_id)
     elif opp.fingerprint_key:
         peers = [p for p in all_items_opps if p.fingerprint_key == opp.fingerprint_key]
 
@@ -88,10 +89,11 @@ def discover_and_assess_opportunities(
     top_k: int = 2,
     client: Optional[genai.Client] = None,
     store: Optional[OpportunityVectorStore] = None,
+    user_id: Optional[str] = None,
 ) -> DiscoveryResult:
     """
     Hybrid ReAct + Deterministic Eligibility discovery pipeline:
-    1. Retrieves semantic catalog candidates matching candidate profile.
+    1. Retrieves semantic catalog candidates visible to `user_id`.
     2. Runs deterministic 3-tier eligibility (Tier 1/2/3) and independent Fit scoring
        keyed strictly by canonical `opportunity_id`.
     3. Preserves typed DiscoveryResult with full execution trace and evidence.
@@ -112,6 +114,19 @@ def discover_and_assess_opportunities(
     recommendations_map: dict[str, OpportunityRecommendation] = {}
     search_result_items: list[dict] = []
 
+    if client is None and active_store.count(user_id=user_id) == 0:
+        empty_summary = (
+            "No collected or analyzed opportunities indexed yet. "
+            "Refresh your enabled feeds or analyze a job URL/post first."
+        )
+        trace.final_answer = empty_summary
+        return DiscoveryResult(
+            candidate_name=candidate.name,
+            recommendations=[],
+            summary=empty_summary,
+            trace=trace,
+        )
+
     active_client = client
     if active_client is None and os.getenv("GEMINI_API_KEY"):
         try:
@@ -120,7 +135,24 @@ def discover_and_assess_opportunities(
             active_client = None
 
     if active_client is not None:
-        tools = [search_opportunities, verify_deadline, check_student_eligibility]
+        def search_user_opportunities(
+            query: str,
+            top_k: int = 3,
+            remote_only: bool = False,
+            opportunity_type: Optional[str] = None,
+        ) -> dict:
+            return search_opportunities_internal(
+                query=query,
+                top_k=top_k,
+                remote_only=remote_only,
+                opportunity_type=opportunity_type,
+                store=active_store,
+                user_id=user_id,
+            )
+
+        search_tool = search_opportunities if client is not None else search_user_opportunities
+        search_tool.__name__ = "search_opportunities"
+        tools = [search_tool, verify_deadline, check_student_eligibility]
         system_instruction = (
             "You are the OpportunityHub Career Intelligence Agent. "
             "Your goal is to discover and validate the best opportunities for a student.\n\n"
@@ -178,10 +210,11 @@ def discover_and_assess_opportunities(
             query=fallback_query,
             top_k=top_k,
             store=active_store,
+            user_id=user_id,
         )
         search_result_items = list(fallback_search.get("results", []))
         if not search_result_items:
-            stored = active_store.list_all()[:top_k]
+            stored = active_store.list_all(user_id=user_id)[:top_k]
             search_result_items = [
                 {**opp.model_dump(mode="json"), "relevance_score": 0.5}
                 for opp in stored
@@ -211,6 +244,7 @@ def discover_and_assess_opportunities(
             candidate,
             parsed_opps,
             store=active_store if store is not None else None,
+            user_id=user_id,
         )
         recommendations_map[key] = rec
 
