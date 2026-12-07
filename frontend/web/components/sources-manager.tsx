@@ -1,14 +1,37 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { JobSourceDto } from "@/lib/services/source-service";
+import type { CollectionReport } from "@/lib/types/ai";
+import {
+  detectCustomSourceUrl,
+  formatFriendlySourceError,
+  formatSourceHost,
+  loadLastSourceHealth,
+  saveLastSourceErrors,
+  type StoredSourceHealth,
+} from "@/lib/source-helpers";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Drawer } from "@/components/ui/drawer";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  FormField,
+  UI_INPUT_CLASS,
+  UI_SELECT_CLASS,
+} from "@/components/ui/form-field";
+import { InlineStatus } from "@/components/ui/inline-status";
+import { StatusPill } from "@/components/ui/status-pill";
+import { Switch } from "@/components/ui/switch";
+import { Toast } from "@/components/ui/toast";
 
-const SOURCE_DESCRIPTIONS: Record<string, string> = {
-  remotive: "Curated remote tech, design, marketing, and product postings.",
-  arbeitnow: "International tech and non-tech roles via public job board API.",
-  themuse: "Entry-level, internship, and early-career postings via The Muse API.",
-  remoteok: "Remote global postings across engineering, product, and digital roles.",
+const BUILTIN_DESCRIPTIONS: Record<string, string> = {
+  remotive: "Public remote software, design, marketing, and product jobs.",
+  arbeitnow: "International tech and non-tech postings via public API.",
+  themuse: "Internships and early-career opportunities via public API.",
+  remoteok: "Remote global postings across engineering and digital roles.",
 };
 
 export function SourcesManager({
@@ -17,50 +40,122 @@ export function SourcesManager({
   initialSources: JobSourceDto[];
 }) {
   const [sources, setSources] = useState<JobSourceDto[]>(initialSources);
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [kind, setKind] = useState<"rss" | "telegram" | "webpage">("rss");
+  const [addDrawerOpen, setAddDrawerOpen] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [nameOverride, setNameOverride] = useState("");
+  const [kindOverride, setKindOverride] = useState<
+    "rss" | "telegram" | "webpage"
+  >("rss");
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [testingSync, setTestingSync] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<JobSourceDto | null>(null);
+  const [health, setHealth] = useState<StoredSourceHealth | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone?: "neutral" | "error";
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setHealth(loadLastSourceHealth()), 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const detected = detectCustomSourceUrl(urlInput);
+  const effectiveKind =
+    detected.kind === "webpage" ? kindOverride : detected.apiKind;
 
   const builtinSources = sources.filter((src) => src.kind === "builtin");
   const customSources = sources.filter((src) => src.kind !== "builtin");
 
-  async function handleToggle(source: JobSourceDto) {
+  function findSourceError(src: JobSourceDto): string | null {
+    if (!src.enabled || !health) return null;
+    const byKey = health.errorsByKey[src.key.toLowerCase()];
+    if (byKey) return byKey;
+    if (src.kind === "telegram") return health.errorsByKey["telegram"] ?? null;
+    if (src.kind === "rss") return health.errorsByKey["rss"] ?? null;
+    return null;
+  }
+
+  const activeCount = sources.filter((s) => s.enabled).length;
+  const pausedCount = sources.length - activeCount;
+  const problemCount = sources.filter((s) => Boolean(findSourceError(s))).length;
+
+  async function toggleSourceWithUndo(
+    source: JobSourceDto,
+    nextEnabled: boolean
+  ) {
     setBusyId(source.id);
-    setError(null);
+    setErrorMsg(null);
+    setSources((prev) =>
+      prev.map((item) =>
+        item.id === source.id ? { ...item, enabled: nextEnabled } : item
+      )
+    );
     try {
       const data = await apiFetch<{ source: JobSourceDto }>(
         `/api/sources/${encodeURIComponent(source.id)}`,
         {
           method: "PATCH",
-          body: JSON.stringify({ enabled: !source.enabled }),
+          body: JSON.stringify({ enabled: nextEnabled }),
         }
       );
       setSources((prev) =>
         prev.map((item) => (item.id === source.id ? data.source : item))
       );
+      setToast({
+        message: nextEnabled
+          ? `Resumed ${source.name || formatSourceHost(source.url)}.`
+          : `Paused ${source.name || formatSourceHost(source.url)}.`,
+        actionLabel: "Undo",
+        onAction: () => void toggleSourceWithUndo(data.source, !nextEnabled),
+      });
     } catch (err) {
-      setError(
-        err instanceof BrowserApiError ? err.message : "Could not update source."
+      setSources((prev) =>
+        prev.map((item) =>
+          item.id === source.id ? { ...item, enabled: !nextEnabled } : item
+        )
       );
+      setToast({
+        tone: "error",
+        message:
+          err instanceof BrowserApiError
+            ? err.message
+            : "Could not update source status. Try again.",
+      });
     } finally {
       setBusyId(null);
     }
   }
 
-  async function handleDelete(id: string) {
-    setBusyId(id);
-    setError(null);
+  async function handleConfirmDelete() {
+    if (!removeTarget) return;
+    const target = removeTarget;
+    setBusyId(target.id);
+    setErrorMsg(null);
     try {
-      await apiFetch(`/api/sources/${encodeURIComponent(id)}`, {
+      await apiFetch(`/api/sources/${encodeURIComponent(target.id)}`, {
         method: "DELETE",
       });
-      setSources((prev) => prev.filter((item) => item.id !== id));
+      setSources((prev) => prev.filter((item) => item.id !== target.id));
+      setRemoveTarget(null);
+      setToast({
+        message: `Removed ${target.name || formatSourceHost(target.url)}.`,
+      });
     } catch (err) {
-      setError(
-        err instanceof BrowserApiError ? err.message : "Could not remove source."
+      setErrorMsg(
+        err instanceof BrowserApiError
+          ? err.message
+          : "Could not remove source right now."
       );
     } finally {
       setBusyId(null);
@@ -69,176 +164,479 @@ export function SourcesManager({
 
   async function handleAddCustom(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (detected.kind === "empty" || detected.kind === "unsupported") return;
     setSubmitting(true);
-    setError(null);
+    setErrorMsg(null);
     try {
+      const resolvedName =
+        nameOverride.trim() || detected.suggestedName || formatSourceHost(urlInput);
       const data = await apiFetch<{ source: JobSourceDto }>("/api/sources", {
         method: "POST",
-        body: JSON.stringify({ name, url, kind }),
+        body: JSON.stringify({
+          name: resolvedName,
+          url: urlInput.trim(),
+          kind: effectiveKind,
+        }),
       });
       setSources((prev) => [...prev, data.source]);
-      setName("");
-      setUrl("");
+      setUrlInput("");
+      setNameOverride("");
+      setAddDrawerOpen(false);
+      setToast({ message: `Added ${data.source.name}.` });
     } catch (err) {
-      setError(
-        err instanceof BrowserApiError ? err.message : "Could not add custom source."
+      setErrorMsg(
+        err instanceof BrowserApiError
+          ? err.message
+          : "Could not add that link. Make sure it is a valid public URL."
       );
     } finally {
       setSubmitting(false);
     }
   }
 
+  async function handleRetrySync() {
+    setTestingSync(true);
+    setErrorMsg(null);
+    try {
+      const data = await apiFetch<{ report: CollectionReport }>(
+        "/api/opportunities/collect",
+        { method: "POST", body: JSON.stringify({ limitPerSource: 2 }) }
+      );
+      saveLastSourceErrors(data.report.source_errors);
+      setHealth(loadLastSourceHealth());
+      setToast({
+        message:
+          data.report.source_errors.length > 0
+            ? `Sync finished with ${data.report.source_errors.length} warning(s).`
+            : `All active sources responded cleanly (${data.report.fetched_count} fetched).`,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof BrowserApiError
+          ? err.message
+          : "Could not run live source check."
+      );
+    } finally {
+      setTestingSync(false);
+    }
+  }
+
+  const lastCheckedText = health?.checkedAt
+    ? `Last sync: ${health.checkedAt.slice(0, 16).replace("T", " ")} UTC`
+    : "Checked when you refresh catalog or click Test active sources";
+
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-xl font-semibold text-slate-900">
-          Trusted Job Sources
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Choose which public job boards and custom RSS feeds OpportunityHub collects from
-          when running live discovery for your profile.
-        </p>
-
-        {error ? (
-          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
-            {error}
+      {/* Studio Hero Header */}
+      <header className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)]">
+              Feed Network
+            </h1>
+            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+              Connect public job boards, university RSS feeds, and public Telegram channels that power your Discover catalog.
+            </p>
           </div>
-        ) : null}
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          {builtinSources.map((src) => (
-            <div
-              key={src.id}
-              className="rounded-xl border border-slate-200 p-4 flex items-start justify-between gap-4"
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => setAddDrawerOpen(true)}
             >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`h-2 w-2 rounded-full ${src.enabled ? "bg-emerald-500" : "bg-slate-300"
-                      }`}
-                  />
-                  <h2 className="text-sm font-semibold text-slate-900">{src.name}</h2>
-                </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  {SOURCE_DESCRIPTIONS[src.key] ?? src.url}
-                </p>
-                <p className="mt-1.5 font-mono text-[11px] text-slate-400 truncate max-w-[260px]">
-                  {src.url}
-                </p>
-              </div>
+              + Add custom feed
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={testingSync || activeCount === 0}
+              onClick={() => void handleRetrySync()}
+            >
+              {testingSync ? "Testing sources..." : "Test active sources"}
+            </Button>
+          </div>
+        </div>
 
-              <button
-                type="button"
-                disabled={busyId === src.id}
-                onClick={() => handleToggle(src)}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${src.enabled
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
-                    : "bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200"
-                  }`}
+        {/* Live Health Counter Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill
+              token="MATCHED"
+              label={`${activeCount} Active`}
+            />
+            <StatusPill
+              token="EXPIRED"
+              label={`${pausedCount} Paused`}
+            />
+            {problemCount > 0 ? (
+              <StatusPill
+                token="MISSING"
+                label={`${problemCount} Needs attention`}
+              />
+            ) : null}
+          </div>
+          <span className="tabular-mono text-[11px] text-[var(--ink-muted)]">
+            {lastCheckedText}
+          </span>
+        </div>
+      </header>
+
+      {errorMsg ? (
+        <InlineStatus variant="error" message={errorMsg} />
+      ) : null}
+
+      {/* Quick-Paste Link Strip */}
+      <form
+        onSubmit={handleAddCustom}
+        className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3"
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <FormField
+              label="Quick-add Telegram channel or RSS/Atom feed URL"
+              htmlFor="quick-source-url"
+            >
+              <input
+                id="quick-source-url"
+                type="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://t.me/freelance_ethio or https://example.com/jobs/feed.xml"
+                className={UI_INPUT_CLASS}
+              />
+            </FormField>
+          </div>
+
+          <Button
+            type="submit"
+            variant="secondary"
+            className="min-h-[44px] sm:min-h-[36px] shrink-0"
+            disabled={
+              submitting ||
+              detected.kind === "empty" ||
+              detected.kind === "unsupported"
+            }
+          >
+            {submitting ? "Adding..." : "Add feed"}
+          </Button>
+        </div>
+
+        {detected.kind !== "empty" ? (
+          <InlineStatus
+            variant={detected.kind === "unsupported" ? "warning" : "info"}
+            title={detected.label}
+            message={detected.helperText}
+            actionLabel={
+              detected.kind === "unsupported"
+                ? "Analyze single link on Discover"
+                : undefined
+            }
+            actionHref={
+              detected.kind === "unsupported" ? "/dashboard" : undefined
+            }
+          />
+        ) : null}
+      </form>
+
+      {/* Built-in Feeds Grid */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Built-in feeds ({builtinSources.length})
+          </h2>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          {builtinSources.map((src) => {
+            const rawErr = findSourceError(src);
+            const friendlyErr = rawErr
+              ? formatFriendlySourceError(rawErr)
+              : null;
+
+            return (
+              <article
+                key={src.id}
+                className={`min-w-0 rounded-[12px] border bg-[var(--surface)] p-4 space-y-3 transition-colors ${
+                  friendlyErr
+                    ? "border-[var(--status-missing-border)]"
+                    : src.enabled
+                      ? "border-[var(--border)]"
+                      : "border-[var(--border)] opacity-80"
+                }`}
               >
-                {src.enabled ? "Enabled" : "Disabled"}
-              </button>
-            </div>
-          ))}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-xs font-semibold text-[var(--ink)]">
+                      {src.name.slice(0, 2).toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-[var(--ink)]">
+                        {src.name}
+                      </h3>
+                      <p className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                        {formatSourceHost(src.url)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <Switch
+                    checked={src.enabled}
+                    disabled={busyId === src.id}
+                    onChange={(next) => void toggleSourceWithUndo(src, next)}
+                    label={`Toggle ${src.name}`}
+                  />
+                </div>
+
+                <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+                  {BUILTIN_DESCRIPTIONS[src.key] ?? "Public opportunity feed"}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
+                  <Badge>PUBLIC API</Badge>
+                  {friendlyErr ? (
+                    <StatusPill token="MISSING" label="Problem" />
+                  ) : (
+                    <StatusPill
+                      token={src.enabled ? "MATCHED" : "EXPIRED"}
+                      label={src.enabled ? "Active" : "Paused"}
+                    />
+                  )}
+                </div>
+
+                {friendlyErr ? (
+                  <InlineStatus
+                    variant="error"
+                    message={`${friendlyErr.reason} ${friendlyErr.howToFix}`}
+                    actionLabel="Retry"
+                    onAction={() => void handleRetrySync()}
+                  />
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Custom Websites, Telegram Channels &amp; RSS Feeds
+      {/* Custom Feeds Grid */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Your custom feeds ({customSources.length})
           </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Add university career RSS feeds, NGO boards, or public Telegram channels (for
-            example <span className="font-mono">https://t.me/freelance_ethio</span>).
-            To inspect a single LinkedIn post, paste its text on the Discover page.
-          </p>
         </div>
 
-        <form onSubmit={handleAddCustom} className="grid gap-3 sm:grid-cols-[1fr_2fr_160px_auto]">
-          <input
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Source Name (e.g. Afriwork Telegram)"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-          />
-          <input
-            type="url"
-            required
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://t.me/freelance_ethio or https://example.com/feed.xml"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-          />
-          <select
-            value={kind}
-            onChange={(e) =>
-              setKind(e.target.value as "rss" | "telegram" | "webpage")
-            }
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="rss">RSS / Atom</option>
-            <option value="telegram">Telegram Channel</option>
-            <option value="webpage">Webpage</option>
-          </select>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {submitting ? "Adding..." : "Add Source"}
-          </button>
-        </form>
-
         {customSources.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            No custom feeds added yet.
-          </p>
+          <EmptyState
+            title="No custom feeds added yet"
+            description="Add an RSS/Atom job feed or a public Telegram channel (like https://t.me/freelance_ethio) to include local opportunities."
+            actionLabel="+ Add custom feed"
+            onAction={() => setAddDrawerOpen(true)}
+          />
         ) : (
-          <div className="divide-y divide-slate-100">
-            {customSources.map((src) => (
-              <div
-                key={src.id}
-                className="py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-900">{src.name}</span>
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] uppercase text-slate-600">
-                      {src.kind}
-                    </span>
-                  </div>
-                  <p className="font-mono text-xs text-slate-500">{src.url}</p>
-                </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {customSources.map((src) => {
+              const rawErr = findSourceError(src);
+              const friendlyErr = rawErr
+                ? formatFriendlySourceError(rawErr)
+                : null;
+              const displayTitle =
+                src.name.trim() || formatSourceHost(src.url);
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busyId === src.id}
-                    onClick={() => handleToggle(src)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium ${src.enabled
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        : "bg-slate-100 text-slate-600 border border-slate-200"
-                      }`}
-                  >
-                    {src.enabled ? "Enabled" : "Disabled"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === src.id}
-                    onClick={() => handleDelete(src.id)}
-                    className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ))}
+              return (
+                <article
+                  key={src.id}
+                  className={`min-w-0 rounded-[12px] border bg-[var(--surface)] p-4 space-y-3 ${
+                    friendlyErr
+                      ? "border-[var(--status-missing-border)]"
+                      : "border-[var(--border)]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-[11px] font-semibold uppercase text-[var(--ink)]">
+                        {src.kind === "telegram"
+                          ? "TG"
+                          : src.kind === "rss"
+                            ? "RSS"
+                            : "WEB"}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-[var(--ink)] truncate">
+                          {displayTitle}
+                        </h3>
+                        <p className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                          {formatSourceHost(src.url)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Switch
+                      checked={src.enabled}
+                      disabled={busyId === src.id}
+                      onChange={(next) => void toggleSourceWithUndo(src, next)}
+                      label={`Toggle ${displayTitle}`}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Badge>
+                        {src.kind === "telegram"
+                          ? "Telegram"
+                          : src.kind === "rss"
+                            ? "RSS / Atom"
+                            : "Webpage"}
+                      </Badge>
+                      {friendlyErr ? (
+                        <StatusPill token="MISSING" label="Problem" />
+                      ) : (
+                        <StatusPill
+                          token={src.enabled ? "MATCHED" : "EXPIRED"}
+                          label={src.enabled ? "Active" : "Paused"}
+                        />
+                      )}
+                    </div>
+
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyId === src.id}
+                      onClick={() => setRemoveTarget(src)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+
+                  {friendlyErr ? (
+                    <InlineStatus
+                      variant="error"
+                      message={`${friendlyErr.reason} ${friendlyErr.howToFix}`}
+                      actionLabel="Retry"
+                      onAction={() => void handleRetrySync()}
+                    />
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
+
+      {/* Slide-over Custom Source Drawer */}
+      <Drawer
+        open={addDrawerOpen}
+        onClose={() => setAddDrawerOpen(false)}
+        title="Add custom source"
+        subtitle="Configure an RSS/Atom feed or public Telegram channel with a custom label"
+      >
+        <form onSubmit={handleAddCustom} className="space-y-4">
+          <FormField
+            label="Feed or Telegram channel URL"
+            htmlFor="drawer-source-url"
+            required
+          >
+            <input
+              id="drawer-source-url"
+              type="url"
+              required
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="https://t.me/freelance_ethio or https://example.com/jobs/feed.xml"
+              className={UI_INPUT_CLASS}
+            />
+          </FormField>
+
+          <FormField
+            label="Display name (optional)"
+            htmlFor="drawer-source-name"
+            helperText="Auto-generated from URL if left blank."
+          >
+            <input
+              id="drawer-source-name"
+              type="text"
+              value={nameOverride}
+              onChange={(e) => setNameOverride(e.target.value)}
+              placeholder={detected.suggestedName || "Auto from link"}
+              className={UI_INPUT_CLASS}
+            />
+          </FormField>
+
+          {detected.kind === "webpage" ? (
+            <FormField label="Source type" htmlFor="drawer-source-kind">
+              <select
+                id="drawer-source-kind"
+                value={kindOverride}
+                onChange={(e) =>
+                  setKindOverride(e.target.value as "rss" | "telegram" | "webpage")
+                }
+                className={UI_SELECT_CLASS}
+              >
+                <option value="rss">RSS / Atom feed</option>
+                <option value="telegram">Telegram channel</option>
+                <option value="webpage">Webpage</option>
+              </select>
+            </FormField>
+          ) : null}
+
+          {detected.kind !== "empty" ? (
+            <InlineStatus
+              variant={detected.kind === "unsupported" ? "warning" : "info"}
+              title={detected.label}
+              message={detected.helperText}
+            />
+          ) : null}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              onClick={() => setAddDrawerOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={
+                submitting ||
+                detected.kind === "empty" ||
+                detected.kind === "unsupported"
+              }
+            >
+              {submitting ? "Adding..." : "Save source"}
+            </Button>
+          </div>
+        </form>
+      </Drawer>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Remove custom source?"
+        description={
+          removeTarget
+            ? `"${
+                removeTarget.name.trim() || formatSourceHost(removeTarget.url)
+              }" will stop being checked during future syncs. Opportunities already saved in Pipeline remain intact.`
+            : ""
+        }
+        confirmLabel="Remove source"
+        busy={removeTarget !== null && busyId === removeTarget.id}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setRemoveTarget(null)}
+      />
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          tone={toast.tone}
+          action={
+            toast.actionLabel
+              ? { label: toast.actionLabel, onClick: toast.onAction }
+              : undefined
+          }
+          onDismiss={() => setToast(null)}
+        />
+      ) : null}
     </div>
   );
 }
