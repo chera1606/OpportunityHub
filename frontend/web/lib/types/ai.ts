@@ -394,9 +394,16 @@ export interface ChatResponsePayload {
     trace: AgentExecutionTrace;
 }
 
+export interface CatalogRefreshMeta {
+    last_refreshed_at: string | null;
+    refreshing: boolean;
+    last_source_errors: string[];
+}
+
 export interface IndexedOpportunitiesResponse {
     total: number;
     opportunities: OpportunitySchema[];
+    catalog_meta?: CatalogRefreshMeta;
 }
 
 export interface FormFieldDraft {

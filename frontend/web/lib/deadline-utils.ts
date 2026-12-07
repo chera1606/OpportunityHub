@@ -99,3 +99,20 @@ export function countUrgentDeadlines(
   }
   return count;
 }
+
+export function formatDateDisplay(value: string | null | undefined): string {
+  if (!value || !value.trim()) {
+    return "No deadline";
+  }
+  const trimmed = value.trim();
+  const parsedMs = Date.parse(trimmed);
+  if (Number.isNaN(parsedMs)) {
+    return trimmed;
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(parsedMs));
+}
