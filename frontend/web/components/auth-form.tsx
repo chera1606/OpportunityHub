@@ -3,6 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
+import { Button } from "@/components/ui/button";
+import { FormField, UI_INPUT_CLASS } from "@/components/ui/form-field";
+import { InlineStatus } from "@/components/ui/inline-status";
+import { Tabs } from "@/components/ui/tabs";
 
 type AuthMode = "login" | "register";
 
@@ -46,75 +50,54 @@ export function AuthForm() {
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-      <div className="mb-6 flex rounded-lg bg-slate-100 p-1">
-        <button
-          type="button"
-          onClick={() => {
-            setMode("login");
-            setError(null);
-          }}
-          className={`flex-1 rounded-md py-2 text-sm font-medium transition ${
-            mode === "login"
-              ? "bg-white text-slate-900 shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          Sign In
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMode("register");
-            setError(null);
-          }}
-          className={`flex-1 rounded-md py-2 text-sm font-medium transition ${
-            mode === "register"
-              ? "bg-white text-slate-900 shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          Create Account
-        </button>
+    <div className="w-full max-w-md rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-7 space-y-5">
+      <Tabs<AuthMode>
+        ariaLabel="Authentication mode"
+        variant="segmented"
+        activeTab={mode}
+        onChange={(next) => {
+          setMode(next);
+          setError(null);
+        }}
+        items={[
+          { id: "login", label: "Sign In" },
+          { id: "register", label: "Create Account" },
+        ]}
+      />
+
+      <div>
+        <h1 className="text-xl font-semibold text-[var(--ink)]">
+          {mode === "login"
+            ? "Welcome back"
+            : "Create your OpportunityHub account"}
+        </h1>
+        <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+          {mode === "login"
+            ? "Sign in to access matched opportunities, chat, and your pipeline."
+            : "Set up your account to start tracking verified opportunities."}
+        </p>
       </div>
 
-      <h1 className="text-xl font-semibold text-slate-900">
-        {mode === "login" ? "Welcome back" : "Create your OpportunityHub account"}
-      </h1>
-      <p className="mt-1 text-sm text-slate-600">
-        {mode === "login"
-          ? "Sign in to access personalized jobs, AI chat, and your pipeline."
-          : "Set up your account to unlock AI opportunity matching."}
-      </p>
-
       {error ? (
-        <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-          {error}
-        </div>
+        <InlineStatus variant="error" title="Could not sign in" message={error} />
       ) : null}
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4">
         {mode === "register" ? (
-          <div>
-            <label htmlFor="name" className="block text-sm font-medium text-slate-700">
-              Full Name
-            </label>
+          <FormField label="Full Name" htmlFor="name" required>
             <input
               id="name"
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Alex Rivera"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+              placeholder="Abebe Bikila"
+              className={UI_INPUT_CLASS}
             />
-          </div>
+          </FormField>
         ) : null}
 
-        <div>
-          <label htmlFor="email" className="block text-sm font-medium text-slate-700">
-            Email
-          </label>
+        <FormField label="Email" htmlFor="email" required>
           <input
             id="email"
             type="email"
@@ -122,14 +105,16 @@ export function AuthForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+            className={UI_INPUT_CLASS}
           />
-        </div>
+        </FormField>
 
-        <div>
-          <label htmlFor="password" className="block text-sm font-medium text-slate-700">
-            Password
-          </label>
+        <FormField
+          label="Password"
+          htmlFor="password"
+          required
+          helperText="At least 8 characters."
+        >
           <input
             id="password"
             type="password"
@@ -138,21 +123,23 @@ export function AuthForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 8 characters"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+            className={UI_INPUT_CLASS}
           />
-        </div>
+        </FormField>
 
-        <button
+        <Button
           type="submit"
+          variant="primary"
+          size="md"
           disabled={submitting}
-          className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-50"
+          className="w-full"
         >
           {submitting
             ? "Please wait..."
             : mode === "login"
               ? "Sign In"
               : "Create Account"}
-        </button>
+        </Button>
       </form>
     </div>
   );

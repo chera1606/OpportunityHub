@@ -2,43 +2,48 @@ import Link from "next/link";
 
 const highlights = [
   {
-    title: "Profile-Driven Job Collector",
+    title: "Live Opportunity Feeds",
     description:
-      "Expands your skills and target role to pull live postings from Remotive, Arbeitnow, and custom RSS feeds.",
+      "Pulls postings from Remotive, Arbeitnow, The Muse, RemoteOK, and your custom Telegram or RSS links.",
   },
   {
-    title: "Auditable Eligibility Agent",
+    title: "Verifiable Eligibility Checks",
     description:
-      "Verifies deadlines and mandatory criteria deterministically before recommending any role.",
+      "Checks deadlines and hard requirements against your real profile, separating verified fits from questions to confirm.",
   },
   {
-    title: "Multi-Turn Career Chat",
+    title: "Career Advisor Chat",
     description:
-      "Ask follow-up questions and inspect tool execution traces in real time.",
+      "Ask follow-up questions about roles, fit gaps, and application timing with transparent tool steps.",
   },
   {
-    title: "Application Pipeline Tracker",
+    title: "Personal Application Launchpad",
     description:
-      "Track saved opportunities from Discovered to Ready to Submitted in one place.",
+      "Track saved opportunities from Discovered to Ready to Submitted with tailored drafts and checklists.",
   },
 ];
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
-          <span className="text-lg font-bold tracking-tight">OpportunityHub</span>
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen flex flex-col bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip">
+      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-sm sm:text-base font-semibold tracking-tight text-[var(--ink)] shrink-0">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--accent)] text-xs font-bold text-[var(--accent-fg)]">
+              OH
+            </span>
+            OpportunityHub
+          </span>
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <Link
               href="/login"
-              className="rounded-lg px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="whitespace-nowrap rounded-[8px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)]"
             >
               Sign In
             </Link>
             <Link
               href="/dashboard"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              className="whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
             >
               Open Workspace
             </Link>
@@ -46,42 +51,47 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl mx-auto px-6 py-16">
+      <main className="flex-1 max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-            AI Career Intelligence
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+            Student Opportunity Workspace
           </p>
-          <h1 className="mt-3 text-4xl font-bold tracking-tight text-slate-900">
+          <h1 className="mt-3 font-serif-display text-3xl sm:text-5xl font-semibold tracking-tight text-[var(--ink)]">
             Discover opportunities verified against your real profile.
           </h1>
-          <p className="mt-4 text-base leading-relaxed text-slate-600">
-            OpportunityHub pairs semantic job discovery and deterministic deadline checks
-            with an interactive career advisor and personal application pipeline.
+          <p className="mt-4 text-sm sm:text-base leading-relaxed text-[var(--ink-secondary)]">
+            OpportunityHub pairs semantic job discovery and deterministic deadline
+            checks with an interactive career advisor and personal application
+            launchpad.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link
               href="/login"
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700"
+              className="rounded-[8px] bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
             >
               Get Started
             </Link>
             <Link
               href="/dashboard"
-              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-2.5 text-sm font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
             >
-              Go to Dashboard
+              Go to Discover
             </Link>
           </div>
         </div>
 
-        <div className="mt-14 grid gap-4 sm:grid-cols-2">
+        <div className="mt-12 sm:mt-14 grid gap-4 sm:grid-cols-2">
           {highlights.map((item) => (
             <div
               key={item.title}
-              className="rounded-xl border border-slate-200 bg-white p-6"
+              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
             >
-              <h2 className="text-base font-semibold text-slate-900">{item.title}</h2>
-              <p className="mt-2 text-sm text-slate-600">{item.description}</p>
+              <h2 className="text-base font-semibold text-[var(--ink)]">
+                {item.title}
+              </h2>
+              <p className="mt-2 text-sm text-[var(--ink-secondary)]">
+                {item.description}
+              </p>
             </div>
           ))}
         </div>
