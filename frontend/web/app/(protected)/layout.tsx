@@ -1,13 +1,11 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
+import { getDeadlineSummary } from "@/lib/deadline-utils";
 import { prisma } from "@/lib/prisma";
-import {
-  countUrgentDeadlines,
-  getCurrentEpochMs,
-} from "@/lib/services/opportunity-service";
+import { getCurrentEpochMs } from "@/lib/services/opportunity-service";
 import { listSourcesForUser } from "@/lib/services/source-service";
-import { AppNav } from "@/components/app-nav";
+import { AppNav, type UrgentNavDeadline } from "@/components/app-nav";
 
 async function ProtectedShell({ children }: { children: React.ReactNode }) {
   const session = await getServerCookieSession();
@@ -18,23 +16,42 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
   const [savedItems, sources] = await Promise.all([
     prisma.savedOpportunity.findMany({
       where: { userId: session.user.id },
-      select: { status: true, deadline: true },
+      select: {
+        id: true,
+        title: true,
+        organization: true,
+        status: true,
+        deadline: true,
+      },
+      orderBy: { deadline: "asc" },
     }),
     listSourcesForUser(session.user.id),
   ]);
 
+  const nowMs = getCurrentEpochMs();
   const activeSourcesCount = sources.filter((src) => src.enabled).length;
-  const urgentDeadlinesCount = countUrgentDeadlines(
-    savedItems,
-    getCurrentEpochMs()
-  );
+  const urgentItems: UrgentNavDeadline[] = savedItems
+    .filter((item) => {
+      if (!item.deadline) return false;
+      return (
+        getDeadlineSummary(item.deadline, item.status, nowMs).urgency ===
+        "urgent"
+      );
+    })
+    .map((item) => ({
+      id: item.id,
+      title: item.title,
+      organization: item.organization,
+      deadline: item.deadline ?? "",
+    }));
 
   return (
     <AppNav
       user={session.user}
       pipelineCount={savedItems.length}
       activeSourcesCount={activeSourcesCount}
-      urgentDeadlinesCount={urgentDeadlinesCount}
+      urgentDeadlinesCount={urgentItems.length}
+      urgentItems={urgentItems}
     >
       {children}
     </AppNav>
@@ -49,7 +66,7 @@ export default function ProtectedLayout({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+        <div className="min-h-screen flex items-center justify-center bg-[var(--canvas)] text-sm text-[var(--ink-muted)]">
           Loading workspace...
         </div>
       }
