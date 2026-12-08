@@ -1,11 +1,19 @@
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 import os
 from pathlib import Path
-from typing import Optional
+import threading
+import time
+from typing import Any, Callable, Iterator, Optional
+import uuid
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from src.guardrails.safety import build_tool_loop_config, validate_user_input
+from src.guardrails.safety import (
+    MAX_TOOL_CALLS_PER_TURN,
+    build_tool_loop_config,
+    validate_user_input,
+)
 from src.memory.session_store import SessionStore
 from src.schemas.chat import (
     ChatMessage,
@@ -14,6 +22,18 @@ from src.schemas.chat import (
     PipelineOpportunityContext,
 )
 from src.schemas.profile import CandidateProfile
+from src.schemas.stream import (
+    Citation,
+    CitationsEvent,
+    DoneEvent,
+    ErrorEvent,
+    StartEvent,
+    StepEvent,
+    StreamEvent,
+    SuggestionsEvent,
+    TokenEvent,
+    ToolEvent,
+)
 from src.schemas.trace import AgentExecutionTrace, ReActStep
 from src.services.profile_evidence import build_candidate_evidence_context
 from src.tools.deadline_checker import verify_deadline
@@ -25,6 +45,8 @@ if _env_path.exists():
     load_dotenv(dotenv_path=_env_path)
 else:
     load_dotenv()
+
+DEFAULT_TOOL_TIMEOUT_SECONDS = 10.0
 
 default_session_store = SessionStore(max_turns=5)
 
@@ -150,14 +172,14 @@ def _extract_turn_trace(
                     ReActStep(
                         step_number=step_num,
                         action=part.function_call.name,
-                        tool_input=dict(part.function_call.args),
+                        tool_input=dict(part.function_call.args or {}),
                         observation={},
                     )
                 )
                 step_num += 1
             elif part.function_response:
                 resp_name = part.function_response.name
-                obs = dict(part.function_response.response)
+                obs = dict(part.function_response.response or {})
                 for step in trace.steps:
                     if step.action == resp_name and not step.observation:
                         step.observation = obs
@@ -166,20 +188,13 @@ def _extract_turn_trace(
     return trace
 
 
-def handle_chat_turn(
+def _prepare_chat_session(
     request: ChatRequest,
-    store: Optional[SessionStore] = None,
-    client: Optional[genai.Client] = None,
-) -> ChatResponse:
-    """
-    Executes one conversational turn for a given session_id, validating input,
-    re-hydrating prior memory, running the ReAct tool loop, and persisting the exchange.
-    """
+    store: Optional[SessionStore],
+):
+    """Validates input, hydrates session context, and returns shared prompt/history data."""
     cleaned_message = validate_user_input(request.message)
-
     active_store = store if store is not None else default_session_store
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
     session = active_store.get_or_create(request.session_id)
     if request.candidate is not None:
@@ -191,6 +206,128 @@ def handle_chat_turn(
 
     prior_messages = active_store.get_history(request.session_id)
     gemini_history = _build_gemini_history(prior_messages)
+    system_instruction = _build_system_instruction(
+        session.candidate, session.pipeline_context
+    )
+    return cleaned_message, active_store, session, gemini_history, system_instruction
+
+
+def _tool_step_label(name: str) -> str:
+    labels = {
+        "search_opportunities": "Looking up matching opportunities",
+        "verify_deadline": "Verifying application deadline",
+        "check_student_eligibility": "Checking eligibility requirements",
+    }
+    return labels.get(name, f"Running {name.replace('_', ' ')}")
+
+
+def _summarize_tool_input(name: str, args: dict[str, Any]) -> str:
+    if name == "search_opportunities":
+        q = str(args.get("query") or "").strip()
+        return f'Searching index for "{q[:60]}"' if q else "Searching indexed opportunities"
+    if name == "verify_deadline":
+        dl = args.get("deadline_str") or "unspecified"
+        return f"Checking deadline ({dl})"
+    if name == "check_student_eligibility":
+        grad = args.get("student_grad_year")
+        return f"Evaluating eligibility (Class of {grad})" if grad else "Evaluating student eligibility"
+    return f"Executing {name}"
+
+
+def _summarize_tool_output(name: str, obs: dict[str, Any]) -> str:
+    if "error" in obs:
+        return str(obs["error"])[:120]
+    if name == "search_opportunities":
+        count = len(obs.get("results") or [])
+        return f"Found {count} matching {'role' if count == 1 else 'roles'}"
+    if name == "verify_deadline":
+        status = obs.get("status", "UNKNOWN")
+        days = obs.get("days_remaining")
+        return f"Deadline {status}" + (f" ({days}d left)" if isinstance(days, int) and days >= 0 else "")
+    if name == "check_student_eligibility":
+        status = obs.get("status", "CHECKED")
+        missing = obs.get("missing_skills") or []
+        return f"Eligibility {status}" + (f" (missing: {', '.join(missing[:3])})" if missing else "")
+    return "Completed"
+
+
+def _extract_citations_from_observation(
+    name: str,
+    obs: dict[str, Any],
+    seen_keys: set[str],
+    citations: list[Citation],
+) -> None:
+    if name != "search_opportunities":
+        return
+    for item in obs.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        org = str(item.get("organization") or "").strip()
+        if not title:
+            continue
+        key = f"{org.lower()}::{title.lower()}"
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        citations.append(
+            Citation(
+                title=title,
+                organization=org or None,
+                opportunityId=item.get("opportunity_id"),
+                sourceUrl=item.get("source_url"),
+                sourceName=item.get("source_name"),
+                snippet=item.get("description_summary"),
+            )
+        )
+
+
+def _build_follow_up_suggestions(
+    candidate: Optional[CandidateProfile],
+    citations: list[Citation],
+) -> list[str]:
+    suggestions: list[str] = []
+    if citations:
+        top = citations[0]
+        suggestions.append(f"What skills should I strengthen for {top.title}?")
+        suggestions.append(f"Draft tailored prep advice for {top.title}")
+    elif candidate and candidate.target_role:
+        suggestions.append(f"Find active roles matching {candidate.target_role}")
+    suggestions.append("Which deadlines in my pipeline are closing soon?")
+    return suggestions[:3]
+
+
+def _execute_tool_with_timeout(
+    fn: Callable[..., dict[str, Any]],
+    args: dict[str, Any],
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(fn, **args)
+    try:
+        return future.result(timeout=timeout_seconds)
+    except FuturesTimeout:
+        future.cancel()
+        raise TimeoutError(f"Tool timed out after {timeout_seconds:.0f}s.")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def handle_chat_turn(
+    request: ChatRequest,
+    store: Optional[SessionStore] = None,
+    client: Optional[genai.Client] = None,
+) -> ChatResponse:
+    """
+    Executes one conversational turn for a given session_id, validating input,
+    re-hydrating prior memory, running the ReAct tool loop, and persisting the exchange.
+    """
+    cleaned_message, active_store, session, gemini_history, system_instruction = (
+        _prepare_chat_session(request, store)
+    )
+
+    if client is None:
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
     tools = [search_opportunities, verify_deadline, check_student_eligibility]
     chat = client.chats.create(
@@ -200,9 +337,7 @@ def handle_chat_turn(
             tools=tools,
             temperature=0.0,
             automatic_function_calling=build_tool_loop_config(),
-            system_instruction=_build_system_instruction(
-                session.candidate, session.pipeline_context
-            ),
+            system_instruction=system_instruction,
         ),
     )
 
@@ -229,4 +364,248 @@ def handle_chat_turn(
         turn_number=updated_session.total_turns,
         history_length=len(updated_session.messages),
         trace=trace,
+    )
+
+
+def stream_chat_events(
+    request: ChatRequest,
+    store: Optional[SessionStore] = None,
+    client: Optional[genai.Client] = None,
+    cancel_event: Optional[threading.Event] = None,
+    tool_timeout_seconds: float = DEFAULT_TOOL_TIMEOUT_SECONDS,
+) -> Iterator[StreamEvent]:
+    """
+    Streams plain-language step updates, ReAct tool executions (with 10s tool timeout
+    and max 8 calls), and incremental answer tokens without leaking internal reasoning.
+    Guardrails (`validate_user_input`) execute BEFORE any event is yielded.
+    """
+    cleaned_message, active_store, session, gemini_history, system_instruction = (
+        _prepare_chat_session(request, store)
+    )
+
+    if client is None:
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+    run_id = f"chat_{uuid.uuid4().hex[:12]}"
+    is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
+
+    yield StartEvent(runId=run_id, sessionId=request.session_id)
+
+    ctx_started = time.perf_counter()
+    yield StepEvent(
+        id="context",
+        label="Checking your profile & saved context",
+        status="running",
+    )
+    ctx_details: list[str] = []
+    if session.candidate is not None:
+        ctx_details.append(session.candidate.name)
+    if session.pipeline_context:
+        ctx_details.append(f"{len(session.pipeline_context)} saved roles")
+    yield StepEvent(
+        id="context",
+        label="Checking your profile & saved context",
+        status="done",
+        detail=", ".join(ctx_details) if ctx_details else None,
+        durationMs=max(1, int((time.perf_counter() - ctx_started) * 1000)),
+    )
+
+    tool_map: dict[str, Callable[..., dict[str, Any]]] = {
+        "search_opportunities": search_opportunities,
+        "verify_deadline": verify_deadline,
+        "check_student_eligibility": check_student_eligibility,
+    }
+    tool_list = list(tool_map.values())
+
+    contents: list[types.Content] = [
+        *gemini_history,
+        types.Content(
+            role="user",
+            parts=[types.Part.from_text(text=cleaned_message)],
+        ),
+    ]
+
+    trace = AgentExecutionTrace(user_query=cleaned_message, final_answer="")
+    citations: list[Citation] = []
+    seen_citation_keys: set[str] = set()
+    answer_chunks: list[str] = []
+    tool_calls_used = 0
+    step_counter = 0
+
+    for round_idx in range(MAX_TOOL_CALLS_PER_TURN + 1):
+        if is_cancelled():
+            return
+
+        allow_tools = round_idx < MAX_TOOL_CALLS_PER_TURN
+        config = types.GenerateContentConfig(
+            tools=tool_list if allow_tools else None,
+            temperature=0.0,
+            automatic_function_calling=(
+                types.AutomaticFunctionCallingConfig(disable=True)
+                if allow_tools
+                else None
+            ),
+            system_instruction=system_instruction,
+        )
+
+        pending_calls: list[types.FunctionCall] = []
+        model_parts: list[types.Part] = []
+
+        stream = client.models.generate_content_stream(
+            model="gemini-2.5-flash",
+            contents=contents,
+            config=config,
+        )
+
+        for chunk in stream:
+            if is_cancelled():
+                return
+
+            candidates = getattr(chunk, "candidates", None) or []
+            chunk_parts: list[types.Part] = []
+            if candidates and getattr(candidates[0], "content", None):
+                chunk_parts = list(candidates[0].content.parts or [])
+
+            if chunk_parts:
+                for part in chunk_parts:
+                    if getattr(part, "thought", False):
+                        # Strict constraint: never stream raw chain-of-thought
+                        continue
+                    if getattr(part, "function_call", None):
+                        pending_calls.append(part.function_call)
+                        model_parts.append(part)
+                    elif getattr(part, "text", None):
+                        text_delta = part.text
+                        if text_delta:
+                            answer_chunks.append(text_delta)
+                            yield TokenEvent(text=text_delta)
+            else:
+                # Mocked/simple chunk fallback when candidates/parts are omitted
+                chunk_text = getattr(chunk, "text", None)
+                if chunk_text:
+                    answer_chunks.append(chunk_text)
+                    yield TokenEvent(text=chunk_text)
+
+        if not pending_calls:
+            break
+
+        if not model_parts:
+            model_parts = [types.Part(function_call=fc) for fc in pending_calls]
+        contents.append(types.Content(role="model", parts=model_parts))
+
+        response_parts: list[types.Part] = []
+        for fc in pending_calls:
+            if is_cancelled():
+                return
+            if tool_calls_used >= MAX_TOOL_CALLS_PER_TURN:
+                response_parts.append(
+                    types.Part.from_function_response(
+                        name=fc.name,
+                        response={"error": "Maximum tool call budget reached for this turn."},
+                    )
+                )
+                continue
+
+            tool_calls_used += 1
+            step_counter += 1
+            step_id = f"tool-step-{step_counter}"
+            tool_id = f"tool-{step_counter}"
+            args = dict(fc.args or {})
+            started = time.perf_counter()
+
+            yield StepEvent(
+                id=step_id,
+                label=_tool_step_label(fc.name),
+                status="running",
+            )
+            yield ToolEvent(
+                id=tool_id,
+                name=fc.name,
+                summary=_summarize_tool_input(fc.name, args),
+                status="running",
+            )
+
+            tool_fn = tool_map.get(fc.name)
+            tool_status: str = "done"
+            if tool_fn is None:
+                obs = {"error": f"Unknown tool '{fc.name}'."}
+                tool_status = "error"
+            else:
+                try:
+                    obs = _execute_tool_with_timeout(
+                        tool_fn, args, timeout_seconds=tool_timeout_seconds
+                    )
+                    if isinstance(obs, dict) and "error" in obs:
+                        tool_status = "error"
+                except Exception as exc:
+                    obs = {"error": str(exc)}
+                    tool_status = "error"
+
+            duration_ms = max(1, int((time.perf_counter() - started) * 1000))
+            summary_out = _summarize_tool_output(fc.name, obs)
+            _extract_citations_from_observation(
+                fc.name, obs, seen_citation_keys, citations
+            )
+
+            trace.steps.append(
+                ReActStep(
+                    step_number=len(trace.steps) + 1,
+                    action=fc.name,
+                    tool_input=args,
+                    observation=obs,
+                )
+            )
+
+            yield ToolEvent(
+                id=tool_id,
+                name=fc.name,
+                summary=summary_out,
+                status=tool_status,  # type: ignore[arg-type]
+            )
+            yield StepEvent(
+                id=step_id,
+                label=_tool_step_label(fc.name),
+                status=tool_status,  # type: ignore[arg-type]
+                detail=summary_out,
+                durationMs=duration_ms,
+            )
+
+            response_parts.append(
+                types.Part.from_function_response(
+                    name=fc.name,
+                    response={"result": obs},
+                )
+            )
+
+        contents.append(types.Content(role="user", parts=response_parts))
+
+    if is_cancelled():
+        return
+
+    final_reply = "".join(answer_chunks)
+    if not final_reply.strip():
+        yield ErrorEvent(
+            code="EMPTY_RESPONSE",
+            message="The advisor returned an empty response. Please try again.",
+            retryable=True,
+        )
+        return
+
+    trace.final_answer = final_reply
+
+    yield CitationsEvent(items=citations[:6])
+    yield SuggestionsEvent(
+        items=_build_follow_up_suggestions(session.candidate, citations)
+    )
+
+    updated_session = active_store.append_turn(
+        session_id=request.session_id,
+        user_message=cleaned_message,
+        model_reply=final_reply,
+    )
+
+    yield DoneEvent(
+        trace=trace,
+        turnNumber=updated_session.total_turns,
+        historyLength=len(updated_session.messages),
     )

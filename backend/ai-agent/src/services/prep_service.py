@@ -3,8 +3,11 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Callable, Literal, Optional
+import threading
+import time
+from typing import Callable, Iterator, Literal, Optional
 from urllib.parse import urljoin
+import uuid
 
 from dotenv import load_dotenv
 from google import genai
@@ -16,6 +19,12 @@ from src.collectors.sources import clean_html_to_text
 from src.guardrails.safety import GuardrailViolation, validate_scraped_text
 from src.schemas.assessment import EligibilityReport
 from src.schemas.profile import CandidateProfile
+from src.schemas.stream import (
+    DoneEvent,
+    StartEvent,
+    StepEvent,
+    StreamEvent,
+)
 from src.services.profile_evidence import (
     build_candidate_evidence_context as _build_evidence_context,
 )
@@ -740,3 +749,61 @@ def prepare_application_pack(
             or source_url
         )
     return pack
+
+
+def iter_prepare_application_pack(
+    request: PrepareApplicationRequest,
+    client: Optional[genai.Client] = None,
+    http_client: Optional[httpx.Client] = None,
+    resolver: Optional[Callable[[str], list[str]]] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> Iterator[StreamEvent]:
+    """
+    Streams preparation progress steps and emits the tailored `ApplicationPrepPack`
+    in `done.summary`.
+    """
+    is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
+    run_id = f"prep_{uuid.uuid4().hex[:12]}"
+
+    yield StartEvent(runId=run_id)
+
+    t0 = time.perf_counter()
+    yield StepEvent(
+        id="preflight",
+        label="Checking eligibility & application channel",
+        status="running",
+    )
+    preflight = _build_preflight_from_report(request.eligibility_report)
+    yield StepEvent(
+        id="preflight",
+        label="Checked eligibility & submission channel",
+        status="done",
+        detail=preflight.outcome if preflight else "Profile context ready",
+        durationMs=max(1, int((time.perf_counter() - t0) * 1000)),
+    )
+    if is_cancelled():
+        return
+
+    t1 = time.perf_counter()
+    yield StepEvent(
+        id="draft",
+        label=f"Drafting tailored outreach & form answers for {request.title}",
+        status="running",
+    )
+    pack = prepare_application_pack(
+        request,
+        client=client,
+        http_client=http_client,
+        resolver=resolver,
+    )
+    if is_cancelled():
+        return
+    yield StepEvent(
+        id="draft",
+        label="Drafted tailored outreach & submission checklist",
+        status="done",
+        detail=f"{len(pack.action_steps)} steps · {len(pack.form_qa)} Q&A items",
+        durationMs=max(1, int((time.perf_counter() - t1) * 1000)),
+    )
+
+    yield DoneEvent(summary=pack.model_dump(mode="json"))

@@ -1,8 +1,12 @@
 from typing import Optional
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from src.collectors.pipeline import CollectionReport, collect_opportunities_for_candidate
+from src.collectors.pipeline import (
+    CollectionReport,
+    collect_opportunities_for_candidate,
+    iter_collect_opportunities_for_candidate,
+)
 from src.collectors.sources import (
     ArbeitnowSource,
     BUILTIN_SOURCE_CATALOG,
@@ -14,7 +18,7 @@ from src.collectors.sources import (
     TheMuseSource,
     is_telegram_channel_url,
 )
-from src.guardrails.safety import GuardrailViolation
+from src.guardrails.safety import GuardrailViolation, validate_user_input
 from src.schemas.profile import CandidateProfile
 from src.schemas.document import DocumentKind, ExtractedDocumentProfile
 from src.schemas.opportunity import OpportunitySchema
@@ -22,17 +26,35 @@ from src.schemas.assessment import AssessmentResult
 from src.schemas.discovery import DiscoveryResult
 from src.schemas.chat import ChatRequest, ChatResponse
 
-from src.services.document_parser import extract_profile_from_document
+from src.services.document_parser import (
+    extract_profile_from_document,
+    iter_extract_profile_from_document,
+    preflight_document_extraction,
+)
 from src.services.extractor import extract_opportunity_from_text
 from src.services.assessment_service import assess_candidate_for_opportunity
-from src.services.discovery_service import discover_and_assess_opportunities
-from src.services.chat_service import handle_chat_turn, default_session_store
+from src.services.discovery_service import (
+    discover_and_assess_opportunities,
+    iter_discover_and_assess_opportunities,
+)
+from src.services.chat_service import (
+    default_session_store,
+    handle_chat_turn,
+    stream_chat_events,
+)
 from src.services.prep_service import (
     ApplicationPrepPack,
     PrepareApplicationRequest,
+    iter_prepare_application_pack,
     prepare_application_pack,
 )
-from src.services.url_analyzer import UrlAnalysisResponse, analyze_url_or_text
+from src.services.stream_runner import create_sse_response
+from src.services.url_analyzer import (
+    UrlAnalysisResponse,
+    analyze_url_or_text,
+    iter_analyze_url_or_text,
+    preflight_url_or_text_input,
+)
 from src.tools.opportunity_search import default_vector_store, get_embedding
 
 app = FastAPI(
@@ -165,6 +187,23 @@ def discover_opportunities(request: DiscoveryRequest):
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
 
 
+@app.post("/api/v1/discover/stream")
+async def stream_discover_opportunities(
+    request: Request,
+    payload: DiscoveryRequest,
+):
+    return create_sse_response(
+        request,
+        lambda cancel_event: iter_discover_and_assess_opportunities(
+            candidate=payload.candidate,
+            top_k=payload.top_k,
+            store=default_vector_store,
+            user_id=payload.user_id,
+            cancel_event=cancel_event,
+        ),
+    )
+
+
 @app.post("/api/v1/chat", response_model=ChatResponse)
 def chat_with_agent(request: ChatRequest):
     try:
@@ -173,6 +212,23 @@ def chat_with_agent(request: ChatRequest):
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat turn failed: {str(e)}")
+
+
+@app.post("/api/v1/chat/stream")
+async def stream_chat_with_agent(request: Request, payload: ChatRequest):
+    # Enforce guardrails BEFORE returning StreamingResponse so violations return JSON 4xx
+    try:
+        validate_user_input(payload.message)
+    except GuardrailViolation as gv:
+        raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+
+    return create_sse_response(
+        request,
+        lambda cancel_event: stream_chat_events(
+            payload,
+            cancel_event=cancel_event,
+        ),
+    )
 
 
 @app.delete("/api/v1/chat/{session_id}")
@@ -231,40 +287,67 @@ def analyze_opportunity(request: AnalyzeOpportunityRequest):
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
 
+@app.post("/api/v1/analyze/stream")
+async def stream_analyze_opportunity(
+    request: Request,
+    payload: AnalyzeOpportunityRequest,
+):
+    try:
+        preflight_url_or_text_input(payload.url, payload.raw_text)
+    except GuardrailViolation as gv:
+        raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+
+    return create_sse_response(
+        request,
+        lambda cancel_event: iter_analyze_url_or_text(
+            url=payload.url,
+            raw_text=payload.raw_text,
+            candidate=payload.candidate,
+            save_to_index=payload.save_to_index,
+            owner_user_id=payload.user_id,
+            cancel_event=cancel_event,
+        ),
+    )
+
+
+def _build_collection_sources(request: CollectOpportunitiesRequest) -> list[BaseOpportunitySource]:
+    builtin_registry: dict[str, type[BaseOpportunitySource]] = {
+        "remotive": RemotiveSource,
+        "arbeitnow": ArbeitnowSource,
+        "themuse": TheMuseSource,
+        "remoteok": RemoteOkSource,
+    }
+    selected_keys = (
+        [key.strip().lower() for key in request.enabled_sources]
+        if request.enabled_sources is not None
+        else list(builtin_registry.keys())
+    )
+    sources: list[BaseOpportunitySource] = [
+        builtin_registry[key]()
+        for key in selected_keys
+        if key in builtin_registry
+    ]
+    for url in request.rss_feeds:
+        cleaned = url.strip()
+        if not cleaned:
+            continue
+        if is_telegram_channel_url(cleaned):
+            sources.append(TelegramChannelSource(channel_url=cleaned))
+        else:
+            sources.append(RssFeedSource(feed_url=cleaned))
+    seen_tg = {u.strip().lower() for u in request.rss_feeds if u.strip()}
+    for tg_url in request.telegram_channels:
+        cleaned = tg_url.strip()
+        if cleaned and cleaned.lower() not in seen_tg:
+            seen_tg.add(cleaned.lower())
+            sources.append(TelegramChannelSource(channel_url=cleaned))
+    return sources
+
+
 @app.post("/api/v1/collect", response_model=CollectionReport)
 def collect_opportunities(request: CollectOpportunitiesRequest):
     try:
-        builtin_registry: dict[str, type[BaseOpportunitySource]] = {
-            "remotive": RemotiveSource,
-            "arbeitnow": ArbeitnowSource,
-            "themuse": TheMuseSource,
-            "remoteok": RemoteOkSource,
-        }
-        selected_keys = (
-            [key.strip().lower() for key in request.enabled_sources]
-            if request.enabled_sources is not None
-            else list(builtin_registry.keys())
-        )
-        sources: list[BaseOpportunitySource] = [
-            builtin_registry[key]()
-            for key in selected_keys
-            if key in builtin_registry
-        ]
-        for url in request.rss_feeds:
-            cleaned = url.strip()
-            if not cleaned:
-                continue
-            if is_telegram_channel_url(cleaned):
-                sources.append(TelegramChannelSource(channel_url=cleaned))
-            else:
-                sources.append(RssFeedSource(feed_url=cleaned))
-        seen_tg = {u.strip().lower() for u in request.rss_feeds if u.strip()}
-        for tg_url in request.telegram_channels:
-            cleaned = tg_url.strip()
-            if cleaned and cleaned.lower() not in seen_tg:
-                seen_tg.add(cleaned.lower())
-                sources.append(TelegramChannelSource(channel_url=cleaned))
-
+        sources = _build_collection_sources(request)
         return collect_opportunities_for_candidate(
             candidate=request.candidate,
             sources=sources,
@@ -273,6 +356,31 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Collection failed: {str(e)}")
+
+
+@app.post("/api/v1/collect/stream")
+async def stream_collect_opportunities(
+    request: Request,
+    payload: CollectOpportunitiesRequest,
+):
+    sources = _build_collection_sources(payload)
+    if not sources:
+        raise HTTPException(
+            status_code=400,
+            detail="Enable at least one job source, Telegram channel, or RSS feed before collecting.",
+        )
+
+    return create_sse_response(
+        request,
+        lambda cancel_event: iter_collect_opportunities_for_candidate(
+            candidate=payload.candidate,
+            sources=sources,
+            limit_per_source=payload.limit_per_source,
+            owner_user_id=payload.user_id,
+            cancel_event=cancel_event,
+            emit_recommendations=True,
+        ),
+    )
 
 
 @app.get("/api/v1/opportunities")
@@ -299,6 +407,38 @@ def prepare_application(request: PrepareApplicationRequest):
         )
 
 
+@app.post("/api/v1/prepare/stream")
+async def stream_prepare_application(
+    request: Request,
+    payload: PrepareApplicationRequest,
+):
+    has_any_context = any(
+        bool(v and str(v).strip())
+        for v in (
+            payload.source_url,
+            payload.application_url,
+            payload.description_summary,
+            payload.form_text,
+        )
+    )
+    if not has_any_context:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "rule": "EMPTY_INPUT",
+                "message": "Add an application URL, description summary, or paste the form questions before running Application Prep.",
+            },
+        )
+
+    return create_sse_response(
+        request,
+        lambda cancel_event: iter_prepare_application_pack(
+            payload,
+            cancel_event=cancel_event,
+        ),
+    )
+
+
 @app.post("/api/v1/documents/extract", response_model=ExtractedDocumentProfile)
 def extract_document_profile(
     file: UploadFile = File(...),
@@ -319,3 +459,29 @@ def extract_document_profile(
         raise HTTPException(
             status_code=500, detail=f"Document extraction failed: {str(e)}"
         )
+
+
+@app.post("/api/v1/documents/extract/stream")
+async def stream_extract_document_profile(
+    request: Request,
+    file: UploadFile = File(...),
+    document_kind: DocumentKind = Form("cv"),
+):
+    raw_bytes = file.file.read()
+    filename = file.filename or "document.pdf"
+    try:
+        preflight_document_extraction(raw_bytes, filename=filename)
+    except GuardrailViolation as gv:
+        raise HTTPException(
+            status_code=400, detail={"rule": gv.rule, "message": str(gv)}
+        )
+
+    return create_sse_response(
+        request,
+        lambda cancel_event: iter_extract_profile_from_document(
+            raw_bytes=raw_bytes,
+            filename=filename,
+            document_kind=document_kind,
+            cancel_event=cancel_event,
+        ),
+    )

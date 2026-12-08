@@ -1,6 +1,9 @@
 import os
 from pathlib import Path
-from typing import Optional
+import threading
+import time
+from typing import Iterator, Optional
+import uuid
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -9,6 +12,14 @@ from src.guardrails.safety import build_tool_loop_config
 from src.schemas.profile import CandidateProfile
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.discovery import OpportunityRecommendation, DiscoveryResult
+from src.schemas.stream import (
+    DoneEvent,
+    ProgressEvent,
+    ResultEvent,
+    StartEvent,
+    StepEvent,
+    StreamEvent,
+)
 from src.schemas.trace import ReActStep, AgentExecutionTrace
 from src.services.eligibility_engine import (
     compute_opportunity_fit,
@@ -264,5 +275,170 @@ def discover_and_assess_opportunities(
         candidate_name=candidate.name,
         recommendations=recommendations_list,
         summary=reply_text,
+        trace=trace,
+    )
+
+
+def iter_discover_and_assess_opportunities(
+    candidate: CandidateProfile,
+    top_k: int = 5,
+    client: Optional[genai.Client] = None,
+    store: Optional[OpportunityVectorStore] = None,
+    user_id: Optional[str] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> Iterator[StreamEvent]:
+    """
+    Streaming discovery pipeline yielding plain-language steps, search progress,
+    and each assessed `OpportunityRecommendation` (`result` event) live as it completes.
+    """
+    active_store = store if store is not None else default_vector_store
+    is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
+    run_id = f"discover_{uuid.uuid4().hex[:12]}"
+
+    yield StartEvent(runId=run_id)
+
+    t0 = time.perf_counter()
+    yield StepEvent(id="profile", label="Reading your profile", status="running")
+    yield StepEvent(
+        id="profile",
+        label="Reading your profile",
+        status="done",
+        detail=candidate.target_role or candidate.name,
+        durationMs=max(1, int((time.perf_counter() - t0) * 1000)),
+    )
+    if is_cancelled():
+        return
+
+    if client is None and active_store.count(user_id=user_id) == 0:
+        empty_summary = (
+            "No collected or analyzed opportunities indexed yet. "
+            "Refresh your enabled feeds or analyze a job URL/post first."
+        )
+        trace = AgentExecutionTrace(user_query=candidate.target_role or "", final_answer=empty_summary)
+        yield DoneEvent(
+            summary={"candidate_name": candidate.name, "summary": empty_summary, "total": 0},
+            trace=trace,
+        )
+        return
+
+    t1 = time.perf_counter()
+    yield StepEvent(id="search", label="Searching indexed opportunities", status="running")
+    query_str = f"{candidate.target_role} {' '.join(candidate.skills)}".strip() or candidate.education_level
+
+    search_items: list[dict] = []
+    if client is not None or os.getenv("GEMINI_API_KEY"):
+        search_res = search_opportunities_internal(
+            query=query_str,
+            top_k=top_k,
+            client=client,
+            store=active_store,
+            user_id=user_id,
+        )
+        search_items = list(search_res.get("results", []))
+
+    if not search_items:
+        stored = active_store.list_all(user_id=user_id)[:top_k]
+        search_items = [
+            {**opp.model_dump(mode="json"), "relevance_score": 0.5}
+            for opp in stored
+        ]
+
+    yield StepEvent(
+        id="search",
+        label="Searching indexed opportunities",
+        status="done",
+        detail=f"Found {len(search_items)} candidate postings",
+        durationMs=max(1, int((time.perf_counter() - t1) * 1000)),
+    )
+    if is_cancelled():
+        return
+
+    parsed_opps: list[OpportunitySchema] = []
+    for item in search_items:
+        opp_payload = dict(item)
+        if "schema_version" not in opp_payload:
+            opp_payload["schema_version"] = 2
+        if "opportunity_type" not in opp_payload:
+            opp_payload["opportunity_type"] = "internship"
+        parsed_opps.append(OpportunitySchema.model_validate(opp_payload))
+
+    total = len(search_items)
+    t2 = time.perf_counter()
+    yield StepEvent(
+        id="evaluate",
+        label=f"Checking eligibility & ranking ({total})",
+        status="running",
+    )
+
+    recommendations_map: dict[str, OpportunityRecommendation] = {}
+    for idx, (item, opp) in enumerate(zip(search_items, parsed_opps), start=1):
+        if is_cancelled():
+            yield DoneEvent(
+                summary={
+                    "candidate_name": candidate.name,
+                    "summary": f"Cancelled after checking {len(recommendations_map)} matches.",
+                    "total": len(recommendations_map),
+                }
+            )
+            return
+
+        yield ProgressEvent(done=idx - 1, total=total, stage="checking")
+        key = opp.opportunity_id or f"{opp.organization}::{opp.title}"
+        rec = _recommendation_from_item(
+            item,
+            candidate,
+            parsed_opps,
+            store=active_store if store is not None else None,
+            user_id=user_id,
+        )
+        recommendations_map[key] = rec
+        yield ResultEvent(kind="opportunity", data=rec)
+        yield ProgressEvent(done=idx, total=total, stage="checked")
+
+    recommendations_list = list(recommendations_map.values())
+    eligible_count = sum(1 for r in recommendations_list if r.eligibility and r.eligibility.outcome == "ELIGIBLE")
+    potential_count = sum(1 for r in recommendations_list if r.eligibility and r.eligibility.outcome == "POTENTIALLY_ELIGIBLE")
+    restricted_count = sum(1 for r in recommendations_list if r.eligibility and r.eligibility.outcome == "NOT_ELIGIBLE")
+    summary_text = (
+        f"Assessed {len(recommendations_list)} opportunities for {candidate.name}: "
+        f"{eligible_count} eligible, {potential_count} potentially eligible, {restricted_count} restricted."
+    )
+
+    yield StepEvent(
+        id="evaluate",
+        label=f"Checked eligibility for {len(recommendations_list)} postings",
+        status="done",
+        detail=f"{eligible_count} eligible · {potential_count} need confirmation",
+        durationMs=max(1, int((time.perf_counter() - t2) * 1000)),
+    )
+
+    trace = AgentExecutionTrace(
+        user_query=query_str,
+        steps=[
+            ReActStep(
+                step_number=1,
+                action="search_opportunities",
+                tool_input={"query": query_str, "top_k": top_k},
+                observation={"matched_count": len(search_items)},
+            ),
+            ReActStep(
+                step_number=2,
+                action="check_student_eligibility",
+                tool_input={"evaluated": len(recommendations_list)},
+                observation={"eligible": eligible_count, "potentially_eligible": potential_count},
+            ),
+        ],
+        final_answer=summary_text,
+    )
+
+    yield DoneEvent(
+        summary={
+            "candidate_name": candidate.name,
+            "summary": summary_text,
+            "total": len(recommendations_list),
+            "eligible": eligible_count,
+            "potentially_eligible": potential_count,
+            "restricted": restricted_count,
+        },
         trace=trace,
     )

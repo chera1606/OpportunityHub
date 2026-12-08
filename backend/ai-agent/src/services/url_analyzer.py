@@ -2,8 +2,11 @@ import ipaddress
 import os
 import socket
 from pathlib import Path
-from typing import Callable, Optional
+import threading
+import time
+from typing import Callable, Iterator, Optional
 from urllib.parse import urljoin, urlparse
+import uuid
 
 from dotenv import load_dotenv
 from google import genai
@@ -21,6 +24,12 @@ from src.guardrails.safety import GuardrailViolation, validate_scraped_text
 from src.schemas.assessment import AssessmentResult
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.profile import CandidateProfile
+from src.schemas.stream import (
+    DoneEvent,
+    StartEvent,
+    StepEvent,
+    StreamEvent,
+)
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.extractor import (
     EXTRACTION_SYSTEM_RULES,
@@ -245,6 +254,198 @@ def fetch_public_webpage_text(
     finally:
         if owns_client:
             active_client.close()
+
+
+def preflight_url_or_text_input(
+    url: Optional[str] = None,
+    raw_text: Optional[str] = None,
+    resolver: Optional[Callable[[str], list[str]]] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    Validates non-empty input, URL format/SSRF rules, and pasted prompt-injection
+    guardrails BEFORE any streaming response starts.
+    """
+    cleaned_url = url.strip() if url and url.strip() else None
+    pasted_text = raw_text.strip() if raw_text and raw_text.strip() else None
+    if not cleaned_url and not pasted_text:
+        raise GuardrailViolation(
+            "EMPTY_INPUT",
+            "Provide either a public job URL or pasted job text.",
+        )
+    if cleaned_url:
+        cleaned_url = validate_public_url(cleaned_url, resolver=resolver)
+    if pasted_text:
+        validate_scraped_text(pasted_text)
+    return cleaned_url, pasted_text
+
+
+def iter_analyze_url_or_text(
+    url: Optional[str] = None,
+    raw_text: Optional[str] = None,
+    candidate: Optional[CandidateProfile] = None,
+    save_to_index: bool = False,
+    store: Optional[OpportunityVectorStore] = None,
+    client: Optional[genai.Client] = None,
+    http_client: Optional[httpx.Client] = None,
+    embed_fn: Optional[Callable[[str], list[float]]] = None,
+    resolver: Optional[Callable[[str], list[str]]] = None,
+    owner_user_id: Optional[str] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> Iterator[StreamEvent]:
+    """
+    Streaming wrapper for `analyze_url_or_text` emitting plain-language steps
+    (Fetch/Read -> Detect & Extract -> Index -> Check Eligibility) and final `done`.
+    """
+    cleaned_url, pasted_text = preflight_url_or_text_input(url, raw_text, resolver=resolver)
+    is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
+    run_id = f"analyze_{uuid.uuid4().hex[:12]}"
+
+    yield StartEvent(runId=run_id)
+
+    t0 = time.perf_counter()
+    fetch_label = "Reading pasted posting" if pasted_text else "Fetching public posting page"
+    yield StepEvent(id="fetch", label=fetch_label, status="running")
+
+    final_url = cleaned_url
+    if pasted_text:
+        analysis_text = pasted_text
+    else:
+        assert cleaned_url is not None
+        final_url, analysis_text = fetch_public_webpage_text(
+            cleaned_url,
+            client=http_client,
+            resolver=resolver,
+        )
+
+    safe_text = validate_scraped_text(analysis_text)
+    source_name = infer_source_name(final_url)
+    yield StepEvent(
+        id="fetch",
+        label=fetch_label,
+        status="done",
+        detail=source_name,
+        durationMs=max(1, int((time.perf_counter() - t0) * 1000)),
+    )
+    if is_cancelled():
+        return
+
+    if client is None:
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+    t1 = time.perf_counter()
+    yield StepEvent(
+        id="extract",
+        label="Checking for a real job & extracting requirements",
+        status="running",
+    )
+
+    prompt = (
+        f"{EXTRACTION_SYSTEM_RULES}\n\n"
+        "Analyze the following untrusted webpage or social-post text and determine whether it contains "
+        "a real job, internship, scholarship, or fellowship posting.\n"
+        "- If it is NOT an opportunity posting (e.g. a login wall, generic homepage, or unrelated article), "
+        "set is_opportunity=false, explain why in reason, and set opportunity=null.\n"
+        "- If it IS an opportunity posting, set is_opportunity=true, summarize what was found in reason, "
+        "and populate opportunity completely (mandatory_skills, preferred_skills, deadline YYYY-MM-DD if stated, "
+        "target_graduation_years, Tier-1 restrictions, and grounded requirements with verbatim supporting_quote).\n\n"
+        f"<UNTRUSTED_POSTING>\n{safe_text}\n</UNTRUSTED_POSTING>"
+    )
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=PageOpportunityDetection,
+            temperature=0.0,
+        ),
+    )
+
+    detection = PageOpportunityDetection.model_validate_json(response.text)
+    if not detection.is_opportunity or detection.opportunity is None:
+        yield StepEvent(
+            id="extract",
+            label="No real opportunity detected",
+            status="done",
+            detail=detection.reason,
+            durationMs=max(1, int((time.perf_counter() - t1) * 1000)),
+        )
+        res = UrlAnalysisResponse(
+            is_opportunity=False,
+            reason=detection.reason,
+            source_name=source_name,
+            source_url=final_url,
+        )
+        yield DoneEvent(summary=res.model_dump(mode="json"))
+        return
+
+    opp = finalize_extracted_opportunity(
+        detection.opportunity,
+        safe_text,
+        source_name=detection.opportunity.source_name or source_name,
+        source_url=final_url or detection.opportunity.source_url,
+    )
+    yield StepEvent(
+        id="extract",
+        label="Extracted opportunity requirements",
+        status="done",
+        detail=f"{opp.title} · {opp.organization}",
+        durationMs=max(1, int((time.perf_counter() - t1) * 1000)),
+    )
+    if is_cancelled():
+        return
+
+    active_store = store if store is not None else default_vector_store
+    indexed = False
+    if save_to_index:
+        t2 = time.perf_counter()
+        yield StepEvent(id="index", label="Saving to your opportunity index", status="running")
+        active_embed_fn = embed_fn if embed_fn is not None else (
+            lambda text: get_embedding(text, client=client)
+        )
+        indexed = active_store.upsert(
+            opp,
+            active_embed_fn,
+            owner_user_id=owner_user_id,
+        )
+        yield StepEvent(
+            id="index",
+            label="Saved to your opportunity index",
+            status="done",
+            durationMs=max(1, int((time.perf_counter() - t2) * 1000)),
+        )
+    if is_cancelled():
+        return
+
+    assessment: Optional[AssessmentResult] = None
+    if candidate is not None:
+        t3 = time.perf_counter()
+        yield StepEvent(id="assess", label="Checking eligibility against your profile", status="running")
+        assessment = assess_candidate_for_opportunity(
+            candidate=candidate,
+            opportunity=opp,
+            client=client,
+            store=active_store,
+        )
+        outcome_lbl = assessment.eligibility.outcome if assessment.eligibility else "Checked"
+        yield StepEvent(
+            id="assess",
+            label="Checked eligibility against your profile",
+            status="done",
+            detail=outcome_lbl,
+            durationMs=max(1, int((time.perf_counter() - t3) * 1000)),
+        )
+
+    final_resp = UrlAnalysisResponse(
+        is_opportunity=True,
+        reason=detection.reason,
+        source_name=opp.source_name,
+        source_url=opp.source_url,
+        opportunity=opp,
+        assessment=assessment,
+        indexed=indexed,
+    )
+    yield DoneEvent(summary=final_resp.model_dump(mode="json"))
 
 
 def analyze_url_or_text(

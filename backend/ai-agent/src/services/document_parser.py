@@ -3,7 +3,10 @@ import io
 import os
 import re
 import shutil
-from typing import Optional
+import threading
+import time
+from typing import Iterator, Optional
+import uuid
 import zipfile
 
 from docx import Document as DocxDocument
@@ -20,6 +23,12 @@ from src.schemas.document import (
     ExtractedEvidenceItem,
     LanguageRecord,
     ProjectRecord,
+)
+from src.schemas.stream import (
+    DoneEvent,
+    StartEvent,
+    StepEvent,
+    StreamEvent,
 )
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -487,3 +496,107 @@ def extract_profile_from_document(
         parser_warnings=parser_warnings,
         reference_date=reference_date,
     )
+
+
+def preflight_document_extraction(
+    raw_bytes: bytes,
+    filename: str = "document.pdf",
+) -> tuple[str, int, bool, list[str]]:
+    """
+    Validates file signature, size, page extraction, and indirect prompt injection
+    BEFORE opening an SSE stream.
+    """
+    _, pages, ocr_used, parser_warnings = extract_document_pages(raw_bytes, filename)
+    page_count = len(pages)
+    annotated_text = "\n\n".join(
+        f"[Page {pg}]\n{txt}" for pg, txt in pages if txt.strip()
+    )
+    validate_scraped_text(annotated_text, max_chars=MAX_DOCUMENT_TEXT_CHARS)
+    return annotated_text, page_count, ocr_used, parser_warnings
+
+
+def iter_extract_profile_from_document(
+    raw_bytes: bytes,
+    filename: str = "document.pdf",
+    document_kind: DocumentKind = "cv",
+    client: Optional[genai.Client] = None,
+    reference_date: Optional[date] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> Iterator[StreamEvent]:
+    """
+    Streaming wrapper emitting plain-language CV/document extraction stages
+    and returning the finalized `ExtractedDocumentProfile` in `done.summary`.
+    """
+    is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
+    run_id = f"doc_{uuid.uuid4().hex[:12]}"
+
+    annotated_text, page_count, ocr_used, parser_warnings = preflight_document_extraction(
+        raw_bytes, filename
+    )
+
+    yield StartEvent(runId=run_id)
+    yield StepEvent(
+        id="parse",
+        label=f"Read {page_count} {'page' if page_count == 1 else 'pages'} from {filename}",
+        status="done",
+        detail=f"{len(annotated_text)} characters extracted" + (" (OCR used)" if ocr_used else ""),
+    )
+    if is_cancelled():
+        return
+
+    if client is None:
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+    t1 = time.perf_counter()
+    yield StepEvent(
+        id="extract",
+        label="Extracting structured education, experience & skills",
+        status="running",
+    )
+
+    prompt = (
+        f"{DOCUMENT_EXTRACTION_PROMPT}\n\n"
+        f"Document type hint: {document_kind}\n\n"
+        f"<UNTRUSTED_CANDIDATE_DOCUMENT>\n{annotated_text}\n</UNTRUSTED_CANDIDATE_DOCUMENT>"
+    )
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ExtractedDocumentProfile,
+            temperature=0.0,
+        ),
+    )
+
+    extracted = ExtractedDocumentProfile.model_validate_json(response.text)
+    yield StepEvent(
+        id="extract",
+        label="Extracted structured evidence items",
+        status="done",
+        detail=f"{len(extracted.skills)} skills · {len(extracted.experience_records)} experience",
+        durationMs=max(1, int((time.perf_counter() - t1) * 1000)),
+    )
+    if is_cancelled():
+        return
+
+    t2 = time.perf_counter()
+    yield StepEvent(id="verify", label="Verifying verbatim page citations", status="running")
+    finalized = finalize_extracted_document(
+        extracted,
+        annotated_text,
+        page_count=page_count,
+        ocr_used=ocr_used,
+        document_kind=document_kind,
+        parser_warnings=parser_warnings,
+        reference_date=reference_date,
+    )
+    yield StepEvent(
+        id="verify",
+        label="Verified page citations & durations",
+        status="done",
+        durationMs=max(1, int((time.perf_counter() - t2) * 1000)),
+    )
+
+    yield DoneEvent(summary=finalized.model_dump(mode="json"))
