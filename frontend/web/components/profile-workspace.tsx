@@ -16,6 +16,7 @@ import {
   type ProfileOverviewDraft,
 } from "@/components/profile/profile-overview-tab";
 import { ProfilePreferencesTab } from "@/components/profile/profile-preferences-tab";
+import { ConnectedAccountsSection } from "@/components/profile/connected-accounts-section";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { SaveBar } from "@/components/ui/save-bar";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -355,18 +356,21 @@ export function ProfileWorkspace({
           onNotify={(msg) => setToastMsg(msg)}
         />
       ) : (
-        <ProfilePreferencesTab
-          workAuthorizations={workAuthorizations}
-          cvText={cvText}
-          onWorkAuthChange={(next) => {
-            setWorkAuthorizations(next);
-            setDirty(true);
-          }}
-          onCvTextChange={(next) => {
-            setCvText(next);
-            setDirty(true);
-          }}
-        />
+        <div className="space-y-6">
+          <ProfilePreferencesTab
+            workAuthorizations={workAuthorizations}
+            cvText={cvText}
+            onWorkAuthChange={(next) => {
+              setWorkAuthorizations(next);
+              setDirty(true);
+            }}
+            onCvTextChange={(next) => {
+              setCvText(next);
+              setDirty(true);
+            }}
+          />
+          <ConnectedAccountsSection />
+        </div>
       )}
 
       <SaveBar
