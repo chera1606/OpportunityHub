@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, type RefObject } from "react";
-import type { EligibilityOutcome } from "@/lib/types/ai";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type {
   DashboardFilterState,
   ExperienceLevelFilter,
-  SortKey,
   TrustTier,
   WorkModeFilter,
 } from "@/components/dashboard/types";
@@ -13,93 +17,12 @@ import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 
 const SELECT_CLS =
-  "min-h-[44px] sm:min-h-[36px] w-full min-w-0 rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  "min-h-[44px] sm:min-h-[40px] w-full min-w-0 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-base sm:text-xs text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
 
-function PrimaryFilterControls({
+function FilterControls({
   filters,
   onChange,
   availableTypes,
-}: {
-  filters: DashboardFilterState;
-  onChange: (next: DashboardFilterState) => void;
-  availableTypes: string[];
-}) {
-  const workMode: WorkModeFilter =
-    filters.workMode ?? (filters.remoteOnly ? "remote" : "ALL");
-
-  return (
-    <>
-      <select
-        aria-label="Opportunity type"
-        value={filters.opportunityType}
-        onChange={(e) =>
-          onChange({ ...filters, opportunityType: e.target.value })
-        }
-        className={SELECT_CLS}
-      >
-        <option value="ALL">All types</option>
-        {availableTypes.map((t) => (
-          <option key={t} value={t}>
-            {t}
-          </option>
-        ))}
-      </select>
-
-      <select
-        aria-label="Work mode"
-        value={workMode}
-        onChange={(e) => {
-          const nextMode = e.target.value as WorkModeFilter;
-          onChange({
-            ...filters,
-            workMode: nextMode,
-            remoteOnly: nextMode === "remote",
-          });
-        }}
-        className={SELECT_CLS}
-      >
-        <option value="ALL">Remote &amp; On-site</option>
-        <option value="remote">Remote only</option>
-        <option value="onsite">On-site / Hybrid</option>
-      </select>
-
-      <select
-        aria-label="Eligibility status"
-        value={filters.eligibilityStatus ?? "ALL"}
-        onChange={(e) =>
-          onChange({
-            ...filters,
-            eligibilityStatus: e.target.value as "ALL" | EligibilityOutcome,
-          })
-        }
-        className={SELECT_CLS}
-      >
-        <option value="ALL">All eligibility</option>
-        <option value="ELIGIBLE">ELIGIBLE</option>
-        <option value="POTENTIALLY_ELIGIBLE">POTENTIALLY ELIGIBLE</option>
-        <option value="NEEDS_REVIEW">NEEDS REVIEW</option>
-        <option value="NOT_ELIGIBLE">NOT ELIGIBLE</option>
-      </select>
-
-      <select
-        aria-label="Sort opportunities"
-        value={filters.sort}
-        onChange={(e) =>
-          onChange({ ...filters, sort: e.target.value as SortKey })
-        }
-        className={SELECT_CLS}
-      >
-        <option value="fit">Sort: Best fit</option>
-        <option value="deadline">Sort: Closing soon</option>
-        <option value="newest">Sort: Newest</option>
-      </select>
-    </>
-  );
-}
-
-function AdvancedFilterControls({
-  filters,
-  onChange,
   availableRegions,
   availableSources,
   availableEducationLevels,
@@ -107,128 +30,212 @@ function AdvancedFilterControls({
 }: {
   filters: DashboardFilterState;
   onChange: (next: DashboardFilterState) => void;
+  availableTypes: string[];
   availableRegions: string[];
   availableSources: string[];
   availableEducationLevels: string[];
   availableSkills: string[];
 }) {
+  const workMode: WorkModeFilter =
+    filters.workMode ?? (filters.remoteOnly ? "remote" : "ALL");
+
   return (
-    <>
-      <select
-        aria-label="Filter by location or region"
-        value={filters.region}
-        onChange={(e) => onChange({ ...filters, region: e.target.value })}
-        className={SELECT_CLS}
-      >
-        <option value="ALL">All locations</option>
-        {availableRegions.map((r) => (
-          <option key={r} value={r}>
-            {r}
-          </option>
-        ))}
-      </select>
-
-      <select
-        aria-label="Filter by source"
-        value={filters.sourceFilter ?? "ALL"}
-        onChange={(e) => onChange({ ...filters, sourceFilter: e.target.value })}
-        className={SELECT_CLS}
-      >
-        <option value="ALL">All sources</option>
-        {availableSources.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
-
-      <select
-        aria-label="Filter by experience level"
-        value={filters.experienceLevel ?? "ALL"}
-        onChange={(e) =>
-          onChange({
-            ...filters,
-            experienceLevel: e.target.value as ExperienceLevelFilter,
-          })
-        }
-        className={SELECT_CLS}
-      >
-        <option value="ALL">Any experience</option>
-        <option value="entry">Entry / 0–1 yr</option>
-        <option value="mid">Mid / 2+ yrs</option>
-        <option value="unstated">Experience unstated</option>
-      </select>
-
-      {availableEducationLevels.length > 0 ? (
+    <div className="grid gap-3">
+      <div className="space-y-1">
+        <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+          Type
+        </label>
         <select
-          aria-label="Filter by education level"
-          value={filters.educationLevel ?? "ALL"}
+          aria-label="Opportunity type"
+          value={filters.opportunityType}
           onChange={(e) =>
-            onChange({ ...filters, educationLevel: e.target.value })
+            onChange({ ...filters, opportunityType: e.target.value })
           }
           className={SELECT_CLS}
         >
-          <option value="ALL">Any education</option>
-          {availableEducationLevels.map((lvl) => (
-            <option key={lvl} value={lvl}>
-              {lvl}
+          <option value="ALL">All types</option>
+          {availableTypes.map((t) => (
+            <option key={t} value={t}>
+              {t}
             </option>
           ))}
         </select>
+      </div>
+
+      <div className="space-y-1">
+        <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+          Work mode
+        </label>
+        <select
+          aria-label="Work mode"
+          value={workMode}
+          onChange={(e) => {
+            const nextMode = e.target.value as WorkModeFilter;
+            onChange({
+              ...filters,
+              workMode: nextMode,
+              remoteOnly: nextMode === "remote",
+            });
+          }}
+          className={SELECT_CLS}
+        >
+          <option value="ALL">Remote &amp; On-site</option>
+          <option value="remote">Remote only</option>
+          <option value="onsite">On-site / Hybrid</option>
+        </select>
+      </div>
+
+      <div className="space-y-1">
+        <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+          Deadline
+        </label>
+        <select
+          aria-label="Filter by deadline window"
+          value={filters.deadlineFilter}
+          onChange={(e) =>
+            onChange({
+              ...filters,
+              deadlineFilter: e.target.value as DashboardFilterState["deadlineFilter"],
+            })
+          }
+          className={SELECT_CLS}
+        >
+          <option value="all">Any deadline</option>
+          <option value="closing_soon">Closing within 7 days</option>
+          <option value="rolling">Rolling</option>
+          <option value="hide_expired">Hide expired</option>
+        </select>
+      </div>
+
+      <div className="space-y-1">
+        <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+          Location
+        </label>
+        <select
+          aria-label="Filter by location or region"
+          value={filters.region}
+          onChange={(e) => onChange({ ...filters, region: e.target.value })}
+          className={SELECT_CLS}
+        >
+          <option value="ALL">All locations</option>
+          {availableRegions.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {availableSources.length > 0 ? (
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+            Source
+          </label>
+          <select
+            aria-label="Filter by source"
+            value={filters.sourceFilter ?? "ALL"}
+            onChange={(e) =>
+              onChange({ ...filters, sourceFilter: e.target.value })
+            }
+            className={SELECT_CLS}
+          >
+            <option value="ALL">All sources</option>
+            {availableSources.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+
+      <div className="space-y-1">
+        <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+          Experience
+        </label>
+        <select
+          aria-label="Filter by experience level"
+          value={filters.experienceLevel ?? "ALL"}
+          onChange={(e) =>
+            onChange({
+              ...filters,
+              experienceLevel: e.target.value as ExperienceLevelFilter,
+            })
+          }
+          className={SELECT_CLS}
+        >
+          <option value="ALL">Any experience</option>
+          <option value="entry">Entry / 0–1 yr</option>
+          <option value="mid">Mid / 2+ yrs</option>
+          <option value="unstated">Experience unstated</option>
+        </select>
+      </div>
+
+      {availableEducationLevels.length > 0 ? (
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+            Education
+          </label>
+          <select
+            aria-label="Filter by education level"
+            value={filters.educationLevel ?? "ALL"}
+            onChange={(e) =>
+              onChange({ ...filters, educationLevel: e.target.value })
+            }
+            className={SELECT_CLS}
+          >
+            <option value="ALL">Any education</option>
+            {availableEducationLevels.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
+              </option>
+            ))}
+          </select>
+        </div>
       ) : null}
 
       {availableSkills.length > 0 ? (
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+            Skill
+          </label>
+          <select
+            aria-label="Filter by skill"
+            value={filters.skillFilter ?? "ALL"}
+            onChange={(e) =>
+              onChange({ ...filters, skillFilter: e.target.value })
+            }
+            className={SELECT_CLS}
+          >
+            <option value="ALL">Any skill</option>
+            {availableSkills.map((sk) => (
+              <option key={sk} value={sk}>
+                {sk}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+
+      <div className="space-y-1">
+        <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+          Source trust
+        </label>
         <select
-          aria-label="Filter by required skill"
-          value={filters.skillFilter ?? "ALL"}
+          aria-label="Filter by source trust tier"
+          value={filters.trustTier}
           onChange={(e) =>
-            onChange({ ...filters, skillFilter: e.target.value })
+            onChange({ ...filters, trustTier: e.target.value as TrustTier })
           }
           className={SELECT_CLS}
         >
-          <option value="ALL">Any skill</option>
-          {availableSkills.map((sk) => (
-            <option key={sk} value={sk}>
-              {sk}
-            </option>
-          ))}
+          <option value="ALL">All trust tiers</option>
+          <option value="OFFICIAL">Official</option>
+          <option value="COMMUNITY">Community</option>
+          <option value="UNVERIFIED">Unverified</option>
         </select>
-      ) : null}
-
-      <select
-        aria-label="Filter by deadline window"
-        value={filters.deadlineFilter}
-        onChange={(e) =>
-          onChange({
-            ...filters,
-            deadlineFilter: e.target.value as DashboardFilterState["deadlineFilter"],
-          })
-        }
-        className={SELECT_CLS}
-      >
-        <option value="all">All deadlines</option>
-        <option value="active">Active deadline</option>
-        <option value="closing_soon">Closing in 7 days</option>
-        <option value="rolling">Rolling / No deadline</option>
-      </select>
-
-      <select
-        aria-label="Filter by source trust tier"
-        value={filters.trustTier}
-        onChange={(e) =>
-          onChange({
-            ...filters,
-            trustTier: e.target.value as "ALL" | TrustTier,
-          })
-        }
-        className={SELECT_CLS}
-      >
-        <option value="ALL">All trust tiers</option>
-        <option value="OFFICIAL">Official</option>
-        <option value="COMMUNITY">Community</option>
-        <option value="UNVERIFIED">Unverified</option>
-      </select>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -244,7 +251,7 @@ export function FilterBar({
   searchInputRef,
   mobileDrawerOpen,
   onMobileDrawerChange,
-  embedded = false,
+  chipsRow,
 }: {
   filters: DashboardFilterState;
   onChange: (next: DashboardFilterState) => void;
@@ -258,11 +265,45 @@ export function FilterBar({
   mobileDrawerOpen?: boolean;
   onMobileDrawerChange?: (open: boolean) => void;
   embedded?: boolean;
+  chipsRow?: ReactNode;
 }) {
   const [internalDrawerOpen, setInternalDrawerOpen] = useState(false);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const popoverTriggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const isDrawerOpen = mobileDrawerOpen ?? internalDrawerOpen;
   const setDrawerOpen = onMobileDrawerChange ?? setInternalDrawerOpen;
+
+  useEffect(() => {
+    if (!popoverOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      const target = e.target as Node;
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(target) &&
+        popoverTriggerRef.current &&
+        !popoverTriggerRef.current.contains(target)
+      ) {
+        setPopoverOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setPopoverOpen(false);
+        popoverTriggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [popoverOpen]);
+
+  const workMode: WorkModeFilter =
+    filters.workMode ?? (filters.remoteOnly ? "remote" : "ALL");
 
   const activeChips: Array<{
     key: string;
@@ -270,6 +311,28 @@ export function FilterBar({
     onClear: () => void;
   }> = [];
 
+  if (filters.opportunityType !== "ALL") {
+    activeChips.push({
+      key: "type",
+      label: `Type: ${filters.opportunityType}`,
+      onClear: () => onChange({ ...filters, opportunityType: "ALL" }),
+    });
+  }
+  if (workMode !== "ALL") {
+    activeChips.push({
+      key: "workMode",
+      label: workMode === "remote" ? "Remote only" : "On-site / Hybrid",
+      onClear: () =>
+        onChange({ ...filters, workMode: "ALL", remoteOnly: false }),
+    });
+  }
+  if (filters.deadlineFilter !== "all") {
+    activeChips.push({
+      key: "deadline",
+      label: `Deadline: ${filters.deadlineFilter.replace("_", " ")}`,
+      onClear: () => onChange({ ...filters, deadlineFilter: "all" }),
+    });
+  }
   if (filters.region !== "ALL") {
     activeChips.push({
       key: "region",
@@ -305,13 +368,6 @@ export function FilterBar({
       onClear: () => onChange({ ...filters, skillFilter: "ALL" }),
     });
   }
-  if (filters.deadlineFilter !== "all") {
-    activeChips.push({
-      key: "deadline",
-      label: `Deadline: ${filters.deadlineFilter.replace("_", " ")}`,
-      onClear: () => onChange({ ...filters, deadlineFilter: "all" }),
-    });
-  }
   if (filters.trustTier !== "ALL") {
     activeChips.push({
       key: "trust",
@@ -320,37 +376,31 @@ export function FilterBar({
     });
   }
 
-  const advancedCount = activeChips.length;
-
+  const filterCount = activeChips.length;
   const hasActiveFilter =
     filters.search.trim() !== "" ||
     filters.kpi !== "ALL" ||
-    filters.opportunityType !== "ALL" ||
-    filters.remoteOnly ||
-    (filters.workMode && filters.workMode !== "ALL") ||
     (filters.eligibilityStatus && filters.eligibilityStatus !== "ALL") ||
-    advancedCount > 0;
+    filterCount > 0;
 
   return (
-    <>
+    <div className="space-y-2">
+      {/* Sticky Chips + Search Row ONLY */}
       <section
         aria-label="Search and filter opportunities"
-        className={
-          embedded
-            ? "p-3.5 sm:p-4 space-y-2.5"
-            : "lg:sticky lg:top-[64px] z-20 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5"
-        }
+        className="sticky top-14 z-20 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 sm:px-4 space-y-2"
       >
-        {/* Row 1: Prominent Search + Filters Drawer Trigger + Clear */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+        {chipsRow}
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <svg
               aria-hidden="true"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth={1.75}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--ink-muted)]"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted)]"
             >
               <circle cx="11" cy="11" r="7" />
               <path d="m21 21-4.35-4.35" />
@@ -361,8 +411,8 @@ export function FilterBar({
               aria-label="Search opportunities by title, organization, skills, or description"
               value={filters.search}
               onChange={(e) => onChange({ ...filters, search: e.target.value })}
-              placeholder="Search title, company, skill, or requirement quote..."
-              className="min-h-[44px] sm:min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] pl-9 pr-10 py-1.5 text-base sm:text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              placeholder="Search title, company, or skill..."
+              className="min-h-[44px] sm:min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] pl-9 pr-9 py-1.5 text-base sm:text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             />
             {!filters.search ? (
               <kbd
@@ -374,83 +424,108 @@ export function FilterBar({
             ) : null}
           </div>
 
+          {/* Mobile Drawer Trigger */}
           <Button
             variant="secondary"
             size="sm"
             onClick={() => setDrawerOpen(true)}
-            className="min-h-[44px] sm:min-h-[38px] shrink-0"
+            className="lg:hidden min-h-[44px] shrink-0"
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.75}
-              className="h-3.5 w-3.5 shrink-0"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"
-              />
-            </svg>
-            <span className="lg:hidden">Filters</span>
-            <span className="hidden lg:inline">More filters</span>
-            {advancedCount > 0 ? (
+            <span>Filters</span>
+            {filterCount > 0 ? (
               <span className="tabular-mono rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                {advancedCount}
+                {filterCount}
               </span>
             ) : null}
           </Button>
+
+          {/* Desktop Popover Trigger */}
+          <div className="hidden lg:block relative shrink-0">
+            <Button
+              ref={popoverTriggerRef}
+              variant="secondary"
+              size="sm"
+              aria-haspopup="dialog"
+              aria-expanded={popoverOpen}
+              onClick={() => setPopoverOpen((prev) => !prev)}
+              className="min-h-[40px]"
+            >
+              <span>Filters</span>
+              {filterCount > 0 ? (
+                <span className="tabular-mono rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                  {filterCount}
+                </span>
+              ) : null}
+            </Button>
+
+            {popoverOpen ? (
+              <div
+                ref={popoverRef}
+                role="dialog"
+                aria-label="Filter opportunities"
+                className="absolute right-0 top-12 z-30 w-80 max-h-[70vh] overflow-y-auto rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 shadow-lg space-y-4"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+                  <span className="text-xs font-semibold text-[var(--ink)]">
+                    Filters
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPopoverOpen(false)}
+                    className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    Done
+                  </button>
+                </div>
+                <FilterControls
+                  filters={filters}
+                  onChange={onChange}
+                  availableTypes={availableTypes}
+                  availableRegions={availableRegions}
+                  availableSources={availableSources}
+                  availableEducationLevels={availableEducationLevels}
+                  availableSkills={availableSkills}
+                />
+              </div>
+            ) : null}
+          </div>
 
           {hasActiveFilter ? (
             <Button
               variant="ghost"
               size="sm"
               onClick={onReset}
-              className="min-h-[44px] sm:min-h-[38px] shrink-0"
+              className="min-h-[44px] sm:min-h-[40px] shrink-0"
             >
               Reset
             </Button>
           ) : null}
         </div>
-
-        {/* Row 2 (Desktop): Strictly 4 Primary Controls inside even grid */}
-        <div className="hidden lg:grid lg:grid-cols-4 gap-2 pt-2 border-t border-[var(--border)]">
-          <PrimaryFilterControls
-            filters={filters}
-            onChange={onChange}
-            availableTypes={availableTypes}
-          />
-        </div>
-
-        {/* Dismissible Active Secondary Filter Pills */}
-        {activeChips.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="text-[11px] text-[var(--ink-muted)] mr-1">
-              Active filters:
-            </span>
-            {activeChips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={chip.onClear}
-                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
-                title={`Remove ${chip.label}`}
-              >
-                <span>{chip.label}</span>
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
       </section>
+
+      {/* Active Filter Chips (scroll with content, outside sticky bar) */}
+      {activeChips.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {activeChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.onClear}
+              className="min-h-[36px] sm:min-h-[30px] inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              title={`Remove ${chip.label}`}
+            >
+              <span>{chip.label}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <Drawer
         open={isDrawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title="Filters & sort"
-        subtitle="Narrow opportunities by location, source, skills, education, experience, and deadline"
+        title="Filters"
+        subtitle="Narrow opportunities by type, work mode, deadline, and location"
         footer={
           <div className="flex items-center justify-between gap-2">
             <Button variant="ghost" onClick={onReset}>
@@ -462,24 +537,16 @@ export function FilterBar({
           </div>
         }
       >
-        <div className="grid gap-3">
-          <div className="lg:hidden grid gap-3">
-            <PrimaryFilterControls
-              filters={filters}
-              onChange={onChange}
-              availableTypes={availableTypes}
-            />
-          </div>
-          <AdvancedFilterControls
-            filters={filters}
-            onChange={onChange}
-            availableRegions={availableRegions}
-            availableSources={availableSources}
-            availableEducationLevels={availableEducationLevels}
-            availableSkills={availableSkills}
-          />
-        </div>
+        <FilterControls
+          filters={filters}
+          onChange={onChange}
+          availableTypes={availableTypes}
+          availableRegions={availableRegions}
+          availableSources={availableSources}
+          availableEducationLevels={availableEducationLevels}
+          availableSkills={availableSkills}
+        />
       </Drawer>
-    </>
+    </div>
   );
 }

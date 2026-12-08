@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
@@ -10,6 +9,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetch } from "@/lib/api-browser";
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
 import type { JobSourceDto } from "@/lib/services/source-service";
@@ -47,18 +47,13 @@ import { InlineStatus } from "@/components/ui/inline-status";
 import { Tabs } from "@/components/ui/tabs";
 import { Toast } from "@/components/ui/toast";
 import { AnalyzePanel } from "@/components/dashboard/analyze-panel";
-import { CollectionSummaryBanner } from "@/components/dashboard/collection-banner";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { EmptyOnboarding } from "@/components/dashboard/empty-onboarding";
 import { FilterBar } from "@/components/dashboard/filter-bar";
 import { KpiStrip } from "@/components/dashboard/kpi-strip";
+import { LiveRunPanel } from "@/components/dashboard/live-run-panel";
 import { MatchCard } from "@/components/dashboard/match-card";
-import { MobileBottomBar } from "@/components/dashboard/mobile-bottom-bar";
 import { OpportunityInspector } from "@/components/dashboard/opportunity-inspector";
-import {
-  ProgressStepper,
-  type StepperPhase,
-} from "@/components/dashboard/progress-stepper";
 import { RestrictedTray } from "@/components/dashboard/restricted-tray";
 import {
   SecondaryInsights,
@@ -128,12 +123,16 @@ export function DiscoveryWorkspace({
   );
   const [overridingId, setOverridingId] = useState<string | null>(null);
 
-  const [collecting, setCollecting] = useState(false);
-  const [discovering, setDiscovering] = useState(false);
+  const agentStream = useEventStream();
+  const analyzeStream = useEventStream();
+  const [liveMode, setLiveMode] = useState<"discover" | "collect">("discover");
+  const [livePanelOpen, setLivePanelOpen] = useState(false);
+
+  const discovering = agentStream.isStreaming && liveMode === "discover";
+  const collecting = agentStream.isStreaming && liveMode === "collect";
+  const analyzing = analyzeStream.isStreaming;
+
   const [loadingCatalog, setLoadingCatalog] = useState(false);
-  const [stepperPhase, setStepperPhase] = useState<StepperPhase>("idle");
-  const [collectionReport, setCollectionReport] =
-    useState<CollectionReport | null>(null);
   const [catalogMeta, setCatalogMeta] = useState<CatalogRefreshMeta>(
     initialCatalogMeta ?? {
       last_refreshed_at: null,
@@ -146,12 +145,17 @@ export function DiscoveryWorkspace({
   const [analyzeUrl, setAnalyzeUrl] = useState("");
   const [analyzeText, setAnalyzeText] = useState("");
   const [saveAndIndex, setSaveAndIndex] = useState(true);
-  const [analyzing, setAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] =
     useState<UrlAnalysisResponse | null>(null);
 
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const openInspectorIfCompact = useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileInspectorOpen(true);
+    }
+  }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [errorInfo, setErrorInfo] = useState<{
     message: string;
@@ -179,18 +183,6 @@ export function DiscoveryWorkspace({
   useEffect(() => {
     window.history.replaceState(null, "", `/dashboard${currentQuery}`);
   }, [currentQuery]);
-
-  useEffect(() => {
-    if (!collecting && !discovering) return;
-    const t0 = setTimeout(() => setStepperPhase("expanding"), 0);
-    const t1 = setTimeout(() => setStepperPhase("scanning"), 1800);
-    const t2 = setTimeout(() => setStepperPhase("checking"), 4500);
-    return () => {
-      clearTimeout(t0);
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [collecting, discovering]);
 
   useEffect(() => {
     if (!toast) return;
@@ -374,77 +366,117 @@ export function DiscoveryWorkspace({
 
   async function handleDiscover() {
     setErrorInfo(null);
-    setDiscovering(true);
-    try {
-      const data = await apiFetch<{ result: DiscoveryResult }>(
-        "/api/opportunities/discover",
-        {
-          method: "POST",
-          body: JSON.stringify({ topK: 10 }),
+    setLiveMode("discover");
+    setLivePanelOpen(true);
+
+    let streamedCount = 0;
+    await agentStream.start({
+      url: "/api/opportunities/discover/stream",
+      body: { topK: 10 },
+      onEvent: (ev) => {
+        if (ev.type === "result" && ev.kind === "opportunity") {
+          streamedCount += 1;
+          const mapped = recommendationToDashboardItem(ev.data);
+          setForMeItems((prev) => {
+            const next = [mapped, ...prev.filter((p) => p.id !== mapped.id)];
+            next.sort((a, b) => (b.fitScore ?? 0) - (a.fitScore ?? 0));
+            return next;
+          });
+          setFilters((f) => (f.mode === "for_me" ? f : { ...f, mode: "for_me" }));
+          setSelectedId((prev) => prev ?? mapped.id);
         }
-      );
-      const mapped = data.result.recommendations.map(
-        recommendationToDashboardItem
-      );
-      setForMeItems(mapped);
-      setFilters((f) => ({ ...f, mode: "for_me" }));
-      setVisibleLimit(PAGE_SIZE);
-      setSelectedId(mapped[0]?.id ?? null);
-      setStepperPhase("idle");
-      setToast({
-        message: `Found ${mapped.length} personalized ${mapped.length === 1 ? "match" : "matches"
-          }.`,
-      });
-    } catch (err) {
-      setStepperPhase("idle");
-      setErrorInfo({
-        message: formatFriendlyError(
-          err,
-          "Could not run matching right now."
-        ),
-        onRetry: () => void handleDiscover(),
-      });
-    } finally {
-      setDiscovering(false);
-    }
+      },
+      onDone: (ev) => {
+        const summary = ev.summary as
+          | { recommendations?: DiscoveryResult["recommendations"]; total?: number }
+          | undefined;
+        const recs = Array.isArray(summary?.recommendations)
+          ? summary.recommendations
+          : null;
+        const finalCount = recs
+          ? recs.length
+          : typeof summary?.total === "number"
+            ? summary.total
+            : streamedCount;
+        if (recs) {
+          const mapped = recs.map(recommendationToDashboardItem);
+          setForMeItems(mapped);
+          setFilters((f) => (f.mode === "for_me" ? f : { ...f, mode: "for_me" }));
+          setVisibleLimit(PAGE_SIZE);
+          setSelectedId((prev) =>
+            prev && mapped.some((m) => m.id === prev)
+              ? prev
+              : (mapped[0]?.id ?? null)
+          );
+        }
+        setToast({
+          message: `Found ${finalCount} personalized ${finalCount === 1 ? "match" : "matches"
+            }.`,
+          actionLabel: "View new matches",
+          onAction: () => {
+            setLivePanelOpen(false);
+            matchListRef.current?.scrollIntoView({ behavior: "smooth" });
+          },
+        });
+      },
+    });
   }
 
   async function handleCollect() {
     setErrorInfo(null);
-    setCollecting(true);
-    try {
-      const data = await apiFetch<{
-        report: CollectionReport;
-        catalog_meta?: CatalogRefreshMeta;
-      }>("/api/opportunities/collect", {
-        method: "POST",
-        body: JSON.stringify({ limitPerSource: 3 }),
-      });
-      setCollectionReport(data.report);
-      if (data.catalog_meta) setCatalogMeta(data.catalog_meta);
-      saveLastSourceErrors(data.report.source_errors);
-      setStepperPhase("idle");
-      if (data.report.collected_opportunities.length > 0) {
-        const mapped =
-          data.report.collected_opportunities.map(schemaToDashboardItem);
-        setCatalogRawItems((prev) => {
-          if (!prev) return mapped;
-          const existingIds = new Set(prev.map((p) => p.id));
-          return [...mapped.filter((m) => !existingIds.has(m.id)), ...prev];
+    setLiveMode("collect");
+    setLivePanelOpen(true);
+
+    let streamedCount = 0;
+    await agentStream.start({
+      url: "/api/opportunities/collect/stream",
+      body: { limitPerSource: 3 },
+      onEvent: (ev) => {
+        if (ev.type === "result" && ev.kind === "opportunity") {
+          streamedCount += 1;
+          const mapped = recommendationToDashboardItem(ev.data);
+          setCatalogRawItems((prev) => {
+            if (!prev) return [mapped];
+            return [mapped, ...prev.filter((p) => p.id !== mapped.id)];
+          });
+        }
+      },
+      onDone: (ev) => {
+        const summary = ev.summary as unknown as CollectionReport | undefined;
+        if (summary) {
+          setCatalogMeta((prev) => ({
+            ...prev,
+            last_refreshed_at: new Date().toISOString(),
+            last_source_errors: Array.isArray(summary.source_errors)
+              ? [...summary.source_errors]
+              : [],
+          }));
+          saveLastSourceErrors(summary.source_errors ?? []);
+          if (
+            Array.isArray(summary.collected_opportunities) &&
+            summary.collected_opportunities.length > 0
+          ) {
+            const mapped =
+              summary.collected_opportunities.map(schemaToDashboardItem);
+            setCatalogRawItems((prev) => {
+              if (!prev) return mapped;
+              const existingIds = new Set(prev.map((p) => p.id));
+              return [...mapped.filter((m) => !existingIds.has(m.id)), ...prev];
+            });
+          }
+        }
+        const fetched = summary?.fetched_count ?? streamedCount;
+        const indexed = summary?.indexed_count ?? streamedCount;
+        setToast({
+          message: `Refreshed catalog: ${fetched} fetched (${indexed} newly indexed).`,
+          actionLabel: "View new matches",
+          onAction: () => {
+            setLivePanelOpen(false);
+            matchListRef.current?.scrollIntoView({ behavior: "smooth" });
+          },
         });
-      }
-      setToast({
-        message: `Refreshed catalog: ${data.report.fetched_count} fetched (${data.report.indexed_count} newly indexed).`,
-      });
-    } catch (err) {
-      setStepperPhase("idle");
-      setErrorInfo({
-        message: formatFriendlyError(err, "Catalog refresh failed."),
-        onRetry: () => void handleCollect(),
-      });
-    } finally {
-      setCollecting(false);
-    }
+      },
+    });
   }
 
   async function handleAssessItem(item: DashboardOpportunityItem) {
@@ -486,43 +518,32 @@ export function DiscoveryWorkspace({
   async function handleAnalyzeSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorInfo(null);
-    setAnalyzing(true);
-    try {
-      const data = await apiFetch<{ analysis: UrlAnalysisResponse }>(
-        "/api/opportunities/analyze",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            url: analyzeUrl.trim() || null,
-            rawText: analyzeText.trim() || null,
-            saveToIndex: saveAndIndex,
-          }),
+    await analyzeStream.start({
+      url: "/api/opportunities/analyze/stream",
+      body: {
+        url: analyzeUrl.trim() || null,
+        rawText: analyzeText.trim() || null,
+        saveToIndex: saveAndIndex,
+      },
+      onDone: (ev) => {
+        const analysis = ev.summary as unknown as UrlAnalysisResponse | undefined;
+        if (!analysis) return;
+        setAnalysisResult(analysis);
+        const mapped = analysisToDashboardItem(analysis);
+        if (mapped) {
+          setForMeItems((prev) => [
+            mapped,
+            ...prev.filter((p) => p.id !== mapped.id),
+          ]);
+          if (analysis.indexed) {
+            setCatalogRawItems((prev) =>
+              prev ? [mapped, ...prev.filter((p) => p.id !== mapped.id)] : prev
+            );
+          }
+          setSelectedId(mapped.id);
         }
-      );
-      setAnalysisResult(data.analysis);
-      const mapped = analysisToDashboardItem(data.analysis);
-      if (mapped) {
-        setForMeItems((prev) => [
-          mapped,
-          ...prev.filter((p) => p.id !== mapped.id),
-        ]);
-        if (data.analysis.indexed) {
-          setCatalogRawItems((prev) =>
-            prev ? [mapped, ...prev.filter((p) => p.id !== mapped.id)] : prev
-          );
-        }
-        setSelectedId(mapped.id);
-      }
-    } catch (err) {
-      setErrorInfo({
-        message: formatFriendlyError(
-          err,
-          "Could not analyze that link or post."
-        ),
-      });
-    } finally {
-      setAnalyzing(false);
-    }
+      },
+    });
   }
 
   async function saveOptimistically(
@@ -709,8 +730,12 @@ export function DiscoveryWorkspace({
     (mode === "for_me" && discovering && forMeItems.length === 0) ||
     (mode !== "for_me" && loadingCatalog && catalogRawItems === null);
 
+  const eligibilityComputed = activeBaseItems.some(
+    (item) => item.eligibilityOutcome !== null
+  );
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 lg:space-y-6">
       <DashboardHeader
         profileName={profile.name}
         targetRole={profile.targetRole}
@@ -720,26 +745,58 @@ export function DiscoveryWorkspace({
         readinessHref={`/profile?returnTo=${encodeURIComponent(`/dashboard${currentQuery}`)}`}
         lastRefreshedAt={catalogMeta.last_refreshed_at}
         activeSourcesCount={activeSources.length}
+        totalMatchesCount={forMeItems.length}
         discovering={discovering}
         collecting={collecting}
         profileIncomplete={profileIncomplete}
+        backgroundRunLabel={
+          agentStream.isStreaming && !livePanelOpen
+            ? agentStream.progress
+              ? `${liveMode === "discover" ? "Matching" : "Collecting"} ${agentStream.progress.done}/${agentStream.progress.total}`
+              : liveMode === "discover"
+                ? "Agent matching…"
+                : "Refreshing feeds…"
+            : null
+        }
+        onOpenBackgroundRun={() => setLivePanelOpen(true)}
         onDiscover={() => void handleDiscover()}
         onCollect={() => void handleCollect()}
         onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
-      {collecting ? (
-        <InlineStatus
-          variant="info"
-          title="Refreshing shared opportunity catalog"
-          message="Fetching live postings from your enabled feeds. You can keep browsing existing opportunities."
-        />
-      ) : null}
-
-      <ProgressStepper
-        phase={stepperPhase}
-        detail="Running eligibility and ranking against your profile."
+      <LiveRunPanel
+        mode={liveMode}
+        status={agentStream.status}
+        steps={agentStream.steps}
+        sources={agentStream.sources}
+        progress={agentStream.progress}
+        results={agentStream.results}
+        error={agentStream.error}
+        summaryMeta={
+          agentStream.doneEvent?.summary &&
+            typeof agentStream.doneEvent.summary === "object"
+            ? (agentStream.doneEvent.summary as unknown as Record<
+              string,
+              unknown
+            >)
+            : null
+        }
+        open={livePanelOpen}
+        onMinimize={() => setLivePanelOpen(false)}
+        onCancel={() => agentStream.stop()}
+        onRetry={() =>
+          liveMode === "discover"
+            ? void handleDiscover()
+            : void handleCollect()
+        }
+        onRetrySource={
+          liveMode === "collect" ? () => void handleCollect() : undefined
+        }
+        onDismiss={() => {
+          agentStream.reset();
+          setLivePanelOpen(false);
+        }}
       />
 
       {errorInfo ? (
@@ -752,85 +809,31 @@ export function DiscoveryWorkspace({
         />
       ) : null}
 
-      {collectionReport ? (
-        <CollectionSummaryBanner
-          report={collectionReport}
-          onDismiss={() => setCollectionReport(null)}
+      {/* Tabs + Sticky Chips & Search Bar */}
+      <div className="space-y-4">
+        <Tabs<DiscoveryMode>
+          ariaLabel="Discovery modes"
+          variant="segmented"
+          activeTab={mode === "my_sources" ? "explore_all" : mode}
+          onChange={(nextMode) => {
+            setFilters((f) => ({ ...f, mode: nextMode, kpi: "ALL" }));
+            setVisibleLimit(PAGE_SIZE);
+          }}
+          items={[
+            {
+              id: "for_me",
+              label: "For you",
+              count: forMeItems.length > 0 ? forMeItems.length : undefined,
+            },
+            {
+              id: "explore_all",
+              label: "All jobs",
+              count: catalogRawItems ? catalogRawItems.length : undefined,
+            },
+          ]}
         />
-      ) : null}
-
-      {/* Unified Discovery Command Dock (Modes + Summary Counters + Search & Filters) */}
-      <section
-        aria-label="Discovery controls"
-        className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden"
-      >
-        <div className="flex flex-col gap-3 border-b border-[var(--border)] bg-[var(--surface-muted)]/35 px-3.5 py-3 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <Tabs<DiscoveryMode>
-              ariaLabel="Discovery modes"
-              variant="segmented"
-              activeTab={mode}
-              onChange={(nextMode) => {
-                setFilters((f) => ({ ...f, mode: nextMode, kpi: "ALL" }));
-                setVisibleLimit(PAGE_SIZE);
-              }}
-              items={[
-                {
-                  id: "for_me",
-                  label: "For Me",
-                  count: forMeItems.length > 0 ? forMeItems.length : undefined,
-                },
-                {
-                  id: "explore_all",
-                  label: "Explore All",
-                  count: catalogRawItems ? catalogRawItems.length : undefined,
-                },
-                {
-                  id: "my_sources",
-                  label: "My Sources",
-                  count: catalogRawItems
-                    ? filterByMySources(catalogMergedItems, sources).length
-                    : undefined,
-                },
-              ]}
-            />
-
-            {mode === "my_sources" ? (
-              <Link
-                href="/sources"
-                className="text-xs font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
-              >
-                Manage sources ({activeSources.length}) →
-              </Link>
-            ) : null}
-          </div>
-
-          <KpiStrip
-            activeKpi={filters.kpi}
-            onSelectKpi={(kpi) => {
-              setFilters((f) => ({ ...f, kpi }));
-              setVisibleLimit(PAGE_SIZE);
-            }}
-            totalVisibleCount={
-              activeBaseItems.length > 0 ? filterSourceList.length : null
-            }
-            eligibleCount={
-              activeBaseItems.length > 0 ? partitioned.eligibleCount : null
-            }
-            confirmCount={
-              activeBaseItems.length > 0 ? partitioned.confirmCount : null
-            }
-            closingSoonCount={
-              activeBaseItems.length > 0
-                ? partitioned.closingSoonCount
-                : savedSummary.urgentDeadlines
-            }
-            activeSourcesCount={activeSources.length}
-          />
-        </div>
 
         <FilterBar
-          embedded
           filters={filters}
           onChange={(next) => {
             setFilters(next);
@@ -848,173 +851,251 @@ export function DiscoveryWorkspace({
           searchInputRef={searchInputRef}
           mobileDrawerOpen={mobileFiltersOpen}
           onMobileDrawerChange={setMobileFiltersOpen}
-        />
-      </section>
-
-      {/* Full-Width Opportunity Card Studio */}
-      <div ref={matchListRef} className="space-y-4 min-w-0">
-        {!isLoadingList && pagedVisible.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs text-[var(--ink-secondary)]">
-            <p>
-              Showing{" "}
-              <span className="tabular-mono font-semibold text-[var(--ink)]">
-                {pagedVisible.length}
-              </span>{" "}
-              of{" "}
-              <span className="tabular-mono font-semibold text-[var(--ink)]">
-                {filteredVisible.length}
-              </span>{" "}
-              {mode === "for_me"
-                ? "matched opportunities"
-                : mode === "my_sources"
-                  ? "opportunities from your sources"
-                  : "indexed opportunities"}
-            </p>
-            <span className="text-[11px] text-[var(--ink-muted)]">
-              Click any card to inspect requirement evidence ·{" "}
-              <kbd className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
-                j
-              </kbd>{" "}
-              /{" "}
-              <kbd className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
-                k
-              </kbd>{" "}
-              to navigate
-            </span>
-          </div>
-        ) : null}
-        {isLoadingList ? (
-          <SkeletonCards count={4} />
-        ) : activeBaseItems.length === 0 ? (
-          mode === "my_sources" ? (
-            <EmptyState
-              title={
-                activeSources.length === 0
-                  ? "No active sources enabled"
-                  : "No indexed postings from your enabled sources yet"
+          chipsRow={
+            <KpiStrip
+              activeKpi={filters.kpi}
+              onSelectKpi={(kpi) => {
+                setFilters((f) => ({ ...f, kpi }));
+                setVisibleLimit(PAGE_SIZE);
+              }}
+              hasItems={activeBaseItems.length > 0}
+              eligibilityComputed={eligibilityComputed}
+              onCheckEligibility={() => void handleDiscover()}
+              checkingEligibility={discovering}
+              totalVisibleCount={
+                activeBaseItems.length > 0 ? filterSourceList.length : null
               }
-              description={
-                activeSources.length === 0
-                  ? "Enable built-in job boards, RSS feeds, or public Telegram channels on Job Sources."
-                  : "Click Refresh opportunities above to pull recent postings from your enabled sources."
+              eligibleCount={
+                activeBaseItems.length > 0 ? partitioned.eligibleCount : null
               }
-              actionLabel={
-                activeSources.length === 0
-                  ? "Configure sources"
-                  : "Refresh opportunities"
+              confirmCount={
+                activeBaseItems.length > 0 ? partitioned.confirmCount : null
               }
-              actionHref={activeSources.length === 0 ? "/sources" : undefined}
-              onAction={
-                activeSources.length === 0
-                  ? undefined
-                  : () => void handleCollect()
+              closingSoonCount={
+                activeBaseItems.length > 0
+                  ? partitioned.closingSoonCount
+                  : savedSummary.urgentDeadlines
               }
+              sort={filters.sort}
+              onSortChange={(sort) => {
+                setFilters((f) => ({ ...f, sort }));
+                setVisibleLimit(PAGE_SIZE);
+              }}
             />
-          ) : mode === "explore_all" ? (
+          }
+        />
+      </div>
+
+      {/* 58 / 42 Split Workspace on Desktop; Stream + Drawer on Tablet/Mobile */}
+      <div className="lg:grid lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:gap-6 lg:items-start">
+        <div ref={matchListRef} className="space-y-4 min-w-0">
+          {!isLoadingList && pagedVisible.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]">
+              <p>
+                Showing{" "}
+                <span className="tabular-mono font-semibold text-[var(--ink)]">
+                  {pagedVisible.length}
+                </span>{" "}
+                of{" "}
+                <span className="tabular-mono font-semibold text-[var(--ink)]">
+                  {filteredVisible.length}
+                </span>{" "}
+                {mode === "for_me"
+                  ? "matched opportunities"
+                  : mode === "my_sources"
+                    ? "opportunities from your sources"
+                    : "indexed opportunities"}
+              </p>
+              <span className="hidden sm:inline text-[11px] text-[var(--ink-muted)]">
+                Click any card to inspect ·{" "}
+                <kbd className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
+                  j
+                </kbd>{" "}
+                /{" "}
+                <kbd className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
+                  k
+                </kbd>{" "}
+                to navigate
+              </span>
+            </div>
+          ) : null}
+          {isLoadingList ? (
+            <SkeletonCards count={4} />
+          ) : activeBaseItems.length === 0 ? (
+            mode === "my_sources" ? (
+              <EmptyState
+                title={
+                  activeSources.length === 0
+                    ? "No active sources enabled"
+                    : "No indexed postings from your enabled sources yet"
+                }
+                description={
+                  activeSources.length === 0
+                    ? "Enable built-in job boards, RSS feeds, or public Telegram channels on Job Sources."
+                    : "Click Refresh opportunities above to pull recent postings from your enabled sources."
+                }
+                actionLabel={
+                  activeSources.length === 0
+                    ? "Configure sources"
+                    : "Refresh opportunities"
+                }
+                actionHref={activeSources.length === 0 ? "/sources" : undefined}
+                onAction={
+                  activeSources.length === 0
+                    ? undefined
+                    : () => void handleCollect()
+                }
+              />
+            ) : mode === "explore_all" ? (
+              <EmptyState
+                title="Opportunity catalog is empty"
+                description="Run Refresh opportunities to collect postings from public boards and your custom feeds."
+                actionLabel="Refresh opportunities"
+                onAction={() => void handleCollect()}
+                secondaryActionLabel="Analyze URL / post"
+                onSecondaryAction={() => setAnalyzeDrawerOpen(true)}
+              />
+            ) : (
+              <EmptyOnboarding
+                profileReady={!profileIncomplete}
+                activeSourcesCount={activeSources.length}
+                discovering={discovering}
+                collecting={collecting}
+                onDiscover={() => void handleDiscover()}
+                onCollect={() => void handleCollect()}
+                onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
+              />
+            )
+          ) : pagedVisible.length === 0 ? (
             <EmptyState
-              title="Opportunity catalog is empty"
-              description="Run Refresh opportunities to collect postings from public boards and your custom feeds."
-              actionLabel="Refresh opportunities"
-              onAction={() => void handleCollect()}
-              secondaryActionLabel="Analyze URL / post"
-              onSecondaryAction={() => setAnalyzeDrawerOpen(true)}
+              title="No opportunities match your filters"
+              description="Clear one or more search/filter criteria or switch discovery modes."
+              actionLabel="Reset filters"
+              onAction={() => setFilters({ ...DEFAULT_FILTER_STATE, mode })}
             />
           ) : (
-            <EmptyOnboarding
-              profileReady={!profileIncomplete}
-              activeSourcesCount={activeSources.length}
-              discovering={discovering}
-              collecting={collecting}
-              onDiscover={() => void handleDiscover()}
-              onCollect={() => void handleCollect()}
-              onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
-            />
-          )
-        ) : pagedVisible.length === 0 ? (
-          <EmptyState
-            title="No opportunities match your filters"
-            description="Clear one or more search/filter criteria or switch discovery modes."
-            actionLabel="Reset filters"
-            onAction={() => setFilters({ ...DEFAULT_FILTER_STATE, mode })}
-          />
-        ) : (
-          <>
-            <div
-              role="listbox"
-              aria-label="Opportunities studio grid"
-              className="grid gap-4 md:grid-cols-2"
-            >
-              {pagedVisible.map((item, idx) => {
-                const key = makeOpportunityKey(item.title, item.organization);
-                const isFeaturedSpotlight =
-                  idx === 0 &&
-                  mode === "for_me" &&
-                  !filters.search.trim() &&
-                  filters.kpi === "ALL" &&
-                  pagedVisible.length > 1;
-                return (
-                  <MatchCard
-                    key={item.id}
-                    item={item}
-                    featured={isFeaturedSpotlight}
-                    selected={selectedItem?.id === item.id && mobileInspectorOpen}
-                    isSaved={Boolean(savedByKey[key])}
-                    isSaving={savingKey === key}
-                    isPreparing={preparingId === item.id}
-                    isAssessing={assessingId === item.id}
-                    isOverridden={overrideIds.has(item.id)}
-                    onSelect={() => {
-                      setSelectedId(item.id);
-                      setMobileInspectorOpen(true);
-                    }}
-                    onSave={() => void handleToggleSave(item)}
-                    onPrepare={() => void handlePrepareApplication(item)}
-                    onAssess={
-                      item.rawSchema
-                        ? () => void handleAssessItem(item)
-                        : undefined
-                    }
-                    onOpenOriginal={() => {
-                      if (item.sourceUrl) {
-                        window.open(
-                          item.sourceUrl,
-                          "_blank",
-                          "noopener,noreferrer"
-                        );
+            <>
+              <div
+                role="listbox"
+                aria-label="Opportunities studio grid"
+                className="grid gap-4"
+              >
+                {pagedVisible.map((item, idx) => {
+                  const key = makeOpportunityKey(item.title, item.organization);
+                  const isFeaturedSpotlight =
+                    idx === 0 &&
+                    mode === "for_me" &&
+                    !filters.search.trim() &&
+                    filters.kpi === "ALL" &&
+                    pagedVisible.length > 1;
+                  return (
+                    <MatchCard
+                      key={item.id}
+                      item={item}
+                      featured={isFeaturedSpotlight}
+                      selected={selectedItem?.id === item.id}
+                      isSaved={Boolean(savedByKey[key])}
+                      isSaving={savingKey === key}
+                      isPreparing={preparingId === item.id}
+                      isAssessing={assessingId === item.id}
+                      isOverridden={overrideIds.has(item.id)}
+                      onSelect={() => {
+                        setSelectedId(item.id);
+                        openInspectorIfCompact();
+                      }}
+                      onSave={() => void handleToggleSave(item)}
+                      onPrepare={() => void handlePrepareApplication(item)}
+                      onAssess={
+                        item.rawSchema
+                          ? () => void handleAssessItem(item)
+                          : undefined
                       }
-                    }}
-                  />
-                );
-              })}
-            </div>
-
-            {filteredVisible.length > visibleLimit ? (
-              <div className="pt-1 text-center">
-                <Button
-                  variant="secondary"
-                  className="min-h-[44px] sm:min-h-[36px]"
-                  onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
-                >
-                  Show{" "}
-                  {Math.min(PAGE_SIZE, filteredVisible.length - visibleLimit)}{" "}
-                  more ({filteredVisible.length - visibleLimit} remaining)
-                </Button>
+                      onOpenOriginal={() => {
+                        if (item.sourceUrl) {
+                          window.open(
+                            item.sourceUrl,
+                            "_blank",
+                            "noopener,noreferrer"
+                          );
+                        }
+                      }}
+                    />
+                  );
+                })}
               </div>
-            ) : null}
-          </>
-        )}
 
-        {mode === "for_me" && filters.eligibilityStatus !== "NOT_ELIGIBLE" ? (
-          <RestrictedTray
-            items={partitioned.restricted}
-            overridingId={overridingId}
-            onShowAnyway={(item) => void handleShowAnyway(item)}
-            onInspect={(item) => {
-              setSelectedId(item.id);
-              setMobileInspectorOpen(true);
-            }}
+              {filteredVisible.length > visibleLimit ? (
+                <div className="pt-2 text-center">
+                  <Button
+                    variant="secondary"
+                    className="min-h-[44px] lg:min-h-[36px] w-full sm:w-auto"
+                    onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                  >
+                    Show{" "}
+                    {Math.min(PAGE_SIZE, filteredVisible.length - visibleLimit)}{" "}
+                    more ({filteredVisible.length - visibleLimit} remaining)
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          )}
+
+          {mode === "for_me" && filters.eligibilityStatus !== "NOT_ELIGIBLE" ? (
+            <RestrictedTray
+              items={partitioned.restricted}
+              overridingId={overridingId}
+              onShowAnyway={(item) => void handleShowAnyway(item)}
+              onInspect={(item) => {
+                setSelectedId(item.id);
+                openInspectorIfCompact();
+              }}
+            />
+          ) : null}
+        </div>
+
+        {/* Desktop 42% Sticky Independent-Scroll Inspector */}
+        <aside
+          aria-label="Opportunity requirement inspector"
+          className="hidden lg:block min-w-0 sticky top-[calc(56px+16px)] max-h-[calc(100dvh-56px-32px)] overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5"
+        >
+          <OpportunityInspector
+            item={selectedItem}
+            isSaved={
+              selectedItem
+                ? Boolean(
+                  savedByKey[
+                  makeOpportunityKey(
+                    selectedItem.title,
+                    selectedItem.organization
+                  )
+                  ]
+                )
+                : false
+            }
+            isSaving={
+              selectedItem
+                ? savingKey ===
+                makeOpportunityKey(
+                  selectedItem.title,
+                  selectedItem.organization
+                )
+                : false
+            }
+            isPreparing={selectedItem ? preparingId === selectedItem.id : false}
+            isAssessing={selectedItem ? assessingId === selectedItem.id : false}
+            onSave={() => selectedItem && void handleToggleSave(selectedItem)}
+            onPrepare={() =>
+              selectedItem && void handlePrepareApplication(selectedItem)
+            }
+            onAssess={
+              selectedItem?.rawSchema
+                ? () => void handleAssessItem(selectedItem)
+                : undefined
+            }
+            profileReturnTo={`/dashboard${currentQuery}`}
+            onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
           />
-        ) : null}
+        </aside>
       </div>
 
       <SecondaryInsights data={secondaryData} />
@@ -1079,10 +1160,14 @@ export function DiscoveryWorkspace({
           onSaveAndIndexChange={setSaveAndIndex}
           analyzing={analyzing}
           analysisResult={analysisResult}
+          streamStatus={analyzeStream.status}
+          streamSteps={analyzeStream.steps}
+          streamError={analyzeStream.error}
+          onCancelStream={() => analyzeStream.stop()}
           onSubmit={handleAnalyzeSubmit}
           onInspectResult={() => {
             setAnalyzeDrawerOpen(false);
-            setMobileInspectorOpen(true);
+            openInspectorIfCompact();
           }}
           onSaveResult={() => analyzedItem && void handleToggleSave(analyzedItem)}
           isResultSaved={analyzedKey ? Boolean(savedByKey[analyzedKey]) : false}
@@ -1093,15 +1178,6 @@ export function DiscoveryWorkspace({
       <ShortcutsDialog
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
-      />
-
-      <MobileBottomBar
-        savedCount={savedCount}
-        onFocusMatches={() =>
-          matchListRef.current?.scrollIntoView({ behavior: "smooth" })
-        }
-        onOpenFilters={() => setMobileFiltersOpen(true)}
-        onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
       />
 
       {toast ? (
