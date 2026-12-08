@@ -60,6 +60,12 @@ async function requestAi<T>(
     const url = `${getAiBaseUrl()}${path}`;
     let response: Response;
 
+    const timeoutController = new AbortController();
+    const timer = setTimeout(() => timeoutController.abort(new DOMException("Timed out", "TimeoutError")), timeoutMs);
+    const signal = options.signal
+        ? AbortSignal.any([options.signal, timeoutController.signal])
+        : timeoutController.signal;
+
     try {
         response = await fetch(url, {
             ...options,
@@ -68,16 +74,22 @@ async function requestAi<T>(
                 ...options.headers,
             },
             cache: "no-store",
-            signal: AbortSignal.timeout(timeoutMs),
+            signal,
         });
     } catch (error) {
+        clearTimeout(timer);
         if (error instanceof Error && error.name === "TimeoutError") {
             throw new AiServiceError(504, "AI service request timed out.");
+        }
+        if (error instanceof Error && error.name === "AbortError") {
+            throw new AiServiceError(499, "Request aborted.");
         }
         throw new AiServiceError(
             502,
             "AI service is unreachable. Verify backend/ai-agent is running on port 8000."
         );
+    } finally {
+        clearTimeout(timer);
     }
 
     if (!response.ok) {
@@ -188,6 +200,187 @@ export async function sendChatTurn(payload: ChatRequestPayload): Promise<ChatRes
         },
         45000
     );
+}
+
+async function openAiStream(
+    path: string,
+    payload: unknown,
+    clientSignal?: AbortSignal,
+    timeoutMs = 120000
+): Promise<ReadableStream<Uint8Array>> {
+    const url = `${getAiBaseUrl()}${path}`;
+    const timeoutController = new AbortController();
+    const timer = setTimeout(
+        () => timeoutController.abort(new DOMException("Stream timed out", "TimeoutError")),
+        timeoutMs
+    );
+    const combinedSignal = clientSignal
+        ? AbortSignal.any([clientSignal, timeoutController.signal])
+        : timeoutController.signal;
+
+    const isFormData = typeof FormData !== "undefined" && payload instanceof FormData;
+    const headers: Record<string, string> = { Accept: "text/event-stream" };
+    if (!isFormData) {
+        headers["Content-Type"] = "application/json";
+    }
+
+    let response: Response;
+    try {
+        response = await fetch(url, {
+            method: "POST",
+            headers,
+            body: isFormData ? (payload as FormData) : JSON.stringify(payload),
+            cache: "no-store",
+            signal: combinedSignal,
+        });
+    } catch (error) {
+        clearTimeout(timer);
+        if (
+            (error instanceof Error && error.name === "TimeoutError") ||
+            timeoutController.signal.aborted
+        ) {
+            throw new AiServiceError(504, "AI stream request timed out.");
+        }
+        if (error instanceof Error && error.name === "AbortError") {
+            throw new AiServiceError(499, "Stream request aborted.");
+        }
+        throw new AiServiceError(
+            502,
+            "AI service is unreachable. Verify backend/ai-agent is running on port 8000."
+        );
+    }
+
+    if (!response.ok) {
+        clearTimeout(timer);
+        const parsed = await parseErrorDetail(response);
+        const status = response.status >= 400 && response.status < 500 ? response.status : 502;
+        throw new AiServiceError(status, parsed.message, parsed.rule);
+    }
+
+    if (!response.body) {
+        clearTimeout(timer);
+        throw new AiServiceError(502, "AI service returned an empty stream.");
+    }
+
+    // Wrap upstream stream so timeout timer clears on completion/cancel
+    const upstream = response.body;
+    const reader = upstream.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const { value, done } = await reader.read();
+                if (done) {
+                    clearTimeout(timer);
+                    controller.close();
+                    return;
+                }
+                if (value) {
+                    controller.enqueue(value);
+                }
+            } catch (err) {
+                clearTimeout(timer);
+                controller.error(err);
+            }
+        },
+        async cancel(reason) {
+            clearTimeout(timer);
+            try {
+                await reader.cancel(reason);
+            } catch {
+                // Ignore downstream cancel cleanup errors
+            }
+        },
+    });
+}
+
+export async function streamChatTurn(
+    payload: ChatRequestPayload,
+    signal?: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+    return openAiStream("/api/v1/chat/stream", payload, signal, 120000);
+}
+
+export async function streamCollectOpportunities(
+    payload: {
+        candidate: CandidateProfilePayload;
+        limit_per_source: number;
+        rss_feeds: string[];
+        enabled_sources?: string[];
+        telegram_channels?: string[];
+        user_id?: string;
+    },
+    signal?: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+    return openAiStream("/api/v1/collect/stream", payload, signal, 120000);
+}
+
+export async function streamDiscoverOpportunities(
+    candidate: CandidateProfilePayload,
+    topK = 5,
+    userId?: string,
+    signal?: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+    return openAiStream(
+        "/api/v1/discover/stream",
+        {
+            candidate,
+            top_k: topK,
+            ...(userId ? { user_id: userId } : {}),
+        },
+        signal,
+        120000
+    );
+}
+
+export async function streamAnalyzeOpportunity(
+    payload: {
+        url?: string | null;
+        raw_text?: string | null;
+        candidate?: CandidateProfilePayload | null;
+        save_to_index?: boolean;
+        user_id?: string | null;
+    },
+    signal?: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+    return openAiStream("/api/v1/analyze/stream", payload, signal, 120000);
+}
+
+export async function streamPrepareApplicationPack(
+    payload: {
+        title: string;
+        organization: string;
+        opportunity_type: string;
+        deadline: string | null;
+        application_url: string | null;
+        source_url: string | null;
+        description_summary: string | null;
+        form_text: string | null;
+        candidate: CandidateProfilePayload;
+        eligibility_report?: EligibilityReport | null;
+    },
+    signal?: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+    return openAiStream("/api/v1/prepare/stream", payload, signal, 120000);
+}
+
+export async function streamExtractDocumentProfile(
+    params: {
+        buffer: Uint8Array;
+        filename: string;
+        mimeType: string;
+        documentKind: DocumentKind;
+    },
+    signal?: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+    const form = new FormData();
+    const copy = new Uint8Array(params.buffer.byteLength);
+    copy.set(params.buffer);
+    const blob = new Blob([copy], {
+        type: params.mimeType || "application/octet-stream",
+    });
+    form.append("file", blob, params.filename);
+    form.append("document_kind", params.documentKind);
+    return openAiStream("/api/v1/documents/extract/stream", form, signal, 120000);
 }
 
 export async function clearChatSession(sessionId: string): Promise<{ session_id: string; cleared: boolean }> {
