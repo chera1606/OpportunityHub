@@ -20,9 +20,29 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "OpportunityHub",
+  title: {
+    default: "OpportunityHub — Know if you're eligible before you apply",
+    template: "%s · OpportunityHub",
+  },
   description:
-    "AI-powered opportunity discovery, eligibility analysis, and application tracker",
+    "OpportunityHub gathers scattered internships, scholarships, and graduate roles, checks the fine print against your real profile, and keeps every application in one pipeline.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "OpportunityHub — Know if you're eligible before you apply.",
+    description:
+      "Gather scattered internships, scholarships, and graduate roles. Verify eligibility with exact sentence proof before you apply.",
+    type: "website",
+    locale: "en_US",
+    siteName: "OpportunityHub",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "OpportunityHub — Know if you're eligible before you apply.",
+    description:
+      "Gather scattered internships, scholarships, and graduate roles. Verify eligibility with exact sentence proof before you apply.",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
