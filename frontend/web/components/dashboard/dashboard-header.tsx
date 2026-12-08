@@ -1,74 +1,70 @@
 "use client";
 
 import Link from "next/link";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from "react";
 import { Button } from "@/components/ui/button";
 
-function formatCatalogTimestamp(iso: string | null | undefined): string {
-  if (!iso) return "Not synced yet";
-  const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return iso;
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(parsed));
+const BANNER_DISMISS_KEY = "oh:profile-banner-dismissed";
+const BANNER_EVENT = "oh:banner-change";
+
+function subscribeBanner(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", onChange);
+  window.addEventListener(BANNER_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(BANNER_EVENT, onChange);
+  };
 }
 
-function ReadinessRingMini({ percent }: { percent: number }) {
-  const clamped = Math.max(0, Math.min(100, percent));
-  const size = 38;
-  const stroke = 3.25;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (clamped / 100) * circumference;
+function readBannerDismissedSnapshot(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.sessionStorage.getItem(BANNER_DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
-  return (
-    <div
-      className="relative inline-flex shrink-0 items-center justify-center"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      <svg width={size} height={size} className="-rotate-90">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--surface-subtle)"
-          strokeWidth={stroke}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth={stroke}
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center tabular-mono text-[10px] font-semibold text-[var(--ink)]">
-        {clamped}%
-      </span>
-    </div>
-  );
+function getTimeGreeting(hour: number): string {
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function formatRelativeSync(iso: string | null | undefined, nowMs: number | null): string {
+  if (!iso) return "Never synced";
+  if (nowMs === null) return "Synced";
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return "Never synced";
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
 }
 
 export function DashboardHeader({
   profileName,
-  targetRole,
-  graduationYear,
   readinessPercent,
-  readinessHint,
   readinessHref = "/profile",
   lastRefreshedAt,
   activeSourcesCount,
+  totalMatchesCount = 0,
   discovering = false,
   collecting = false,
   profileIncomplete = false,
+  backgroundRunLabel,
+  onOpenBackgroundRun,
   onDiscover,
   onCollect,
   onOpenAnalyze,
@@ -76,135 +72,147 @@ export function DashboardHeader({
 }: {
   profileName?: string | null;
   targetRole?: string | null;
-  graduationYear: number;
+  graduationYear?: number;
   readinessPercent: number;
-  readinessHint: string;
+  readinessHint?: string;
   readinessHref?: string;
   readinessActionLabel?: string;
   lastRefreshedAt?: string | null;
   activeSourcesCount: number;
+  totalMatchesCount?: number;
   discovering?: boolean;
   collecting?: boolean;
   profileIncomplete?: boolean;
+  backgroundRunLabel?: string | null;
+  onOpenBackgroundRun?: () => void;
   onDiscover: () => void;
   onCollect: () => void;
   onOpenAnalyze: () => void;
   onOpenShortcuts: () => void;
 }) {
   const firstName = profileName?.trim().split(/\s+/)[0] || null;
-  const formattedRefresh = formatCatalogTimestamp(lastRefreshedAt);
+
+  // Hydration-safe client state for time greeting, relative sync time, and banner dismissal
+  const [greetingPrefix, setGreetingPrefix] = useState("Welcome back");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const bannerDismissed = useSyncExternalStore(
+    subscribeBanner,
+    readBannerDismissedSnapshot,
+    () => true
+  );
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncClock = () => {
+      const now = new Date();
+      setGreetingPrefix(getTimeGreeting(now.getHours()));
+      setNowMs(now.getTime());
+    };
+    const initTimer = window.setTimeout(syncClock, 0);
+    const interval = window.setInterval(syncClock, 60_000);
+
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      const target = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        menuTriggerRef.current &&
+        !menuTriggerRef.current.contains(target)
+      ) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const firstItem = menuRef.current?.querySelector<HTMLElement>(
+      '[role="menuitem"]'
+    );
+    firstItem?.focus();
+  }, [menuOpen]);
+
+  function handleMenuKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
+    );
+    if (items.length === 0) return;
+
+    const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setMenuOpen(false);
+      menuTriggerRef.current?.focus();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = items[(currentIdx + 1) % items.length];
+      next?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prev = items[(currentIdx - 1 + items.length) % items.length];
+      prev?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  }
+
+  function dismissBanner() {
+    try {
+      window.sessionStorage.setItem(BANNER_DISMISS_KEY, "1");
+      window.dispatchEvent(new Event(BANNER_EVENT));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const syncText = lastRefreshedAt
+    ? `last synced ${formatRelativeSync(lastRefreshedAt, nowMs)}`
+    : "Never synced";
+
+  const showProfileBanner = readinessPercent < 100 && !bannerDismissed;
 
   return (
-    <header className="relative overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface)]">
-      {/* Subtle architectural top hairline accent */}
-      <div className="h-0.5 w-full bg-[var(--accent)]" aria-hidden="true" />
+    <div className="space-y-4">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-2 border-b border-[var(--border)]">
+        <div className="min-w-0 space-y-1">
+          <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)] truncate">
+            {firstName ? `${greetingPrefix}, ${firstName}` : greetingPrefix}
+          </h1>
 
-      <div className="p-5 sm:p-6 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-        {/* Editorial Left Identity */}
-        <div className="space-y-2.5 min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-[var(--ink-secondary)]">
-            <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 uppercase tracking-wider font-semibold text-[10px] text-[var(--ink)]">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-[4px] bg-[var(--accent)]"
-              />
-              Discovery Studio
-            </span>
-            <span className="font-semibold text-[var(--ink)]">
-              {targetRole?.trim() || "Set target role"}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-secondary)]">
+            <span className="tabular-mono">
+              {totalMatchesCount} {totalMatchesCount === 1 ? "match" : "matches"}
             </span>
             <span aria-hidden="true" className="text-[var(--ink-muted)]">
               ·
             </span>
             <span className="tabular-mono text-[var(--ink-muted)]">
-              Class of {graduationYear}
+              {syncText}
             </span>
-            <span aria-hidden="true" className="hidden sm:inline text-[var(--ink-muted)]">
-              ·
-            </span>
-            <span className="tabular-mono text-[var(--ink-muted)]">
-              {activeSourcesCount} active{" "}
-              {activeSourcesCount === 1 ? "feed" : "feeds"} · Synced{" "}
-              {formattedRefresh}
-            </span>
-          </div>
-
-          <div className="space-y-1">
-            <h1 className="font-serif-display text-3xl sm:text-4xl leading-[1.08] tracking-tight text-[var(--ink)]">
-              {firstName
-                ? `Curated Opportunities, ${firstName}`
-                : "Curated Opportunities"}
-            </h1>
-            <p className="max-w-2xl text-xs sm:text-sm leading-relaxed text-[var(--ink-secondary)]">
-              Every posting is checked clause-by-clause against your verified CV,
-              graduation timeline, and skills — zero guesswork.
-            </p>
-          </div>
-        </div>
-
-        {/* Right Readiness & Action Console */}
-        <div className="flex flex-col sm:flex-row sm:items-center lg:flex-col lg:items-end gap-3 shrink-0">
-          {/* Compact Profile Readiness Capsule */}
-          <div
-            title={readinessHint}
-            className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 px-3 py-2 w-full sm:w-auto"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ReadinessRingMini percent={readinessPercent} />
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-[var(--ink)] leading-tight">
-                  Profile verification
-                </p>
-                <p className="text-[11px] text-[var(--ink-secondary)] truncate max-w-[190px]">
-                  {readinessPercent === 100
-                    ? "All core signals verified"
-                    : "Improve match accuracy"}
-                </p>
-              </div>
-            </div>
-            {readinessPercent < 100 ? (
-              <Link
-                href={readinessHref}
-                className="shrink-0 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
-              >
-                Complete →
-              </Link>
-            ) : null}
-          </div>
-
-          {/* Primary Actions */}
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <Button
-              variant="primary"
-              size="md"
-              onClick={onDiscover}
-              disabled={discovering || profileIncomplete}
-              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[36px]"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                className="h-3.5 w-3.5 shrink-0"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z"
-                />
-              </svg>
-              <span>{discovering ? "Matching..." : "Find For Me"}</span>
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="md"
+            <button
+              type="button"
               onClick={onCollect}
               disabled={collecting || profileIncomplete || activeSourcesCount === 0}
-              title={`Refresh catalog across ${activeSourcesCount} active source(s)`}
-              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[36px]"
+              aria-label="Refresh feeds"
+              title="Refresh feeds"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
             >
               <svg
                 aria-hidden="true"
@@ -212,7 +220,7 @@ export function DashboardHeader({
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={1.85}
-                className={`h-3.5 w-3.5 shrink-0 ${collecting ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 ${collecting ? "animate-spin" : ""}`}
               >
                 <path
                   strokeLinecap="round"
@@ -220,44 +228,139 @@ export function DashboardHeader({
                   d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182"
                 />
               </svg>
-              <span>{collecting ? "Refreshing..." : "Refresh feeds"}</span>
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="md"
-              onClick={onOpenAnalyze}
-              className="min-h-[42px] sm:min-h-[36px]"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.85}
-                className="h-3.5 w-3.5 shrink-0"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244"
-                />
-              </svg>
-              <span>Analyze link</span>
-            </Button>
-
-            <button
-              type="button"
-              onClick={onOpenShortcuts}
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts (?)"
-              className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-xs font-mono text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              ?
             </button>
           </div>
         </div>
-      </div>
-    </header>
+
+        {/* Right Actions: Primary CTA + Overflow Menu */}
+        <div className="flex items-center gap-2 shrink-0">
+          {backgroundRunLabel && onOpenBackgroundRun ? (
+            <button
+              type="button"
+              onClick={onOpenBackgroundRun}
+              className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 rounded-[8px] border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-xs font-medium text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse"
+              />
+              <span>{backgroundRunLabel}</span>
+            </button>
+          ) : null}
+
+          <Button
+            variant="primary"
+            size="md"
+            onClick={onDiscover}
+            disabled={discovering || profileIncomplete}
+            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-4"
+          >
+            <span>{discovering ? "Finding jobs..." : "Find jobs for me"}</span>
+          </Button>
+
+          <div className="relative">
+            <button
+              ref={menuTriggerRef}
+              type="button"
+              aria-label="More dashboard actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+              className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              <span aria-hidden="true" className="font-mono text-base leading-none">
+                ⋯
+              </span>
+            </button>
+
+            {menuOpen ? (
+              <div
+                ref={menuRef}
+                role="menu"
+                aria-label="Dashboard actions"
+                onKeyDown={handleMenuKeyDown}
+                className="absolute right-0 top-12 z-40 w-56 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-md space-y-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={collecting || profileIncomplete || activeSourcesCount === 0}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onCollect();
+                  }}
+                  className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] disabled:opacity-50"
+                >
+                  {collecting ? "Refreshing feeds..." : "Refresh feeds"}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenAnalyze();
+                  }}
+                  className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                >
+                  Analyze URL / post
+                </button>
+                <Link
+                  href="/sources"
+                  role="menuitem"
+                  onClick={() => setMenuOpen(false)}
+                  className="block w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                >
+                  Manage sources ({activeSourcesCount})
+                </Link>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenShortcuts();
+                  }}
+                  className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                >
+                  Help &amp; shortcuts
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      {/* Slim Dismissible Profile Verification Banner (only when < 100%) */}
+      {showProfileBanner ? (
+        <div
+          role="region"
+          aria-label="Profile completion"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs"
+        >
+          <p className="text-[var(--ink-secondary)]">
+            Your profile is{" "}
+            <span className="tabular-mono font-semibold text-[var(--ink)]">
+              {readinessPercent}%
+            </span>{" "}
+            complete. Add your CV for better matches.
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={readinessHref}
+              className="min-h-[32px] inline-flex items-center font-semibold text-[var(--accent)] hover:underline"
+            >
+              Complete
+            </Link>
+            <button
+              type="button"
+              onClick={dismissBanner}
+              aria-label="Dismiss profile completion banner"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
