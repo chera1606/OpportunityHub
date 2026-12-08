@@ -24,6 +24,7 @@ model User {
   eligibilityOverrides EligibilityOverrideEvent[]
   uploadedDocuments   UploadedDocument[]
   profileEvidences    ProfileEvidence[]
+  emailAccounts       EmailAccount[]
 }
 
 model AuthSession {
@@ -120,17 +121,36 @@ model JobSource {
 }
 
 model ChatSession {
-  id                String   @id @default(cuid())
+  id                String        @id @default(cuid())
   userId            String
-  externalSessionId String   @unique
-  title             String   @default("New Career Chat")
-  turnCount         Int      @default(0)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  externalSessionId String        @unique
+  title             String        @default("New Career Chat")
+  turnCount         Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
 
   @@index([userId])
+}
+
+model ChatMessage {
+  id              String   @id @default(cuid())
+  sessionId       String
+  role            String   // "user" | "assistant"
+  content         String
+  status          String   @default("complete") // "complete" | "stopped" | "error"
+  stepsJson       String?
+  toolsJson       String?
+  citationsJson   String?
+  suggestionsJson String?
+  traceJson       String?
+  createdAt       DateTime @default(now())
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
 }
 
 model EligibilityAssessmentRecord {
@@ -229,4 +249,27 @@ model ProfileEvidence {
 
   @@index([userId, category, status])
   @@index([userId, documentId])
+}
+
+model EmailAccount {
+  id                    String    @id @default(cuid())
+  userId                String
+  provider              String    @default("gmail")
+  providerAccountId     String
+  emailAddress          String
+  encryptedAccessToken  String
+  encryptedRefreshToken String?
+  tokenExpiresAt        DateTime?
+  scopes                String    @default("")
+  syncCursor            String?
+  lastSyncedAt          DateTime?
+  lastSyncError         String?
+  connectionStatus      String    @default("connected")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, emailAddress])
+  @@index([userId, connectionStatus])
 }

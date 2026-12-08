@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
     prisma: PrismaClient | undefined;
+    sqlitePragmasApplied: boolean | undefined;
 };
 
 function isPrismaClientCurrent(client: PrismaClient | undefined): client is PrismaClient {
@@ -20,6 +21,15 @@ export const prisma = isPrismaClientCurrent(globalForPrisma.prisma)
     : new PrismaClient({
           log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
       });
+
+if (
+    !globalForPrisma.sqlitePragmasApplied &&
+    process.env.DATABASE_URL?.startsWith("file:")
+) {
+    globalForPrisma.sqlitePragmasApplied = true;
+    void prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL;").catch(() => {});
+    void prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;").catch(() => {});
+}
 
 if (process.env.NODE_ENV !== "production") {
     globalForPrisma.prisma = prisma;
