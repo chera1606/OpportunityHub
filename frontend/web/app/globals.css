@@ -14,11 +14,17 @@
   --border: #e4e0d8;
   --border-strong: #cbc5b9;
 
-  /* Deep forest green accent (used sparingly: 5-10% of screen) */
+  /* Accent soft & marker highlight */
   --accent: #166534;
   --accent-hover: #14532d;
   --accent-fg: #ffffff;
   --accent-soft: #eef6f0;
+  --marker-sweep: rgba(22, 101, 52, 0.28);
+  --grid-hairline: rgba(24, 24, 27, 0.06);
+  --ink-panel: #0f4223;
+  --ink-panel-fg: #faf8f5;
+  --ink-panel-muted: rgba(250, 248, 245, 0.7);
+  --ink-panel-frame: rgba(250, 248, 245, 0.12);
 
   /* Semantic outcome & requirement status tokens */
   --status-matched-bg: #ecf7f0;
@@ -46,6 +52,19 @@
   --radius-md: 8px;
   --radius-lg: 12px;
 
+  /* Spacing scale (8px base; use ONLY 4, 8, 12, 16, 24, 32, 48, 64) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Single subtle overlay shadow for drawers/popovers */
+  --shadow-overlay: 0 12px 32px -8px rgba(24, 24, 27, 0.12), 0 2px 6px -1px rgba(24, 24, 27, 0.06);
+
   /* Legacy alias support for existing pages */
   --background: var(--canvas);
   --foreground: var(--ink);
@@ -67,6 +86,12 @@
   --accent-hover: #38a169;
   --accent-fg: #ffffff;
   --accent-soft: #14261c;
+  --marker-sweep: rgba(47, 133, 90, 0.34);
+  --grid-hairline: rgba(244, 242, 237, 0.06);
+  --ink-panel: #0b1c12;
+  --ink-panel-fg: #faf8f5;
+  --ink-panel-muted: rgba(250, 248, 245, 0.7);
+  --ink-panel-frame: rgba(250, 248, 245, 0.12);
 
   --status-matched-bg: #112619;
   --status-matched-fg: #7dd3a0;
@@ -88,6 +113,8 @@
   --status-closing-fg: #f3b17a;
   --status-closing-border: #6e3b17;
 
+  --shadow-overlay: 0 12px 32px -8px rgba(0, 0, 0, 0.48), 0 2px 6px -1px rgba(0, 0, 0, 0.28);
+
   --background: var(--canvas);
   --foreground: var(--ink);
 }
@@ -100,10 +127,30 @@
   --font-serif: var(--font-instrument-serif);
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 body {
   background: var(--canvas);
   color: var(--ink);
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), "Noto Sans Ethiopic", "Nyala", "Abyssinica SIL", Arial, Helvetica, sans-serif;
 }
 
 .font-serif-display {
@@ -113,6 +160,47 @@ body {
 .tabular-mono {
   font-family: var(--font-geist-mono), monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.text-pretty {
+  text-wrap: pretty;
+}
+
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
+.scroll-snap-x {
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.oh-marker {
+  background-image: linear-gradient(var(--marker-sweep), var(--marker-sweep));
+  background-repeat: no-repeat;
+  background-position: 0 55%;
+  background-size: 0% 82%;
+  clip-path: polygon(0% 8%, 99% 2%, 100% 92%, 1% 98%);
+  transition: background-size 450ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.oh-marker-active {
+  background-size: 100% 82%;
+}
+
+.oh-stamp {
+  transform: rotate(-2deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oh-marker {
+    background-size: 100% 82%;
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
