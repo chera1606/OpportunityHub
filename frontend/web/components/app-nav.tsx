@@ -15,7 +15,13 @@ import type { AuthUser } from "@/lib/auth/session";
 import { formatDateDisplay } from "@/lib/deadline-utils";
 import { CommandPalette } from "@/components/ui/command-palette";
 
-type NavKey = "dashboard" | "sources" | "pipeline" | "chat" | "profile";
+type NavKey =
+  | "dashboard"
+  | "sources"
+  | "pipeline"
+  | "command-center"
+  | "chat"
+  | "profile";
 type OpenMenuKind = "bell" | "user" | null;
 
 export interface UrgentNavDeadline {
@@ -52,6 +58,12 @@ const NAV_GROUPS: NavGroup[] = [
         caption: "Drafts & tracker",
       },
       {
+        key: "command-center",
+        href: "/command-center",
+        label: "Application Command Center",
+        caption: "Email & follow-ups",
+      },
+      {
         key: "sources",
         href: "/sources",
         label: "Job Sources",
@@ -81,6 +93,10 @@ const NAV_GROUPS: NavGroup[] = [
 const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
   "/dashboard": { title: "Discover", subtitle: "Opportunity Studio" },
   "/pipeline": { title: "Pipeline", subtitle: "Application Launchpad" },
+  "/command-center": {
+    title: "Application Command Center",
+    subtitle: "Communications & Follow-up Manager",
+  },
   "/sources": { title: "Job Sources", subtitle: "Feed Network" },
   "/chat": { title: "AI Chat", subtitle: "Career Advisor" },
   "/profile": { title: "Profile", subtitle: "Evidence & Readiness" },
@@ -89,7 +105,7 @@ const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
 const PREF_EVENT = "oh:pref-change";
 
 function subscribePref(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined") return () => { };
   window.addEventListener("storage", onChange);
   window.addEventListener(PREF_EVENT, onChange);
   return () => {
@@ -158,6 +174,22 @@ function NavIcon({ name }: { name: NavKey }) {
           <rect x="3" y="4" width="5" height="16" rx="1" />
           <rect x="10" y="4" width="5" height="11" rx="1" />
           <rect x="17" y="4" width="4" height="14" rx="1" />
+        </svg>
+      );
+    case "command-center":
+      return (
+        <svg
+          className="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3 7 9 6 9-6" />
         </svg>
       );
     case "chat":
@@ -312,7 +344,6 @@ export function AppNav({
       await apiFetch("/api/auth/logout", { method: "POST" });
     } finally {
       router.push("/login");
-      router.refresh();
       setLoggingOut(false);
     }
   }
@@ -335,11 +366,11 @@ export function AppNav({
   const nextUrgent = urgentItems[0] ?? null;
 
   return (
-    <div className="min-h-screen flex bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip">
+    <div className="min-h-[100dvh] flex bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip">
       {/* Mobile Drawer Backdrop */}
       {mobileOpen ? (
         <div
-          className="fixed inset-0 z-40 bg-black/45 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/45 lg:hidden transition-opacity duration-150"
           onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
@@ -348,25 +379,22 @@ export function AppNav({
       {/* Studio Sidebar */}
       <aside
         aria-label="Primary navigation"
-        className={`fixed inset-y-0 left-0 z-50 lg:sticky lg:top-0 lg:h-screen flex flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-[width,transform] duration-200 ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-        } ${collapsed ? "w-72 lg:w-[72px]" : "w-72 lg:w-64"}`}
+        className={`fixed inset-y-0 left-0 z-50 lg:sticky lg:top-0 lg:h-[100dvh] flex flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-[width,transform] duration-150 ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+          } ${collapsed ? "w-[280px] lg:w-[72px]" : "w-[280px] lg:w-[248px]"}`}
       >
         {/* Brand + Collapse Header */}
         <div
-          className={`h-14 border-b border-[var(--border)] flex items-center shrink-0 ${
-            collapsed
-              ? "px-3 lg:justify-center justify-between"
-              : "px-4 justify-between gap-2"
-          }`}
+          className={`h-14 border-b border-[var(--border)] flex items-center shrink-0 ${collapsed
+            ? "px-3 lg:justify-center justify-between"
+            : "px-4 justify-between gap-2"
+            }`}
         >
           <Link
             href="/dashboard"
             onClick={() => setMobileOpen(false)}
             title="OpportunityHub"
-            className={`flex items-center gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[8px] ${
-              collapsed ? "lg:hidden" : ""
-            }`}
+            className={`flex items-center gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[8px] ${collapsed ? "lg:hidden" : ""
+              }`}
           >
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent)] text-xs font-bold tracking-tight text-[var(--accent-fg)]">
               OH
@@ -435,9 +463,8 @@ export function AppNav({
           {NAV_GROUPS.map((group) => (
             <div key={group.heading} className="space-y-1.5">
               <p
-                className={`px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] ${
-                  collapsed ? "lg:hidden" : ""
-                }`}
+                className={`px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] ${collapsed ? "lg:hidden" : ""
+                  }`}
               >
                 {group.heading}
               </p>
@@ -453,23 +480,20 @@ export function AppNav({
                       title={`${item.label} — ${item.caption}`}
                       onClick={() => setMobileOpen(false)}
                       aria-current={active ? "page" : undefined}
-                      className={`group relative flex items-center rounded-[8px] px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                        collapsed
-                          ? "lg:justify-center lg:px-0 lg:h-10"
-                          : "justify-between gap-2.5"
-                      } ${
-                        active
+                      className={`group relative flex items-center rounded-[8px] px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${collapsed
+                        ? "lg:justify-center lg:px-0 lg:h-10"
+                        : "justify-between gap-2.5"
+                        } ${active
                           ? "bg-[var(--accent-soft)] text-[var(--ink)] border border-[var(--status-matched-border)]"
                           : "border border-transparent text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
-                      }`}
+                        }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] ${
-                            active
-                              ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                              : "bg-[var(--surface-muted)] text-[var(--ink-secondary)] group-hover:text-[var(--ink)]"
-                          }`}
+                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] ${active
+                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : "bg-[var(--surface-muted)] text-[var(--ink-secondary)] group-hover:text-[var(--ink)]"
+                            }`}
                         >
                           <NavIcon name={item.key} />
                         </span>
@@ -489,11 +513,10 @@ export function AppNav({
 
                       {badge !== null ? (
                         <span
-                          className={`font-mono tabular-nums text-[11px] font-semibold px-1.5 py-0.5 rounded-[6px] ${
-                            active
-                              ? "bg-[var(--surface)] text-[var(--accent)]"
-                              : "bg-[var(--surface-muted)] text-[var(--ink-secondary)]"
-                          } ${collapsed ? "lg:hidden" : ""}`}
+                          className={`font-mono tabular-nums text-[11px] font-semibold px-1.5 py-0.5 rounded-[6px] ${active
+                            ? "bg-[var(--surface)] text-[var(--accent)]"
+                            : "bg-[var(--surface-muted)] text-[var(--ink-secondary)]"
+                            } ${collapsed ? "lg:hidden" : ""}`}
                         >
                           {badge}
                         </span>
@@ -542,11 +565,10 @@ export function AppNav({
             <div
               role="menu"
               aria-label="Account menu"
-              className={`absolute z-50 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 space-y-0.5 text-xs shadow-lg ${
-                collapsed
-                  ? "left-full bottom-3 ml-2 w-56"
-                  : "left-3 right-3 bottom-full mb-2"
-              }`}
+              className={`absolute z-50 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 space-y-0.5 text-xs shadow-[var(--shadow-overlay)] ${collapsed
+                ? "left-full bottom-3 ml-2 w-56"
+                : "left-3 right-3 bottom-full mb-2"
+                }`}
             >
               <div className="px-2.5 py-2 border-b border-[var(--border)] mb-1">
                 <p className="truncate font-semibold text-[var(--ink)]">
@@ -632,9 +654,8 @@ export function AppNav({
             aria-expanded={userMenuOpen}
             aria-haspopup="menu"
             title={`${user.name} · Account & settings`}
-            className={`w-full flex items-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] p-2 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-              collapsed ? "lg:justify-center lg:p-1.5" : "gap-2.5"
-            }`}
+            className={`w-full flex items-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] p-2 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${collapsed ? "lg:justify-center lg:p-1.5" : "gap-2.5"
+              }`}
           >
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]">
               {userInitial}
@@ -652,9 +673,8 @@ export function AppNav({
               </p>
             </div>
             <svg
-              className={`h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] ${
-                collapsed ? "lg:hidden" : ""
-              }`}
+              className={`h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] ${collapsed ? "lg:hidden" : ""
+                }`}
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -673,14 +693,14 @@ export function AppNav({
       {/* Main Content Area + Clean Frosted Studio Top Navbar */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 h-14 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
-          <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8 min-[1440px]:px-10 flex items-center justify-between gap-2 sm:gap-4">
             {/* Left: Mobile Drawer Trigger + Context OR Desktop Studio Context */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileOpen((prev) => !prev)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)]"
+                className="lg:hidden inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <svg
                   className="h-4 w-4"
@@ -724,7 +744,7 @@ export function AppNav({
             </div>
 
             {/* Right: Studio Command Bar + Notifications Bell + Theme Toggle */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -732,7 +752,7 @@ export function AppNav({
                   setPaletteOpen(true);
                 }}
                 aria-label="Quick search and navigation (Ctrl+K)"
-                className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 sm:px-3 text-xs text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="inline-flex h-11 lg:h-9 items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <svg
                   className="h-3.5 w-3.5 shrink-0"
@@ -762,7 +782,7 @@ export function AppNav({
                   aria-expanded={bellOpen}
                   aria-label={`Deadline alerts (${urgentTotal})`}
                   title="Upcoming deadlines"
-                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="relative inline-flex h-11 w-11 lg:h-9 lg:w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   <svg
                     className="h-4 w-4"
@@ -788,7 +808,7 @@ export function AppNav({
                   <div
                     role="dialog"
                     aria-label="Upcoming deadlines"
-                    className="absolute right-0 top-11 z-50 w-72 sm:w-80 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-3.5 space-y-2.5 shadow-lg"
+                    className="absolute right-0 top-12 lg:top-11 z-50 w-72 sm:w-80 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-3 shadow-[var(--shadow-overlay)]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--ink)]">
@@ -844,7 +864,7 @@ export function AppNav({
                     ? "Switch to light mode"
                     : "Switch to dark mode"
                 }
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="inline-flex h-11 w-11 lg:h-9 lg:w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <svg
                   className="h-4 w-4"
@@ -871,11 +891,55 @@ export function AppNav({
         </header>
 
         <main className="flex-1 min-w-0">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-24 lg:pb-8">
+          <div className="max-w-[1440px] mx-auto w-full px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 lg:p-8 min-[1440px]:p-10">
             {children}
           </div>
         </main>
       </div>
+
+      {/* Mobile & Tablet Bottom Tab Bar (<1024px) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-6 h-16 px-1">
+          {NAV_GROUPS.flatMap((group) => group.items).map((item) => {
+            const active = pathname === item.href;
+            const badge = getBadge(item.key);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[44px] min-w-0 rounded-[8px] px-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${active
+                  ? "text-[var(--accent)] font-semibold"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                  }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  <NavIcon name={item.key} />
+                  {badge !== null ? (
+                    <span className="absolute -top-1.5 -right-2.5 inline-flex min-w-[16px] h-4 items-center justify-center rounded-[4px] border border-[var(--border)] bg-[var(--surface-muted)] px-1 font-mono tabular-nums text-[9px] font-semibold text-[var(--ink)]">
+                      {badge}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="truncate max-w-full leading-none">
+                  {item.key === "dashboard"
+                    ? "Discover"
+                    : item.key === "sources"
+                      ? "Sources"
+                      : item.key === "command-center"
+                        ? "Command"
+                        : item.key === "chat"
+                          ? "Chat"
+                          : item.label}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
 
       <CommandPalette
         open={paletteOpen}

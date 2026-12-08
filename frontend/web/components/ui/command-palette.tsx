@@ -46,6 +46,12 @@ export function CommandPalette({
         href: "/pipeline",
       },
       {
+        id: "command-center",
+        label: "Open Application Command Center",
+        hint: "/command-center",
+        href: "/command-center",
+      },
+      {
         id: "chat",
         label: "Ask AI Career Advisor",
         hint: "/chat",

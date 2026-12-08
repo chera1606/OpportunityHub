@@ -9,6 +9,10 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
     delete: vi.fn(),
   },
+  chatMessage: {
+    create: vi.fn(),
+  },
+  $transaction: vi.fn(),
   savedOpportunity: {
     findMany: vi.fn(),
   },
@@ -49,6 +53,7 @@ vi.mock("@/lib/ai-client", async (importOriginal) => {
 
 import {
   deleteUserChatSession,
+  getUserChatSessionMessages,
   sendUserChatTurn,
 } from "@/lib/services/chat-service";
 
@@ -66,6 +71,10 @@ const sampleProfile = {
 describe("chat-service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation(
+      async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => fn(mockPrisma)
+    );
+    mockPrisma.chatMessage.create.mockResolvedValue({ id: "msg_1" });
     mockProfileService.getProfileForUser.mockResolvedValue(sampleProfile);
     mockPrisma.savedOpportunity.findMany.mockResolvedValue([]);
     mockPrisma.eligibilityAssessmentRecord.findMany.mockResolvedValue([]);
@@ -103,6 +112,27 @@ describe("chat-service", () => {
     expect(result.session.turnCount).toBe(1);
     expect(result.chat.reply).toContain("backend internships");
     expect(mockPrisma.chatSession.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.chatMessage.create).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.chatMessage.create).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sessionId: "chat_1",
+          role: "user",
+          content: "Find backend internships for 2027",
+        }),
+      })
+    );
+    expect(mockPrisma.chatMessage.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sessionId: "chat_1",
+          role: "assistant",
+          status: "complete",
+        }),
+      })
+    );
   });
 
   it("does not create an orphan ChatSession when FastAPI rejects with guardrail 400", async () => {
@@ -266,5 +296,53 @@ describe("chat-service", () => {
         ],
       })
     );
+  });
+
+  it("loads persisted messages for owned session and enforces 404 tenant isolation", async () => {
+    mockPrisma.chatSession.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      getUserChatSessionMessages("user_b", "chat_owned_by_a")
+    ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+
+    const createdAt = new Date("2026-12-08T10:00:00.000Z");
+    mockPrisma.chatSession.findFirst.mockResolvedValueOnce({
+      id: "chat_1",
+      title: "Backend internships",
+      turnCount: 1,
+      updatedAt: createdAt,
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          content: "Find internships",
+          status: "complete",
+          stepsJson: null,
+          toolsJson: null,
+          citationsJson: null,
+          suggestionsJson: null,
+          traceJson: null,
+          createdAt,
+        },
+        {
+          id: "m2",
+          role: "assistant",
+          content: "Here is 1 role.",
+          status: "complete",
+          stepsJson: JSON.stringify([{ id: "s1", label: "Checked profile", status: "done" }]),
+          toolsJson: null,
+          citationsJson: JSON.stringify([{ title: "Backend Intern", organization: "Kifiya" }]),
+          suggestionsJson: JSON.stringify(["Check deadline"]),
+          traceJson: null,
+          createdAt,
+        },
+      ],
+    });
+
+    const loaded = await getUserChatSessionMessages("user_1", "chat_1");
+    expect(loaded.session.id).toBe("chat_1");
+    expect(loaded.messages).toHaveLength(2);
+    expect(loaded.messages[1].steps?.[0]?.label).toBe("Checked profile");
+    expect(loaded.messages[1].citations?.[0]?.title).toBe("Backend Intern");
+    expect(loaded.messages[1].suggestions).toEqual(["Check deadline"]);
   });
 });

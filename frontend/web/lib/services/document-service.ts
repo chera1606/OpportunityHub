@@ -2,7 +2,10 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { extractDocumentProfile } from "@/lib/ai-client";
+import {
+  extractDocumentProfile,
+  streamExtractDocumentProfile,
+} from "@/lib/ai-client";
 import { ServiceError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import {
@@ -732,12 +735,29 @@ export async function uploadAndExtractDocumentForUser(
     throw err;
   }
 
+  return persistExtractedDocumentForUser({
+    userId,
+    createdDocId: createdDoc.id,
+    safeName,
+    profile,
+    extracted,
+  });
+}
+
+async function persistExtractedDocumentForUser(params: {
+  userId: string;
+  createdDocId: string;
+  safeName: string;
+  profile: CandidateProfileDto;
+  extracted: ExtractedDocumentProfile;
+}) {
+  const { userId, createdDocId, safeName, profile, extracted } = params;
   const seeds = buildEvidenceSeeds(extracted, profile);
   const now = new Date();
 
   const [, updatedDoc, createdEvidences] = await prisma.$transaction(async (tx) => {
     const docUpdate = await tx.uploadedDocument.update({
-      where: { id: createdDoc.id },
+      where: { id: createdDocId },
       data: {
         pageCount: extracted.page_count,
         extractionStatus: "completed",
@@ -757,7 +777,7 @@ export async function uploadAndExtractDocumentForUser(
       const row = await tx.profileEvidence.create({
         data: {
           userId,
-          documentId: createdDoc.id,
+          documentId: createdDocId,
           category: seed.category,
           attributeKey: seed.attributeKey,
           displayLabel: seed.displayLabel.slice(0, 240),
@@ -797,6 +817,149 @@ export async function uploadAndExtractDocumentForUser(
     ),
     deduplicated: false,
   };
+}
+
+export async function prepareDocumentStreamForUser(
+  userId: string,
+  input: {
+    buffer: Uint8Array;
+    filename: string;
+    documentKind?: string;
+    forceReprocess?: boolean;
+  },
+  signal?: AbortSignal
+) {
+  const { fileType, safeName, mimeType } = validateDocumentFile(
+    input.buffer,
+    input.filename
+  );
+  const documentKind: DocumentKind = VALID_DOCUMENT_KINDS.includes(
+    input.documentKind as DocumentKind
+  )
+    ? (input.documentKind as DocumentKind)
+    : "cv";
+
+  const profile = await getProfileForUser(userId);
+  const sha256Hash = crypto
+    .createHash("sha256")
+    .update(input.buffer)
+    .digest("hex");
+
+  if (!input.forceReprocess) {
+    const existingDoc = await prisma.uploadedDocument.findFirst({
+      where: {
+        userId,
+        sha256Hash,
+        extractionStatus: "completed",
+      },
+      include: { evidences: { orderBy: { createdAt: "asc" } } },
+    });
+    if (existingDoc) {
+      const encoder = new TextEncoder();
+      const dedupPayload = {
+        document: toDocumentDto(existingDoc),
+        evidences: existingDoc.evidences.map((ev) =>
+          toEvidenceDto({ ...ev, document: { fileName: existingDoc.fileName } })
+        ),
+        deduplicated: true,
+      };
+      const fastStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `id: 1\ndata: ${JSON.stringify({ type: "start", runId: `doc_dedup_${existingDoc.id.slice(0, 8)}` })}\n\n`
+            )
+          );
+          controller.enqueue(
+            encoder.encode(
+              `id: 2\ndata: ${JSON.stringify({ type: "step", id: "parse", label: "Loaded previously extracted evidence", status: "done", detail: existingDoc.fileName })}\n\n`
+            )
+          );
+          controller.enqueue(
+            encoder.encode(
+              `id: 3\ndata: ${JSON.stringify({ type: "done", summary: dedupPayload })}\n\n`
+            )
+          );
+          controller.close();
+        },
+      });
+      return {
+        upstream: fastStream,
+        finalizeOnDone: async () => {},
+        cleanupOnError: async () => {},
+      };
+    }
+  }
+
+  const docId = crypto.randomUUID().replace(/-/g, "");
+  const storagePath = buildPrivateFilePath(userId, docId, fileType);
+  await fs.mkdir(path.dirname(storagePath), { recursive: true });
+  await fs.writeFile(storagePath, input.buffer);
+
+  const createdDoc = await prisma.uploadedDocument.create({
+    data: {
+      id: docId,
+      userId,
+      fileName: safeName,
+      mimeType,
+      documentKind,
+      byteSize: input.buffer.byteLength,
+      sha256Hash,
+      storagePath,
+      extractionStatus: "processing",
+    },
+  });
+
+  let upstream: ReadableStream<Uint8Array>;
+  try {
+    upstream = await streamExtractDocumentProfile(
+      {
+        buffer: input.buffer,
+        filename: safeName,
+        mimeType,
+        documentKind,
+      },
+      signal
+    );
+  } catch (err) {
+    await prisma.uploadedDocument.update({
+      where: { id: createdDoc.id },
+      data: {
+        extractionStatus: "failed",
+        extractionError:
+          err instanceof Error ? err.message.slice(0, 400) : "Extraction failed.",
+      },
+    });
+    await safeDeleteFile(storagePath);
+    throw err;
+  }
+
+  let finished = false;
+  async function finalizeOnDone(summary?: Record<string, unknown>) {
+    finished = true;
+    if (!summary) return;
+    await persistExtractedDocumentForUser({
+      userId,
+      createdDocId: createdDoc.id,
+      safeName,
+      profile,
+      extracted: summary as unknown as ExtractedDocumentProfile,
+    });
+  }
+
+  async function cleanupOnError() {
+    if (finished) return;
+    await prisma.uploadedDocument.update({
+      where: { id: createdDoc.id },
+      data: {
+        extractionStatus: "failed",
+        extractionError: "Extraction cancelled or failed mid-stream.",
+      },
+    });
+    await safeDeleteFile(storagePath);
+  }
+
+  return { upstream, finalizeOnDone, cleanupOnError };
 }
 
 export async function listDocumentsAndEvidenceForUser(

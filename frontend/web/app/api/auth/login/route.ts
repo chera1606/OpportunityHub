@@ -6,7 +6,7 @@ export async function POST(request: Request) {
     try {
         const body = await readJsonBody<LoginInput>(request);
         const result = await loginUser(body);
-        return buildAuthResponse(result, 200);
+        return buildAuthResponse(result, 200, request);
     } catch (error) {
         return errorResponse(error);
     }

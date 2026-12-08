@@ -6,7 +6,12 @@ import {
   discoverOpportunities,
   listIndexedOpportunities,
   prepareApplicationPack,
+  streamAnalyzeOpportunity,
+  streamCollectOpportunities,
+  streamDiscoverOpportunities,
+  streamPrepareApplicationPack,
 } from "@/lib/ai-client";
+import type { OpportunityRecommendation } from "@/lib/types/ai";
 import { ServiceError } from "@/lib/http";
 import { countUrgentDeadlines } from "@/lib/deadline-utils";
 import {
@@ -384,11 +389,11 @@ export function getCatalogRefreshStatus(): CatalogRefreshMeta {
   };
 }
 
-export async function collectForUser(
+async function prepareCollectConfigForUser(
   userId: string,
   limitPerSource = 3,
   rssFeeds: string[] = []
-): Promise<CollectionReport> {
+) {
   const candidate = await loadReadyCandidatePayload(userId);
   const clampedLimit = Math.min(Math.max(Math.trunc(limitPerSource), 1), 10);
 
@@ -433,6 +438,28 @@ export async function collectForUser(
     );
   }
 
+  return {
+    candidate,
+    clampedLimit,
+    enabledBuiltinKeys,
+    enabledTelegramChannels,
+    combinedFeeds,
+  };
+}
+
+export async function collectForUser(
+  userId: string,
+  limitPerSource = 3,
+  rssFeeds: string[] = []
+): Promise<CollectionReport> {
+  const {
+    candidate,
+    clampedLimit,
+    enabledBuiltinKeys,
+    enabledTelegramChannels,
+    combinedFeeds,
+  } = await prepareCollectConfigForUser(userId, limitPerSource, rssFeeds);
+
   const lockKey = JSON.stringify({
     ownerScope: userId,
     builtins: [...enabledBuiltinKeys].sort(),
@@ -467,6 +494,45 @@ export async function collectForUser(
 
   inFlightCollections.set(lockKey, runPromise);
   return runPromise;
+}
+
+export async function prepareCollectStreamForUser(
+  userId: string,
+  limitPerSource = 3,
+  rssFeeds: string[] = [],
+  signal?: AbortSignal
+) {
+  const {
+    candidate,
+    clampedLimit,
+    enabledBuiltinKeys,
+    enabledTelegramChannels,
+    combinedFeeds,
+  } = await prepareCollectConfigForUser(userId, limitPerSource, rssFeeds);
+
+  const upstream = await streamCollectOpportunities(
+    {
+      candidate,
+      limit_per_source: clampedLimit,
+      rss_feeds: combinedFeeds,
+      enabled_sources: enabledBuiltinKeys,
+      ...(enabledTelegramChannels.length > 0
+        ? { telegram_channels: enabledTelegramChannels }
+        : {}),
+      user_id: userId,
+    },
+    signal
+  );
+
+  function finalizeOnDone(summary?: CollectionReport) {
+    if (!summary) return;
+    lastRefreshedAt = new Date().toISOString();
+    lastSourceErrors = Array.isArray(summary.source_errors)
+      ? [...summary.source_errors]
+      : [];
+  }
+
+  return { upstream, finalizeOnDone };
 }
 
 async function recordAssessmentSnapshots(
@@ -515,23 +581,8 @@ async function recordAssessmentSnapshots(
   );
 }
 
-export async function discoverForUser(
-  userId: string,
-  topK = 5
-): Promise<DiscoveryResult> {
-  const profile = await getProfileForUser(userId);
-  if (!profile.targetRole.trim() && profile.skills.length === 0) {
-    throw new ServiceError(
-      400,
-      "Set a target role or at least one skill in your profile before running AI discovery.",
-      "PROFILE_INCOMPLETE"
-    );
-  }
-  const candidate = toFastApiCandidatePayload(profile);
-  const clampedTopK = Math.min(Math.max(Math.trunc(topK), 1), 10);
-  const result = await discoverOpportunities(candidate, clampedTopK, userId);
-
-  const snapshots = result.recommendations
+function recommendationsToSnapshots(recs: OpportunityRecommendation[]) {
+  return recs
     .filter((rec) => rec.eligibility)
     .map((rec) => ({
       opportunityId:
@@ -548,9 +599,115 @@ export async function discoverForUser(
       eligibilityReport: rec.eligibility,
       fitReport: rec.fit ?? null,
     }));
-  await recordAssessmentSnapshots(userId, candidate, snapshots);
+}
+
+export async function discoverForUser(
+  userId: string,
+  topK = 5
+): Promise<DiscoveryResult> {
+  const candidate = await loadReadyCandidatePayload(userId);
+  const clampedTopK = Math.min(Math.max(Math.trunc(topK), 1), 10);
+  const result = await discoverOpportunities(candidate, clampedTopK, userId);
+
+  await recordAssessmentSnapshots(
+    userId,
+    candidate,
+    recommendationsToSnapshots(result.recommendations)
+  );
 
   return result;
+}
+
+export async function prepareDiscoverStreamForUser(
+  userId: string,
+  topK = 5,
+  signal?: AbortSignal
+) {
+  const candidate = await loadReadyCandidatePayload(userId);
+  const clampedTopK = Math.min(Math.max(Math.trunc(topK), 1), 10);
+  const upstream = await streamDiscoverOpportunities(
+    candidate,
+    clampedTopK,
+    userId,
+    signal
+  );
+
+  const collectedRecs: OpportunityRecommendation[] = [];
+
+  function onRecommendation(rec: OpportunityRecommendation) {
+    collectedRecs.push(rec);
+  }
+
+  async function finalizeOnDone() {
+    if (collectedRecs.length === 0) return;
+    await recordAssessmentSnapshots(
+      userId,
+      candidate,
+      recommendationsToSnapshots(collectedRecs)
+    );
+  }
+
+  return { upstream, onRecommendation, finalizeOnDone };
+}
+
+export async function prepareAnalyzeStreamForUser(
+  userId: string,
+  input: AnalyzeOpportunityInput,
+  signal?: AbortSignal
+) {
+  const url = typeof input.url === "string" ? input.url.trim() : "";
+  const rawText = typeof input.rawText === "string" ? input.rawText.trim() : "";
+
+  if (!url && !rawText) {
+    throw new ServiceError(
+      400,
+      "Provide a public job URL or paste the job posting text.",
+      "VALIDATION_ERROR"
+    );
+  }
+
+  const profile = await getProfileForUser(userId);
+  const candidate = toFastApiCandidatePayload(profile);
+  const upstream = await streamAnalyzeOpportunity(
+    {
+      url: url || null,
+      raw_text: rawText || null,
+      candidate,
+      save_to_index: Boolean(input.saveToIndex),
+      user_id: userId,
+    },
+    signal
+  );
+
+  async function finalizeOnDone(summary?: UrlAnalysisResponse) {
+    if (!summary?.is_opportunity || !summary.opportunity || !summary.assessment?.eligibility) {
+      return;
+    }
+    const opp = summary.opportunity;
+    const assess = summary.assessment;
+    const elig = assess.eligibility!;
+    await recordAssessmentSnapshots(userId, candidate, [
+      {
+        opportunityId:
+          assess.opportunity_id ||
+          opp.opportunity_id ||
+          `${opp.organization.toLowerCase()}::${opp.title.toLowerCase()}`,
+        externalId: assess.external_id ?? opp.external_id ?? null,
+        sourceName: opp.source_name ?? summary.source_name ?? null,
+        title: opp.title,
+        organization: opp.organization,
+        outcome: elig.outcome,
+        fitScore: assess.fit?.score ?? 0,
+        completeness: elig.assessment_completeness,
+        schemaVersion: elig.schema_version,
+        engineVersion: elig.engine_version,
+        eligibilityReport: elig,
+        fitReport: assess.fit ?? null,
+      },
+    ]);
+  }
+
+  return { upstream, finalizeOnDone };
 }
 
 export async function analyzeForUser(
@@ -777,6 +934,21 @@ export async function saveOpportunityForUser(
   return toSavedOpportunityDto(row);
 }
 
+export async function getSavedOpportunity(
+  userId: string,
+  id: string
+): Promise<SavedOpportunityDto> {
+  const existing = await prisma.savedOpportunity.findFirst({
+    where: { id, userId },
+  });
+
+  if (!existing) {
+    throw new ServiceError(404, "Saved opportunity not found.", "NOT_FOUND");
+  }
+
+  return toSavedOpportunityDto(existing);
+}
+
 export async function updateSavedOpportunity(
   userId: string,
   id: string,
@@ -868,11 +1040,11 @@ export async function updateSavedOpportunity(
   return toSavedOpportunityDto(updated);
 }
 
-export async function prepareSavedOpportunity(
+async function loadPrepInputsForUser(
   userId: string,
   id: string,
-  input: PrepareSavedOpportunityInput = {}
-): Promise<SavedOpportunityDto> {
+  input: PrepareSavedOpportunityInput
+) {
   const existing = await prisma.savedOpportunity.findFirst({
     where: { id, userId },
   });
@@ -915,22 +1087,31 @@ export async function prepareSavedOpportunity(
     }
   }
 
-  const pack = await prepareApplicationPack({
-    title: existing.title,
-    organization: existing.organization,
-    opportunity_type: existing.opportunityType,
-    deadline: existing.deadline,
-    application_url: existing.applicationUrl,
-    source_url: existing.sourceUrl,
-    description_summary: existing.descriptionSummary,
-    form_text: formText,
-    candidate,
-    eligibility_report: eligibilityReport,
-  });
+  return {
+    existing,
+    payload: {
+      title: existing.title,
+      organization: existing.organization,
+      opportunity_type: existing.opportunityType,
+      deadline: existing.deadline,
+      application_url: existing.applicationUrl,
+      source_url: existing.sourceUrl,
+      description_summary: existing.descriptionSummary,
+      form_text: formText,
+      candidate,
+      eligibility_report: eligibilityReport,
+    },
+  };
+}
 
+async function persistPreparedSavedOpportunity(
+  existing: Awaited<ReturnType<typeof loadPrepInputsForUser>>["existing"],
+  pack: ApplicationPrepPack,
+  appendChecklistSteps = true
+): Promise<SavedOpportunityDto> {
   const existingChecklist = parseChecklistJson(existing.checklistJson);
   let nextChecklist = existingChecklist;
-  if (input.appendChecklistSteps !== false && pack.action_steps.length > 0) {
+  if (appendChecklistSteps && pack.action_steps.length > 0) {
     const existingLabels = new Set(
       existingChecklist.map((step) => step.label.trim().toLowerCase())
     );
@@ -978,6 +1159,41 @@ export async function prepareSavedOpportunity(
   });
 
   return toSavedOpportunityDto(updated);
+}
+
+export async function prepareSavedOpportunity(
+  userId: string,
+  id: string,
+  input: PrepareSavedOpportunityInput = {}
+): Promise<SavedOpportunityDto> {
+  const { existing, payload } = await loadPrepInputsForUser(userId, id, input);
+  const pack = await prepareApplicationPack(payload);
+  return persistPreparedSavedOpportunity(
+    existing,
+    pack,
+    input.appendChecklistSteps !== false
+  );
+}
+
+export async function prepareSavedOpportunityStream(
+  userId: string,
+  id: string,
+  input: PrepareSavedOpportunityInput = {},
+  signal?: AbortSignal
+) {
+  const { existing, payload } = await loadPrepInputsForUser(userId, id, input);
+  const upstream = await streamPrepareApplicationPack(payload, signal);
+
+  async function finalizeOnDone(pack?: ApplicationPrepPack) {
+    if (!pack) return;
+    await persistPreparedSavedOpportunity(
+      existing,
+      pack,
+      input.appendChecklistSteps !== false
+    );
+  }
+
+  return { upstream, finalizeOnDone };
 }
 
 export async function deleteSavedOpportunity(

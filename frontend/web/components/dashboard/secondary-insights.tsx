@@ -64,9 +64,9 @@ export function SecondaryInsights({ data }: { data: DashboardSecondaryData }) {
   return (
     <section
       aria-label="Prep snapshot"
-      className="grid gap-4 lg:grid-cols-3 pt-2"
+      className="grid gap-4 lg:grid-cols-3"
     >
-      <Card className="p-5 space-y-3.5">
+      <Card className="p-4 lg:p-5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
             Saved deadlines
@@ -109,7 +109,7 @@ export function SecondaryInsights({ data }: { data: DashboardSecondaryData }) {
         </div>
       </Card>
 
-      <Card className="p-5 space-y-3.5">
+      <Card className="p-4 lg:p-5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
             Skills requested often
@@ -167,7 +167,7 @@ export function SecondaryInsights({ data }: { data: DashboardSecondaryData }) {
         )}
       </Card>
 
-      <Card className="p-5 space-y-3.5">
+      <Card className="p-4 lg:p-5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
             Launchpad pulse

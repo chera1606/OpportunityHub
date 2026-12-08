@@ -3,7 +3,11 @@ import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { getDeadlineSummary } from "@/lib/deadline-utils";
-import { listChatSessions } from "@/lib/services/chat-service";
+import {
+  getUserChatSessionMessages,
+  listChatSessions,
+  type PersistedChatMessageDto,
+} from "@/lib/services/chat-service";
 import {
   getCurrentEpochMs,
   listSavedOpportunities,
@@ -20,7 +24,7 @@ export const metadata: Metadata = {
 export default async function ChatPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ opportunityId?: string; title?: string }>;
+  searchParams?: Promise<{ opportunityId?: string; title?: string; session?: string }>;
 }) {
   const session = await getServerCookieSession();
   if (!session) {
@@ -29,22 +33,31 @@ export default async function ChatPage({
 
   const resolvedParams = searchParams ? await searchParams : {};
   const oppId = resolvedParams.opportunityId?.trim() || null;
+  const requestedSessionId = !oppId
+    ? resolvedParams.session?.trim() || null
+    : null;
 
-  const [rows, saved, matchedSnapshot, matchedSaved] = await Promise.all([
-    listChatSessions(session.user.id),
-    listSavedOpportunities(session.user.id),
-    oppId
-      ? prisma.eligibilityAssessmentRecord.findFirst({
-          where: { userId: session.user.id, opportunityId: oppId },
-          orderBy: { evaluatedAt: "desc" },
-        })
-      : Promise.resolve(null),
-    oppId
-      ? prisma.savedOpportunity.findFirst({
-          where: { userId: session.user.id, opportunityId: oppId },
-        })
-      : Promise.resolve(null),
-  ]);
+  const [rows, saved, matchedSnapshot, matchedSaved, loadedThread] =
+    await Promise.all([
+      listChatSessions(session.user.id),
+      listSavedOpportunities(session.user.id),
+      oppId
+        ? prisma.eligibilityAssessmentRecord.findFirst({
+            where: { userId: session.user.id, opportunityId: oppId },
+            orderBy: { evaluatedAt: "desc" },
+          })
+        : Promise.resolve(null),
+      oppId
+        ? prisma.savedOpportunity.findFirst({
+            where: { userId: session.user.id, opportunityId: oppId },
+          })
+        : Promise.resolve(null),
+      requestedSessionId
+        ? getUserChatSessionMessages(session.user.id, requestedSessionId).catch(
+            () => null
+          )
+        : Promise.resolve(null),
+    ]);
 
   const nowMs = getCurrentEpochMs();
   const closingSoonCount = saved.filter((item) => {
@@ -81,9 +94,19 @@ export default async function ChatPage({
     updatedAt: row.updatedAt.toISOString(),
   }));
 
+  const savedOpportunityIds = saved
+    .map((s) => s.opportunityId)
+    .filter((id): id is string => Boolean(id));
+
+  const initialMessages: PersistedChatMessageDto[] =
+    loadedThread?.messages ?? [];
+
   return (
     <ChatWorkspace
       initialSessions={initialSessions}
+      initialSessionId={loadedThread?.session.id ?? null}
+      initialMessages={initialMessages}
+      initialSavedOpportunityIds={savedOpportunityIds}
       starterPrompts={starterPrompts}
       initialPrefillPrompt={initialPrefillPrompt}
     />

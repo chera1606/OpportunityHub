@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { hashPasswordAsync, verifyPasswordAsync } from "@/lib/auth/password";
+import { DEFAULT_BUILTIN_SOURCES } from "@/lib/services/source-service";
 import {
     createAuthSession,
     extractTokenFromRequest,
@@ -78,7 +79,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResult> {
         );
     }
 
-    const passwordHash = hashPassword(password);
+    const passwordHash = await hashPasswordAsync(password);
     const user = await prisma.user.create({
         data: {
             email,
@@ -86,6 +87,15 @@ export async function registerUser(input: RegisterInput): Promise<AuthResult> {
             name,
             profile: {
                 create: {},
+            },
+            jobSources: {
+                create: DEFAULT_BUILTIN_SOURCES.map((seed) => ({
+                    key: seed.key,
+                    name: seed.name,
+                    kind: seed.kind,
+                    url: seed.url,
+                    enabled: true,
+                })),
             },
         },
         select: {
@@ -124,7 +134,7 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
         },
     });
 
-    if (!record || !verifyPassword(password, record.passwordHash)) {
+    if (!record || !(await verifyPasswordAsync(password, record.passwordHash))) {
         throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
     }
 

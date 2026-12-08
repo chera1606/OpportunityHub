@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/http";
 
@@ -187,14 +188,16 @@ export async function ensureUserSourcesSeeded(userId: string): Promise<void> {
   );
 }
 
-export async function listSourcesForUser(userId: string): Promise<JobSourceDto[]> {
-  await ensureUserSourcesSeeded(userId);
-  const rows = await prisma.jobSource.findMany({
-    where: { userId },
-    orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
-  });
-  return rows.map(toDto);
-}
+export const listSourcesForUser = cache(
+  async (userId: string): Promise<JobSourceDto[]> => {
+    await ensureUserSourcesSeeded(userId);
+    const rows = await prisma.jobSource.findMany({
+      where: { userId },
+      orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
+    });
+    return rows.map(toDto);
+  }
+);
 
 export async function addCustomSourceForUser(
   userId: string,

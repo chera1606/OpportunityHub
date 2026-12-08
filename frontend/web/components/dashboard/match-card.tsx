@@ -129,7 +129,7 @@ export function MatchCard({
         <button
           type="button"
           onClick={onSelect}
-          className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--surface-muted)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="min-h-[44px] lg:min-h-[36px] inline-flex items-center gap-1 rounded-[6px] bg-[var(--surface-muted)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <span>Inspect requirements</span>
           <span aria-hidden="true">→</span>
@@ -140,14 +140,14 @@ export function MatchCard({
             type="button"
             disabled={isAssessing}
             onClick={onAssess}
-            className="rounded-[6px] border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors disabled:opacity-50"
+            className="min-h-[44px] lg:min-h-[36px] rounded-[6px] border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {isAssessing ? "Checking..." : "Check eligibility"}
           </button>
         ) : null}
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <button
           type="button"
           disabled={isSaving}
@@ -157,7 +157,7 @@ export function MatchCard({
               ? `Remove ${item.title} from saved opportunities`
               : `Save ${item.title}`
           }
-          className={`inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`min-h-[44px] lg:min-h-[36px] inline-flex items-center gap-1.5 rounded-[6px] border px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             isSaved
               ? "border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
               : "border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -185,7 +185,7 @@ export function MatchCard({
             type="button"
             disabled={isPreparing}
             onClick={onPrepare}
-            className="rounded-[6px] bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="min-h-[44px] lg:min-h-[36px] rounded-[6px] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {isPreparing ? "Opening..." : "Prepare"}
           </button>
@@ -207,7 +207,7 @@ export function MatchCard({
             onSelect();
           }
         }}
-        className={`group md:col-span-2 overflow-hidden rounded-[12px] border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        className={`@container group overflow-hidden rounded-[12px] border cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
           selected
             ? "border-[var(--accent)] bg-[var(--surface)] ring-1 ring-[var(--accent)]"
             : "border-[var(--status-matched-border)] bg-[var(--surface)] hover:border-[var(--accent)]"
@@ -219,11 +219,11 @@ export function MatchCard({
           aria-hidden="true"
         />
 
-        <div className="p-5 sm:p-6 grid gap-5 md:grid-cols-[1.45fr_1fr] items-stretch">
+        <div className="p-4 lg:p-5 grid gap-4 @lg:grid-cols-[1.45fr_1fr] items-stretch">
           {/* Editorial Left Story */}
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
                   ★ Top Spotlight Match
                 </span>
@@ -252,10 +252,13 @@ export function MatchCard({
                   {monogram}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-lg sm:text-xl font-semibold text-[var(--ink)] leading-snug group-hover:text-[var(--accent)] transition-colors">
+                  <h3
+                    title={item.title}
+                    className="text-base sm:text-lg font-semibold text-[var(--ink)] leading-snug line-clamp-2 text-balance wrap-anywhere group-hover:text-[var(--accent)] transition-colors duration-150"
+                  >
                     {item.title}
                   </h3>
-                  <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+                  <p className="mt-1 text-xs text-[var(--ink-secondary)] truncate">
                     <span className="font-semibold text-[var(--ink)]">
                       {item.organization}
                     </span>
@@ -268,7 +271,7 @@ export function MatchCard({
               </div>
 
               {item.reasoning ? (
-                <p className="border-l-2 border-[var(--accent)] pl-3 text-xs sm:text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                <p className="border-l-2 border-[var(--accent)] pl-3 text-xs leading-relaxed text-[var(--ink-secondary)] text-pretty wrap-anywhere line-clamp-3">
                   {item.reasoning}
                 </p>
               ) : null}
@@ -343,13 +346,13 @@ export function MatchCard({
           onSelect();
         }
       }}
-      className={`group flex h-full flex-col justify-between rounded-[12px] border p-4 sm:p-5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      className={`@container group flex h-full flex-col justify-between rounded-[12px] border p-4 lg:p-5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         selected
           ? "border-[var(--accent)] bg-[var(--surface)] ring-1 ring-[var(--accent)]"
           : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
       }`}
     >
-      <div className="space-y-3.5">
+      <div className="space-y-3 min-w-0">
         {/* Card Header: Org Monogram + Role Identity + Radial Fit Ring */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -360,10 +363,13 @@ export function MatchCard({
               {monogram}
             </span>
             <div className="min-w-0 flex-1">
-              <h3 className="text-base font-semibold text-[var(--ink)] leading-snug group-hover:text-[var(--accent)] transition-colors">
+              <h3
+                title={item.title}
+                className="text-base font-semibold text-[var(--ink)] leading-snug line-clamp-2 text-balance wrap-anywhere group-hover:text-[var(--accent)] transition-colors duration-150"
+              >
                 {item.title}
               </h3>
-              <p className="mt-0.5 text-xs text-[var(--ink-secondary)] truncate">
+              <p className="mt-1 text-xs text-[var(--ink-secondary)] truncate">
                 <span className="font-medium text-[var(--ink)]">
                   {item.organization}
                 </span>
@@ -379,7 +385,7 @@ export function MatchCard({
         </div>
 
         {/* Signal Badges */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusPill token={token} label={label} />
           {closingSoon && typeof item.daysRemaining === "number" ? (
             <StatusPill
@@ -398,21 +404,21 @@ export function MatchCard({
 
         {/* Evidence Quote Verdict */}
         {item.reasoning ? (
-          <p className="border-l-2 border-[var(--border-strong)] group-hover:border-[var(--accent)] pl-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)] transition-colors">
+          <p className="border-l-2 border-[var(--border-strong)] group-hover:border-[var(--accent)] pl-3 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)] text-pretty wrap-anywhere transition-colors duration-150">
             {item.reasoning}
           </p>
         ) : null}
 
         {/* Visual Skill Alignment Chips */}
         {item.matchedSkills.length > 0 || item.missingSkills.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {item.matchedSkills.slice(0, 3).map((skill) => (
-              <Badge key={`m-${skill}`} tone="accent">
+              <Badge key={`m-${skill}`} tone="accent" className="max-w-full truncate">
                 ✓ {skill}
               </Badge>
             ))}
             {item.missingSkills.slice(0, 2).map((skill) => (
-              <Badge key={`g-${skill}`} tone="dashed">
+              <Badge key={`g-${skill}`} tone="dashed" className="max-w-full truncate">
                 + {skill}
               </Badge>
             ))}

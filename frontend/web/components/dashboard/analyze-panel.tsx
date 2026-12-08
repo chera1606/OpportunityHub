@@ -1,10 +1,17 @@
 "use client";
 
 import type { FormEvent } from "react";
+import type {
+  StreamErrorState,
+  StreamRunStatus,
+  StreamStepItem,
+} from "@/hooks/use-event-stream";
 import type { UrlAnalysisResponse } from "@/lib/types/ai";
 import { inferTrustTier } from "@/lib/trust-heuristics";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InlineStatus } from "@/components/ui/inline-status";
+import { LiveSteps } from "@/components/ui/live-steps";
 import { StatusPill, type StatusToken } from "@/components/ui/status-pill";
 import { TraceViewer } from "@/components/trace-viewer";
 
@@ -42,6 +49,10 @@ export function AnalyzePanel({
   onSaveAndIndexChange,
   analyzing,
   analysisResult,
+  streamStatus,
+  streamSteps = [],
+  streamError = null,
+  onCancelStream,
   onSubmit,
   onInspectResult,
   onSaveResult,
@@ -56,6 +67,10 @@ export function AnalyzePanel({
   onSaveAndIndexChange: (checked: boolean) => void;
   analyzing: boolean;
   analysisResult: UrlAnalysisResponse | null;
+  streamStatus?: StreamRunStatus;
+  streamSteps?: StreamStepItem[];
+  streamError?: StreamErrorState | null;
+  onCancelStream?: () => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onInspectResult: () => void;
   onSaveResult: () => void;
@@ -125,15 +140,49 @@ export function AnalyzePanel({
           Save and index extracted posting
         </label>
 
-        <Button
-          type="submit"
-          variant="secondary"
-          disabled={analyzing || (!analyzeUrl.trim() && !analyzeText.trim())}
-          className="min-h-[44px] sm:min-h-[36px] w-full text-sm sm:text-xs"
-        >
-          {analyzing ? "Checking eligibility..." : "Check eligibility"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={analyzing || (!analyzeUrl.trim() && !analyzeText.trim())}
+            className="min-h-[44px] sm:min-h-[36px] flex-1 text-sm sm:text-xs"
+          >
+            {analyzing ? "Analyzing live..." : "Check eligibility"}
+          </Button>
+          {analyzing && onCancelStream ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onCancelStream}
+              className="min-h-[44px] sm:min-h-[36px]"
+            >
+              Cancel
+            </Button>
+          ) : null}
+        </div>
       </form>
+
+      {(analyzing || streamSteps.length > 0) && streamStatus !== "idle" ? (
+        <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3">
+          <LiveSteps
+            steps={
+              streamSteps.length > 0
+                ? streamSteps
+                : [{ id: "fetch", label: "Starting analysis...", status: "running" }]
+            }
+            variant="timeline"
+          />
+        </div>
+      ) : null}
+
+      {streamError ? (
+        <InlineStatus
+          variant="error"
+          title="Could not complete analysis"
+          message={streamError.message}
+        />
+      ) : null}
 
       {analysisResult ? (
         <div className="border-t border-[var(--border)] pt-4 space-y-3">

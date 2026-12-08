@@ -5,7 +5,7 @@ import { buildLogoutResponse } from "@/lib/auth/cookies";
 export async function POST(request: Request) {
     try {
         await logoutByRequest(request);
-        return buildLogoutResponse();
+        return buildLogoutResponse(request);
     } catch (error) {
         return errorResponse(error);
     }

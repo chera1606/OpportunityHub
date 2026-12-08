@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import { formatDateDisplay } from "@/lib/deadline-utils";
 import type { ApplicationPrepPack } from "@/lib/types/ai";
@@ -18,6 +19,7 @@ import {
   UI_TEXTAREA_CLASS,
 } from "@/components/ui/form-field";
 import { InlineStatus } from "@/components/ui/inline-status";
+import { LiveSteps } from "@/components/ui/live-steps";
 import { StatusPill } from "@/components/ui/status-pill";
 
 export function PipelinePrepSteps({
@@ -40,7 +42,9 @@ export function PipelinePrepSteps({
 }) {
   const [formText, setFormText] = useState("");
   const [mergeSteps, setMergeSteps] = useState(true);
-  const [preparing, setPreparing] = useState(false);
+  const [savingProfileInline, setSavingProfileInline] = useState(false);
+  const prepStream = useEventStream();
+  const preparing = prepStream.isStreaming || savingProfileInline;
   const [prepDraft, setPrepDraft] = useState<ApplicationPrepPack | null>(
     item.prepPack
   );
@@ -62,32 +66,34 @@ export function PipelinePrepSteps({
   );
 
   async function runPrepare() {
-    setPreparing(true);
-    try {
-      const data = await apiFetch<{ item: SavedOpportunityItem }>(
-        `/api/opportunities/saved/${encodeURIComponent(item.id)}/prepare`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            formText: formText.trim() || null,
-            appendChecklistSteps: mergeSteps,
-          }),
+    await prepStream.start({
+      url: `/api/opportunities/saved/${encodeURIComponent(item.id)}/prepare/stream`,
+      body: {
+        formText: formText.trim() || null,
+        appendChecklistSteps: mergeSteps,
+      },
+      onDone: async () => {
+        try {
+          const refreshed = await apiFetch<{ item: SavedOpportunityItem }>(
+            `/api/opportunities/saved/${encodeURIComponent(item.id)}`,
+            { method: "GET" }
+          );
+          onItemUpdated(refreshed.item);
+          setPrepDraft(refreshed.item.prepPack);
+          setApprovalChecked(refreshed.item.prepApproved);
+          onNotify(
+            "Application drafts prepared. Review every line before approving."
+          );
+        } catch (err) {
+          onNotify(
+            err instanceof BrowserApiError
+              ? err.message
+              : "Prepared drafts, but could not reload saved item.",
+            "error"
+          );
         }
-      );
-      onItemUpdated(data.item);
-      setPrepDraft(data.item.prepPack);
-      setApprovalChecked(data.item.prepApproved);
-      onNotify("Application drafts prepared. Review every line before approving.");
-    } catch (err) {
-      onNotify(
-        err instanceof BrowserApiError
-          ? err.message
-          : "Could not prepare drafts right now. Check the AI service and retry.",
-        "error"
-      );
-    } finally {
-      setPreparing(false);
-    }
+      },
+    });
   }
 
   async function saveMissingAndRegenerate() {
@@ -99,7 +105,7 @@ export function PipelinePrepSteps({
       onNotify("Enter at least one detail before updating.", "error");
       return;
     }
-    setPreparing(true);
+    setSavingProfileInline(true);
     try {
       await apiFetch("/api/profile", {
         method: "PUT",
@@ -108,6 +114,7 @@ export function PipelinePrepSteps({
       setMissingGithub("");
       setMissingLinkedin("");
       setMissingCv("");
+      setSavingProfileInline(false);
       await runPrepare();
     } catch (err) {
       onNotify(
@@ -116,7 +123,7 @@ export function PipelinePrepSteps({
           : "Could not save profile details.",
         "error"
       );
-      setPreparing(false);
+      setSavingProfileInline(false);
     }
   }
 
@@ -204,19 +211,59 @@ export function PipelinePrepSteps({
               Drafts use your confirmed profile, GitHub/LinkedIn links, and CV evidence.
             </p>
           </div>
-          <Button
-            variant={prep ? "secondary" : "primary"}
-            size="md"
-            disabled={busy || preparing}
-            onClick={() => void runPrepare()}
-          >
-            {preparing
-              ? "Preparing..."
-              : prep
-                ? "Regenerate"
-                : "Prepare application"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant={prep ? "secondary" : "primary"}
+              size="md"
+              disabled={busy || preparing}
+              onClick={() => void runPrepare()}
+            >
+              {preparing
+                ? "Preparing live..."
+                : prep
+                  ? "Regenerate"
+                  : "Prepare application"}
+            </Button>
+            {prepStream.isStreaming ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => prepStream.stop()}
+              >
+                Cancel
+              </Button>
+            ) : null}
+          </div>
         </div>
+
+        {prepStream.status === "error" && prepStream.error ? (
+          <InlineStatus
+            variant="error"
+            message={prepStream.error.message}
+            actionLabel="Retry"
+            onAction={() => void runPrepare()}
+          />
+        ) : null}
+
+        {prepStream.status !== "idle" &&
+        (prepStream.isStreaming || prepStream.steps.length > 0) ? (
+          <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3">
+            <LiveSteps
+              steps={
+                prepStream.steps.length > 0
+                  ? prepStream.steps
+                  : [
+                      {
+                        id: "preflight",
+                        label: "Checking eligibility & application channel...",
+                        status: "running",
+                      },
+                    ]
+              }
+              variant="timeline"
+            />
+          </div>
+        ) : null}
 
         <FormField
           label="Optional: paste application form questions"

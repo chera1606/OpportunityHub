@@ -66,7 +66,7 @@ export default function ProtectedLayout({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[var(--canvas)] text-sm text-[var(--ink-muted)]">
+        <div className="min-h-[100dvh] flex items-center justify-center bg-[var(--canvas)] text-sm text-[var(--ink-muted)]">
           Loading workspace...
         </div>
       }

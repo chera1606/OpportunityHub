@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import { formatDateDisplay, getDeadlineSummary } from "@/lib/deadline-utils";
 import {
@@ -50,7 +50,6 @@ export function PipelineBoard({
   initialItems: SavedOpportunityItem[];
   serverNowMs: number;
 }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [items, setItems] = useState<SavedOpportunityItem[]>(initialItems);
@@ -97,7 +96,7 @@ export function PipelineBoard({
       else next.set(k, v);
     }
     const qs = next.toString();
-    router.replace(qs ? `/pipeline?${qs}` : "/pipeline", { scroll: false });
+    window.history.replaceState(null, "", qs ? `/pipeline?${qs}` : "/pipeline");
   }
 
   function showToast(

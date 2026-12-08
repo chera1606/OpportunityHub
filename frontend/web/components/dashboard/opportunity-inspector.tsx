@@ -124,10 +124,10 @@ export function OpportunityInspector({
                 <Badge className="uppercase">{item.sourceName}</Badge>
               ) : null}
             </div>
-            <h3 className="text-lg font-semibold leading-snug text-[var(--ink)]">
+            <h3 className="text-lg font-semibold leading-snug text-[var(--ink)] text-balance wrap-anywhere">
               {item.title}
             </h3>
-            <p className="text-xs text-[var(--ink-secondary)]">
+            <p className="text-xs text-[var(--ink-secondary)] wrap-anywhere">
               <strong className="font-medium text-[var(--ink)]">
                 {item.organization}
               </strong>

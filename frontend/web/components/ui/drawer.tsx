@@ -50,25 +50,25 @@ export function Drawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/40"
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 transition-opacity duration-150"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
     >
       <div
-        className={`flex h-full w-full flex-col border-l border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] ${
+        className={`flex h-[100dvh] w-full flex-col border-l border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] shadow-[var(--shadow-overlay)] transition-transform duration-150 ${
           size === "lg" ? "max-w-2xl" : "max-w-xl"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-[var(--ink)] truncate">
+            <h2 className="text-base font-semibold text-[var(--ink)] text-balance wrap-anywhere">
               {title}
             </h2>
             {subtitle ? (
-              <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
+              <p className="mt-1 text-sm text-[var(--ink-secondary)] text-pretty wrap-anywhere">
                 {subtitle}
               </p>
             ) : null}
@@ -78,16 +78,16 @@ export function Drawer({
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="min-h-[44px] min-w-[44px] inline-flex shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             Esc
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom))]">{children}</div>
 
         {footer ? (
-          <div className="border-t border-[var(--border)] bg-[var(--surface-muted)] px-5 py-3.5">
+          <div className="border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 sm:px-6 pb-[calc(12px+env(safe-area-inset-bottom))]">
             {footer}
           </div>
         ) : null}

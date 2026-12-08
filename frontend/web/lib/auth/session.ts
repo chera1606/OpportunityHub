@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 
@@ -132,8 +133,10 @@ export async function authenticateRequest(request: Request): Promise<ActiveSessi
     return resolveSessionByToken(token);
 }
 
-export async function getServerCookieSession(): Promise<ActiveSession | null> {
-    const cookieStore = await cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value ?? null;
-    return resolveSessionByToken(token);
-}
+export const getServerCookieSession = cache(
+    async (): Promise<ActiveSession | null> => {
+        const cookieStore = await cookies();
+        const token = cookieStore.get(SESSION_COOKIE_NAME)?.value ?? null;
+        return resolveSessionByToken(token);
+    }
+);

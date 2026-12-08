@@ -2,8 +2,10 @@
 
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type {
+  DocumentsCenterResponse,
   ProfileEvidenceDto,
   UploadedDocumentDto,
 } from "@/lib/services/document-service";
@@ -26,6 +28,7 @@ import {
 } from "@/components/ui/form-field";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { ListRow } from "@/components/ui/list-row";
+import { LiveSteps } from "@/components/ui/live-steps";
 import { Section } from "@/components/ui/section";
 import { StatusPill } from "@/components/ui/status-pill";
 
@@ -48,7 +51,8 @@ export function ProfileDocumentsTab({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [documentKind, setDocumentKind] = useState<DocumentKind>("cv");
   const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const docStream = useEventStream();
+  const uploading = docStream.isStreaming;
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraftText, setEditDraftText] = useState("");
@@ -77,43 +81,34 @@ export function ProfileDocumentsTab({
       return;
     }
     setErrorMsg(null);
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-      formData.append("documentKind", documentKind);
-      const resp = await fetch("/api/profile/documents", {
-        method: "POST",
-        body: formData,
-      });
-      const body = (await resp.json()) as {
-        document?: UploadedDocumentDto;
-        evidences?: ProfileEvidenceDto[];
-        error?: string;
-      };
-      if (!resp.ok || !body.document) {
-        throw new Error(body.error || "Could not extract that document.");
-      }
-      const doc = body.document;
-      const newEvs = body.evidences ?? [];
-      onDocumentsChange([doc, ...documents.filter((d) => d.id !== doc.id)]);
-      const newIds = new Set(newEvs.map((item) => item.id));
-      onEvidencesChange([
-        ...newEvs,
-        ...evidences.filter((item) => !newIds.has(item.id)),
-      ]);
-      setSelectedFile(null);
-      onNotify(`Extracted ${newEvs.length} suggestion(s) from ${doc.fileName}.`);
-      router.refresh();
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Document extraction failed. Check file size/type and retry."
-      );
-    } finally {
-      setUploading(false);
-    }
+    const fileName = selectedFile.name;
+    const formData = new FormData();
+    formData.append("file", selectedFile);
+    formData.append("documentKind", documentKind);
+
+    await docStream.start({
+      url: "/api/profile/documents/stream",
+      body: formData,
+      onDone: async () => {
+        try {
+          const fresh = await apiFetch<DocumentsCenterResponse>(
+            "/api/profile/documents",
+            { method: "GET" }
+          );
+          onDocumentsChange(fresh.documents);
+          onEvidencesChange(fresh.evidences);
+          setSelectedFile(null);
+          onNotify(`Extracted evidence suggestions from ${fileName}.`);
+          router.refresh();
+        } catch (err) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : "Could not refresh extracted evidence."
+          );
+        }
+      },
+    });
   }
 
   async function confirmDeleteDoc() {
@@ -256,10 +251,49 @@ export function ProfileDocumentsTab({
                 className="min-h-[44px] sm:min-h-[34px]"
                 disabled={uploading || !selectedFile}
               >
-                {uploading ? "Extracting..." : "Extract suggestions"}
+                {uploading ? "Extracting live..." : "Extract suggestions"}
               </Button>
+              {uploading ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-[44px] sm:min-h-[34px]"
+                  onClick={() => docStream.stop()}
+                >
+                  Cancel
+                </Button>
+              ) : null}
             </div>
           </div>
+
+          {docStream.status === "error" && docStream.error ? (
+            <InlineStatus
+              variant="error"
+              message={docStream.error.message}
+              actionLabel={selectedFile ? "Retry" : undefined}
+              onAction={selectedFile ? () => void uploadSelectedFile() : undefined}
+            />
+          ) : null}
+
+          {docStream.status !== "idle" &&
+          (docStream.isStreaming || docStream.steps.length > 0) ? (
+            <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3">
+              <LiveSteps
+                steps={
+                  docStream.steps.length > 0
+                    ? docStream.steps
+                    : [
+                        {
+                          id: "parse",
+                          label: "Uploading and reading document pages...",
+                          status: "running",
+                        },
+                      ]
+                }
+                variant="timeline"
+              />
+            </div>
+          ) : null}
         </form>
       </Section>
 
