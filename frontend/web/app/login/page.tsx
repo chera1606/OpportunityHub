@@ -1,24 +1,69 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getServerCookieSession } from "@/lib/auth/session";
+import { sanitizeReturnTo } from "@/lib/auth/auth-validation";
 import { AuthForm } from "@/components/auth-form";
 
 export const metadata: Metadata = {
-  title: "Sign In · OpportunityHub",
+  title: "Sign in",
+  description:
+    "Sign in or create your OpportunityHub account to check eligibility and track applications.",
 };
 
-export default function LoginPage() {
+interface LoginSearchParams {
+  mode?: string;
+  returnTo?: string;
+  oauth_error?: string;
+  provider?: string;
+  reason?: string;
+}
+
+async function LoginGate({
+  searchParams,
+}: {
+  searchParams: Promise<LoginSearchParams>;
+}) {
+  const params = await searchParams;
+  const safeReturnTo = sanitizeReturnTo(params.returnTo);
+
+  const session = await getServerCookieSession();
+  if (session?.user) {
+    redirect(safeReturnTo);
+  }
+
+  const initialMode =
+    params.mode === "register" || params.mode === "signup"
+      ? "register"
+      : "login";
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-12 bg-[var(--canvas)] text-[var(--ink)]">
-      <Link
-        href="/"
-        className="mb-6 flex items-center gap-2 text-lg font-semibold tracking-tight text-[var(--ink)]"
-      >
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--accent)] text-xs font-bold text-[var(--accent-fg)]">
-          OH
-        </span>
-        OpportunityHub
-      </Link>
-      <AuthForm />
+    <AuthForm
+      initialMode={initialMode}
+      returnTo={safeReturnTo}
+      oauthError={params.oauth_error}
+      oauthProvider={params.provider || "Google"}
+      sessionExpired={params.reason === "expired"}
+    />
+  );
+}
+
+function LoginLoadingShell() {
+  return (
+    <div className="min-h-[100svh] flex items-center justify-center bg-[var(--canvas)] text-sm text-[var(--ink-muted)]">
+      Loading sign in...
     </div>
+  );
+}
+
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<LoginSearchParams>;
+}) {
+  return (
+    <Suspense fallback={<LoginLoadingShell />}>
+      <LoginGate searchParams={searchParams} />
+    </Suspense>
   );
 }
