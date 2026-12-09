@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorResponse, readOptionalJsonBody, requireAuth } from "@/lib/http";
+import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import {
   collectForUser,
   getCatalogRefreshStatus,
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireAuth(request);
+    enforceAiRateLimit(session.user.id, "heavy", "collect");
     const body = await readOptionalJsonBody<CollectBody>(request, {});
     const report = await collectForUser(
       session.user.id,

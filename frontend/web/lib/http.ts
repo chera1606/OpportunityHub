@@ -15,6 +15,18 @@ export class ServiceError extends Error {
     }
 }
 
+export class RateLimitError extends ServiceError {
+    public readonly retryAfterSeconds: number;
+    public readonly limit: number;
+
+    constructor(message: string, retryAfterSeconds: number, limit: number) {
+        super(429, message, "RATE_LIMITED");
+        this.name = "RateLimitError";
+        this.retryAfterSeconds = retryAfterSeconds;
+        this.limit = limit;
+    }
+}
+
 export async function requireAuth(request: Request): Promise<ActiveSession> {
     const session = await authenticateRequest(request);
     if (!session) {
@@ -48,6 +60,24 @@ export async function readOptionalJsonBody<T>(
 
 export function errorResponse(error: unknown): NextResponse {
     unstable_rethrow(error);
+
+    if (error instanceof RateLimitError) {
+        return NextResponse.json(
+            {
+                error: error.message,
+                code: error.code,
+                retryAfterSeconds: error.retryAfterSeconds,
+            },
+            {
+                status: 429,
+                headers: {
+                    "Retry-After": String(error.retryAfterSeconds),
+                    "X-RateLimit-Limit": String(error.limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            }
+        );
+    }
 
     if (error instanceof ServiceError) {
         return NextResponse.json(

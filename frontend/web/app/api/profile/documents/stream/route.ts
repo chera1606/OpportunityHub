@@ -1,10 +1,12 @@
 import { ServiceError, errorResponse, requireAuth } from "@/lib/http";
+import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import { createSseProxyResponse } from "@/lib/sse-proxy";
 import { prepareDocumentStreamForUser } from "@/lib/services/document-service";
 
 export async function POST(request: Request) {
   try {
     const session = await requireAuth(request);
+    enforceAiRateLimit(session.user.id, "heavy", "documents");
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("multipart/form-data")) {
       throw new ServiceError(

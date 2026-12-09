@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ServiceError, errorResponse, requireAuth } from "@/lib/http";
+import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import {
   listDocumentsAndEvidenceForUser,
   uploadAndExtractDocumentForUser,
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireAuth(request);
+    enforceAiRateLimit(session.user.id, "heavy", "documents");
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("multipart/form-data")) {
       throw new ServiceError(

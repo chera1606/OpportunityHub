@@ -1,4 +1,5 @@
 import { errorResponse, readOptionalJsonBody, requireAuth } from "@/lib/http";
+import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import { createSseProxyResponse } from "@/lib/sse-proxy";
 import { prepareCollectStreamForUser } from "@/lib/services/opportunity-service";
 import type { CollectionReport } from "@/lib/types/ai";
@@ -11,6 +12,7 @@ interface CollectBody {
 export async function POST(request: Request) {
   try {
     const session = await requireAuth(request);
+    enforceAiRateLimit(session.user.id, "heavy", "collect");
     const body = await readOptionalJsonBody<CollectBody>(request, {});
     const { upstream, finalizeOnDone } = await prepareCollectStreamForUser(
       session.user.id,

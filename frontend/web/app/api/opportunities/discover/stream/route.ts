@@ -1,4 +1,5 @@
 import { errorResponse, readOptionalJsonBody, requireAuth } from "@/lib/http";
+import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import { createSseProxyResponse } from "@/lib/sse-proxy";
 import { prepareDiscoverStreamForUser } from "@/lib/services/opportunity-service";
 
@@ -9,6 +10,7 @@ interface DiscoverBody {
 export async function POST(request: Request) {
   try {
     const session = await requireAuth(request);
+    enforceAiRateLimit(session.user.id, "heavy", "discover");
     const body = await readOptionalJsonBody<DiscoverBody>(request, {});
     const { upstream, onRecommendation, finalizeOnDone } =
       await prepareDiscoverStreamForUser(

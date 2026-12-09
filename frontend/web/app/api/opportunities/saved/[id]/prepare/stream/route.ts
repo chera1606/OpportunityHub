@@ -1,4 +1,5 @@
 import { errorResponse, readOptionalJsonBody, requireAuth } from "@/lib/http";
+import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import { createSseProxyResponse } from "@/lib/sse-proxy";
 import {
   prepareSavedOpportunityStream,
@@ -13,6 +14,7 @@ type RouteContext = {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const session = await requireAuth(request);
+    enforceAiRateLimit(session.user.id, "standard", "prepare");
     const { id } = await context.params;
     const body = await readOptionalJsonBody<PrepareSavedOpportunityInput>(
       request,
