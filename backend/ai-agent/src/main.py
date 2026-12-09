@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from src.collectors.pipeline import (
@@ -56,11 +56,17 @@ from src.services.url_analyzer import (
     preflight_url_or_text_input,
 )
 from src.tools.opportunity_search import default_vector_store, get_embedding
+from src.security.service_auth import verify_internal_service_token
 
 app = FastAPI(
     title="OpportunityHub AI Agent Service",
     description="Internal agentic microservice for opportunity extraction and candidate assessment.",
     version="1.0.0"
+)
+
+api_router = APIRouter(
+    prefix="/api/v1",
+    dependencies=[Depends(verify_internal_service_token)],
 )
 
 
@@ -152,7 +158,7 @@ def health_check():
     return {"status": "healthy", "service": "ai-agent"}
 
 
-@app.post("/api/v1/extract", response_model=OpportunitySchema)
+@api_router.post("/extract", response_model=OpportunitySchema)
 def extract_opportunity(request: ExtractionRequest):
     try:
         return extract_opportunity_from_text(request.raw_text)
@@ -162,7 +168,7 @@ def extract_opportunity(request: ExtractionRequest):
         raise HTTPException(status_code=500, detail=f"Extraction failed: {str(e)}")
 
 
-@app.post("/api/v1/assess", response_model=AssessmentResult)
+@api_router.post("/assess", response_model=AssessmentResult)
 def assess_candidate(request: AssessmentRequest):
     try:
         return assess_candidate_for_opportunity(
@@ -174,7 +180,7 @@ def assess_candidate(request: AssessmentRequest):
         raise HTTPException(status_code=500, detail=f"Assessment failed: {str(e)}")
 
 
-@app.post("/api/v1/discover", response_model=DiscoveryResult)
+@api_router.post("/discover", response_model=DiscoveryResult)
 def discover_opportunities(request: DiscoveryRequest):
     try:
         return discover_and_assess_opportunities(
@@ -187,7 +193,7 @@ def discover_opportunities(request: DiscoveryRequest):
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
 
 
-@app.post("/api/v1/discover/stream")
+@api_router.post("/discover/stream")
 async def stream_discover_opportunities(
     request: Request,
     payload: DiscoveryRequest,
@@ -204,7 +210,7 @@ async def stream_discover_opportunities(
     )
 
 
-@app.post("/api/v1/chat", response_model=ChatResponse)
+@api_router.post("/chat", response_model=ChatResponse)
 def chat_with_agent(request: ChatRequest):
     try:
         return handle_chat_turn(request)
@@ -214,7 +220,7 @@ def chat_with_agent(request: ChatRequest):
         raise HTTPException(status_code=500, detail=f"Chat turn failed: {str(e)}")
 
 
-@app.post("/api/v1/chat/stream")
+@api_router.post("/chat/stream")
 async def stream_chat_with_agent(request: Request, payload: ChatRequest):
     # Enforce guardrails BEFORE returning StreamingResponse so violations return JSON 4xx
     try:
@@ -231,13 +237,13 @@ async def stream_chat_with_agent(request: Request, payload: ChatRequest):
     )
 
 
-@app.delete("/api/v1/chat/{session_id}")
+@api_router.delete("/chat/{session_id}")
 def clear_chat_session(session_id: str):
     cleared = default_session_store.clear_session(session_id)
     return {"session_id": session_id, "cleared": cleared}
 
 
-@app.post("/api/v1/opportunities/ingest", response_model=IngestOpportunityResponse)
+@api_router.post("/opportunities/ingest", response_model=IngestOpportunityResponse)
 def ingest_opportunity(request: IngestOpportunityRequest):
     if request.opportunity is None and not (request.raw_text and request.raw_text.strip()):
         raise HTTPException(
@@ -266,12 +272,12 @@ def ingest_opportunity(request: IngestOpportunityRequest):
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
 
 
-@app.get("/api/v1/sources")
+@api_router.get("/sources")
 def list_builtin_sources():
     return {"sources": BUILTIN_SOURCE_CATALOG}
 
 
-@app.post("/api/v1/analyze", response_model=UrlAnalysisResponse)
+@api_router.post("/analyze", response_model=UrlAnalysisResponse)
 def analyze_opportunity(request: AnalyzeOpportunityRequest):
     try:
         return analyze_url_or_text(
@@ -287,7 +293,7 @@ def analyze_opportunity(request: AnalyzeOpportunityRequest):
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
 
-@app.post("/api/v1/analyze/stream")
+@api_router.post("/analyze/stream")
 async def stream_analyze_opportunity(
     request: Request,
     payload: AnalyzeOpportunityRequest,
@@ -344,7 +350,7 @@ def _build_collection_sources(request: CollectOpportunitiesRequest) -> list[Base
     return sources
 
 
-@app.post("/api/v1/collect", response_model=CollectionReport)
+@api_router.post("/collect", response_model=CollectionReport)
 def collect_opportunities(request: CollectOpportunitiesRequest):
     try:
         sources = _build_collection_sources(request)
@@ -358,7 +364,7 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
         raise HTTPException(status_code=500, detail=f"Collection failed: {str(e)}")
 
 
-@app.post("/api/v1/collect/stream")
+@api_router.post("/collect/stream")
 async def stream_collect_opportunities(
     request: Request,
     payload: CollectOpportunitiesRequest,
@@ -383,7 +389,7 @@ async def stream_collect_opportunities(
     )
 
 
-@app.get("/api/v1/opportunities")
+@api_router.get("/opportunities")
 def list_indexed_opportunities(user_id: Optional[str] = None):
     items = [
         opp
@@ -393,7 +399,7 @@ def list_indexed_opportunities(user_id: Optional[str] = None):
     return {"total": len(items), "opportunities": items}
 
 
-@app.post("/api/v1/prepare", response_model=ApplicationPrepPack)
+@api_router.post("/prepare", response_model=ApplicationPrepPack)
 def prepare_application(request: PrepareApplicationRequest):
     try:
         return prepare_application_pack(request)
@@ -407,7 +413,7 @@ def prepare_application(request: PrepareApplicationRequest):
         )
 
 
-@app.post("/api/v1/prepare/stream")
+@api_router.post("/prepare/stream")
 async def stream_prepare_application(
     request: Request,
     payload: PrepareApplicationRequest,
@@ -439,7 +445,7 @@ async def stream_prepare_application(
     )
 
 
-@app.post("/api/v1/documents/extract", response_model=ExtractedDocumentProfile)
+@api_router.post("/documents/extract", response_model=ExtractedDocumentProfile)
 def extract_document_profile(
     file: UploadFile = File(...),
     document_kind: DocumentKind = Form("cv"),
@@ -461,7 +467,7 @@ def extract_document_profile(
         )
 
 
-@app.post("/api/v1/documents/extract/stream")
+@api_router.post("/documents/extract/stream")
 async def stream_extract_document_profile(
     request: Request,
     file: UploadFile = File(...),
@@ -485,3 +491,6 @@ async def stream_extract_document_profile(
             cancel_event=cancel_event,
         ),
     )
+
+
+app.include_router(api_router)

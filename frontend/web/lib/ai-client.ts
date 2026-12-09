@@ -32,6 +32,11 @@ function getAiBaseUrl(): string {
     return baseUrl.replace(/\/+$/, "");
 }
 
+function getInternalServiceHeaders(): Record<string, string> {
+    const token = process.env.AI_INTERNAL_SERVICE_TOKEN?.trim();
+    return token ? { "X-Internal-Service-Token": token } : {};
+}
+
 async function parseErrorDetail(response: Response): Promise<{ message: string; rule?: string }> {
     try {
         const body = (await response.json()) as {
@@ -71,6 +76,7 @@ async function requestAi<T>(
             ...options,
             headers: {
                 "Content-Type": "application/json",
+                ...getInternalServiceHeaders(),
                 ...options.headers,
             },
             cache: "no-store",
@@ -219,7 +225,10 @@ async function openAiStream(
         : timeoutController.signal;
 
     const isFormData = typeof FormData !== "undefined" && payload instanceof FormData;
-    const headers: Record<string, string> = { Accept: "text/event-stream" };
+    const headers: Record<string, string> = {
+        Accept: "text/event-stream",
+        ...getInternalServiceHeaders(),
+    };
     if (!isFormData) {
         headers["Content-Type"] = "application/json";
     }
@@ -433,6 +442,7 @@ export async function extractDocumentProfile(params: {
     try {
         response = await fetch(url, {
             method: "POST",
+            headers: getInternalServiceHeaders(),
             body: form,
             cache: "no-store",
             signal: AbortSignal.timeout(90000),

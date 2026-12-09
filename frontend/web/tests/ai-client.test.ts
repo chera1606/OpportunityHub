@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AiServiceError, checkAiHealth, discoverOpportunities } from "@/lib/ai-client";
+import {
+  AiServiceError,
+  checkAiHealth,
+  discoverOpportunities,
+  streamDiscoverOpportunities,
+} from "@/lib/ai-client";
 import type { CandidateProfilePayload } from "@/lib/types/ai";
 
 const sampleCandidate: CandidateProfilePayload = {
@@ -20,6 +25,7 @@ function makeJsonResponse(body: unknown, status = 200): Response {
 describe("ai-client gateway", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete process.env.AI_INTERNAL_SERVICE_TOKEN;
   });
 
   it("returns parsed health status on 200 OK", async () => {
@@ -74,5 +80,35 @@ describe("ai-client gateway", () => {
       status: 504,
       message: "AI service request timed out.",
     });
+  });
+
+  it("attaches X-Internal-Service-Token header on JSON and stream requests when configured", async () => {
+    process.env.AI_INTERNAL_SERVICE_TOKEN = "secret-service-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          candidate_name: "Chera Test",
+          recommendations: [],
+          summary: "ok",
+          trace: { user_query: "", final_answer: "ok", steps: [] },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(new ReadableStream(), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await discoverOpportunities(sampleCandidate, 2);
+    await streamDiscoverOpportunities(sampleCandidate, 2);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const jsonHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    const streamHeaders = fetchMock.mock.calls[1]?.[1]?.headers as Record<string, string>;
+    expect(jsonHeaders["X-Internal-Service-Token"]).toBe("secret-service-token");
+    expect(streamHeaders["X-Internal-Service-Token"]).toBe("secret-service-token");
   });
 });
