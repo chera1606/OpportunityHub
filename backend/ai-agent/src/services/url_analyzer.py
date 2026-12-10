@@ -1,6 +1,4 @@
-import ipaddress
 import os
-import socket
 from pathlib import Path
 import threading
 import time
@@ -21,6 +19,8 @@ from src.collectors.sources import (
     normalize_telegram_post_url,
 )
 from src.guardrails.safety import GuardrailViolation, validate_scraped_text
+from src.services.gemini_client import generate_content_with_retry, get_gemini_client
+from src.security.url_guard import validate_public_url
 from src.schemas.assessment import AssessmentResult
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.profile import CandidateProfile
@@ -74,77 +74,6 @@ class UrlAnalysisResponse(BaseModel):
     opportunity: Optional[OpportunitySchema] = None
     assessment: Optional[AssessmentResult] = None
     indexed: bool = False
-
-
-def validate_public_url(
-    url: str,
-    resolver: Optional[Callable[[str], list[str]]] = None,
-) -> str:
-    """
-    Validates that a user-submitted URL uses http/https and does not resolve
-    to loopback, private LAN, or cloud metadata IP addresses (SSRF protection).
-    """
-    cleaned = url.strip()
-    if not cleaned:
-        raise GuardrailViolation("INVALID_URL", "URL cannot be empty.")
-
-    parsed = urlparse(cleaned)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise GuardrailViolation(
-            "INVALID_URL",
-            "Only valid http:// or https:// URLs are supported.",
-        )
-
-    hostname = parsed.hostname.lower()
-    if hostname in {"localhost"} or hostname.endswith((".local", ".internal")):
-        raise GuardrailViolation(
-            "SSRF_BLOCKED",
-            "Access to internal or loopback hostnames is blocked.",
-        )
-
-    stripped_host = hostname.strip("[]")
-    try:
-        literal_ip = ipaddress.ip_address(stripped_host)
-        resolved_ips = [str(literal_ip)]
-    except ValueError:
-        if resolver is not None:
-            resolved_ips = resolver(hostname)
-        else:
-            try:
-                addr_info = socket.getaddrinfo(hostname, None)
-                resolved_ips = [info[4][0] for info in addr_info if info[4]]
-            except socket.gaierror as exc:
-                raise GuardrailViolation(
-                    "INVALID_URL",
-                    f"Could not resolve hostname '{hostname}'.",
-                ) from exc
-
-    if not resolved_ips:
-        raise GuardrailViolation(
-            "INVALID_URL",
-            f"Hostname '{hostname}' returned no IP addresses.",
-        )
-
-    for ip_str in resolved_ips:
-        try:
-            ip_obj = ipaddress.ip_address(ip_str)
-        except ValueError as exc:
-            raise GuardrailViolation("INVALID_URL", "Invalid resolved IP address.") from exc
-
-        if (
-            ip_obj.is_private
-            or ip_obj.is_loopback
-            or ip_obj.is_link_local
-            or ip_obj.is_multicast
-            or ip_obj.is_reserved
-            or ip_obj.is_unspecified
-        ):
-            raise GuardrailViolation(
-                "SSRF_BLOCKED",
-                "Access to private, loopback, or metadata IP addresses is blocked.",
-            )
-
-    return cleaned
 
 
 def infer_source_name(url: Optional[str]) -> str:
@@ -329,8 +258,7 @@ def iter_analyze_url_or_text(
     if is_cancelled():
         return
 
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    client = get_gemini_client(client)
 
     t1 = time.perf_counter()
     yield StepEvent(
@@ -351,14 +279,15 @@ def iter_analyze_url_or_text(
         f"<UNTRUSTED_POSTING>\n{safe_text}\n</UNTRUSTED_POSTING>"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = generate_content_with_retry(
+        client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=PageOpportunityDetection,
             temperature=0.0,
         ),
+        cancel_event=cancel_event,
     )
 
     detection = PageOpportunityDetection.model_validate_json(response.text)
@@ -490,8 +419,7 @@ def analyze_url_or_text(
     safe_text = validate_scraped_text(analysis_text)
     source_name = infer_source_name(final_url)
 
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    client = get_gemini_client(client)
 
     prompt = (
         f"{EXTRACTION_SYSTEM_RULES}\n\n"
@@ -505,8 +433,8 @@ def analyze_url_or_text(
         f"<UNTRUSTED_POSTING>\n{safe_text}\n</UNTRUSTED_POSTING>"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = generate_content_with_retry(
+        client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
