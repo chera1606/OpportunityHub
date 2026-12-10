@@ -23,6 +23,7 @@ import {
   UI_SELECT_CLASS,
 } from "@/components/ui/form-field";
 import { InlineStatus } from "@/components/ui/inline-status";
+import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Switch } from "@/components/ui/switch";
 import { Toast } from "@/components/ui/toast";
@@ -227,19 +228,12 @@ export function SourcesManager({
 
   return (
     <div className="space-y-6">
-      {/* Studio Hero Header */}
-      <header className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
-            <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)]">
-              Feed Network
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              Connect public job boards, university RSS feeds, and public Telegram channels that power your Discover catalog.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <PageHeader
+        eyebrow="WHERE OPPORTUNITIES COME FROM"
+        title="Sources"
+        description="Connect public job boards, university RSS feeds, and public Telegram channels that power your Discover catalog."
+        action={
+          <>
             <Button
               variant="secondary"
               size="md"
@@ -253,34 +247,28 @@ export function SourcesManager({
               disabled={testingSync || activeCount === 0}
               onClick={() => void handleRetrySync()}
             >
-              {testingSync ? "Testing sources..." : "Test active sources"}
+              {testingSync ? "Syncing sources..." : "Sync sources"}
             </Button>
+          </>
+        }
+        below={
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill token="MATCHED" label={`${activeCount} Active`} />
+              <StatusPill token="EXPIRED" label={`${pausedCount} Paused`} />
+              {problemCount > 0 ? (
+                <StatusPill
+                  token="MISSING"
+                  label={`${problemCount} Needs attention`}
+                />
+              ) : null}
+            </div>
+            <span className="tabular-mono text-[11px] text-[var(--ink-muted)]">
+              {lastCheckedText}
+            </span>
           </div>
-        </div>
-
-        {/* Live Health Counter Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusPill
-              token="MATCHED"
-              label={`${activeCount} Active`}
-            />
-            <StatusPill
-              token="EXPIRED"
-              label={`${pausedCount} Paused`}
-            />
-            {problemCount > 0 ? (
-              <StatusPill
-                token="MISSING"
-                label={`${problemCount} Needs attention`}
-              />
-            ) : null}
-          </div>
-          <span className="tabular-mono text-[11px] text-[var(--ink-muted)]">
-            {lastCheckedText}
-          </span>
-        </div>
-      </header>
+        }
+      />
 
       {errorMsg ? (
         <InlineStatus variant="error" message={errorMsg} />
