@@ -3,6 +3,10 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { listDocumentsAndEvidenceForUser } from "@/lib/services/document-service";
+import {
+  isGmailOAuthConfigured,
+  listEmailAccountsForUser,
+} from "@/lib/services/email-account-service";
 import { getProfileForUser } from "@/lib/services/profile-service";
 import { ProfileWorkspace } from "@/components/profile-workspace";
 import { SkeletonRow } from "@/components/ui/skeleton";
@@ -14,7 +18,11 @@ export const metadata: Metadata = {
 export default async function ProfilePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ returnTo?: string }>;
+  searchParams?: Promise<{
+    returnTo?: string;
+    connected?: string;
+    oauth_error?: string;
+  }>;
 }) {
   const session = await getServerCookieSession();
   if (!session) {
@@ -29,9 +37,10 @@ export default async function ProfilePage({
       ? resolvedParams.returnTo
       : null;
 
-  const [profile, docCenter] = await Promise.all([
+  const [profile, docCenter, emailAccounts] = await Promise.all([
     getProfileForUser(session.user.id),
     listDocumentsAndEvidenceForUser(session.user.id),
+    listEmailAccountsForUser(session.user.id),
   ]);
 
   return (
@@ -42,6 +51,10 @@ export default async function ProfilePage({
           initialDocuments={docCenter.documents}
           initialEvidences={docCenter.evidences}
           returnTo={returnTo}
+          initialEmailAccounts={emailAccounts}
+          gmailConfigured={isGmailOAuthConfigured()}
+          gmailConnectedEmail={resolvedParams.connected ?? null}
+          gmailOauthError={resolvedParams.oauth_error ?? null}
         />
       </Suspense>
     </div>

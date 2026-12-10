@@ -52,10 +52,10 @@ export function CommandPalette({
         href: "/pipeline",
       },
       {
-        id: "command-center",
-        label: "Open Application Command Center",
-        hint: "/command-center",
-        href: "/command-center",
+        id: "gmail-settings",
+        label: "Email & Gmail Settings",
+        hint: "/profile?tab=preferences",
+        href: "/profile?tab=preferences",
       },
       {
         id: "chat",

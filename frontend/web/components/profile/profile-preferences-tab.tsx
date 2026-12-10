@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import type { EmailAccountDto } from "@/lib/email/types";
 import type { WorkAuthType, WorkAuthorizationRecord } from "@/lib/types/ai";
+import { GmailConnectionSection } from "@/components/profile/gmail-connection-section";
 import { WORK_AUTH_LABELS } from "@/components/profile/profile-helpers";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,11 +22,19 @@ export function ProfilePreferencesTab({
   cvText,
   onWorkAuthChange,
   onCvTextChange,
+  initialEmailAccounts = [],
+  gmailConfigured = false,
+  gmailConnectedEmail = null,
+  gmailOauthError = null,
 }: {
   workAuthorizations: WorkAuthorizationRecord[];
   cvText: string;
   onWorkAuthChange: (next: WorkAuthorizationRecord[]) => void;
   onCvTextChange: (next: string) => void;
+  initialEmailAccounts?: EmailAccountDto[];
+  gmailConfigured?: boolean;
+  gmailConnectedEmail?: string | null;
+  gmailOauthError?: string | null;
 }) {
   const [regionInput, setRegionInput] = useState("");
   const [authType, setAuthType] = useState<WorkAuthType>("citizen_or_pr");
@@ -171,6 +181,13 @@ export function ProfilePreferencesTab({
           />
         </FormField>
       </Section>
+
+      <GmailConnectionSection
+        initialAccounts={initialEmailAccounts}
+        gmailConfigured={gmailConfigured}
+        connectedEmail={gmailConnectedEmail}
+        oauthError={gmailOauthError}
+      />
     </div>
   );
 }

@@ -515,7 +515,7 @@ export function AppNav({
                     <span>Profile &amp; Verification</span>
                   </Link>
                   <Link
-                    href="/command-center"
+                    href="/profile?tab=preferences"
                     role="menuitem"
                     onClick={closeMenus}
                     className="flex items-center gap-2 rounded-[6px] px-2.5 py-2 text-[var(--ink)] hover:bg-[var(--surface-muted)]"
@@ -627,7 +627,7 @@ export function AppNav({
             <span>Profile &amp; Verification</span>
           </Link>
           <Link
-            href="/command-center"
+            href="/profile?tab=preferences"
             onClick={() => setMoreOpen(false)}
             className="flex items-center gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-4 py-3 font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
           >

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
+import type { EmailAccountDto } from "@/lib/email/types";
 import type {
   ProfileEvidenceDto,
   UploadedDocumentDto,
@@ -90,11 +91,19 @@ export function ProfileWorkspace({
   initialDocuments,
   initialEvidences,
   returnTo = null,
+  initialEmailAccounts = [],
+  gmailConfigured = false,
+  gmailConnectedEmail = null,
+  gmailOauthError = null,
 }: {
   initialProfile: CandidateProfileDto;
   initialDocuments: UploadedDocumentDto[];
   initialEvidences: ProfileEvidenceDto[];
   returnTo?: string | null;
+  initialEmailAccounts?: EmailAccountDto[];
+  gmailConfigured?: boolean;
+  gmailConnectedEmail?: string | null;
+  gmailOauthError?: string | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -354,6 +363,10 @@ export function ProfileWorkspace({
               setCvText(next);
               setDirty(true);
             }}
+            initialEmailAccounts={initialEmailAccounts}
+            gmailConfigured={gmailConfigured}
+            gmailConnectedEmail={gmailConnectedEmail}
+            gmailOauthError={gmailOauthError}
           />
           <ConnectedAccountsSection />
         </div>
