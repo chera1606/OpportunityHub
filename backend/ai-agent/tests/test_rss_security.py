@@ -4,6 +4,7 @@ import pytest
 from src.collectors.sources import RssFeedSource, TelegramChannelSource
 from src.guardrails.safety import GuardrailViolation
 from src.security.url_guard import fetch_public_text, safe_parse_xml, validate_public_url
+from src.services.url_analyzer import MAX_FETCH_BYTES, fetch_public_webpage_text
 
 
 def test_validate_public_url_blocks_private_ips_and_non_standard_ports():
@@ -80,3 +81,55 @@ def test_rss_and_telegram_sources_block_ssrf_urls():
     with pytest.raises(GuardrailViolation) as tg_exc:
         tg.fetch_posts()
     assert tg_exc.value.rule == "SSRF_BLOCKED"
+
+
+def test_fetch_public_text_pins_resolved_ip_and_sni_to_prevent_dns_rebinding():
+    seen_requests: list[tuple[str, str, object]] = []
+    dns_calls = 0
+
+    def flaky_resolver(host: str) -> list[str]:
+        nonlocal dns_calls
+        dns_calls += 1
+        # First lookup returns public IP; second would rebind to 127.0.0.1 if called again!
+        return ["93.184.216.34"] if dns_calls == 1 else ["127.0.0.1"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(
+            (
+                str(request.url),
+                request.headers.get("host", ""),
+                request.extensions.get("sni_hostname"),
+            )
+        )
+        return httpx.Response(200, text="<rss></rss>", headers={"content-type": "text/xml"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    final_url, _, body = fetch_public_text(
+        "https://jobs.example.com/feed.xml",
+        client=client,
+        resolver=flaky_resolver,
+        pin_dns=True,
+    )
+
+    assert dns_calls == 1
+    assert final_url == "https://jobs.example.com/feed.xml"
+    assert body == "<rss></rss>"
+    assert seen_requests == [
+        ("https://93.184.216.34/feed.xml", "jobs.example.com", "jobs.example.com")
+    ]
+
+
+def test_fetch_public_webpage_text_streams_and_caps_oversized_page():
+    oversized_html = ("<html><body><p>" + ("A" * (MAX_FETCH_BYTES + 50_000)) + "</p></body></html>").encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=oversized_html, headers={"content-type": "text/html"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    _, cleaned = fetch_public_webpage_text(
+        "https://jobs.example.com/role",
+        client=client,
+        resolver=lambda _: ["93.184.216.34"],
+        pin_dns=True,
+    )
+    assert len(cleaned) <= MAX_FETCH_BYTES

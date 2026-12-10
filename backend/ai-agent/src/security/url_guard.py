@@ -16,13 +16,14 @@ DEFAULT_MAX_REDIRECTS = 3
 _UNSAFE_XML_PATTERN = re.compile(r"<!\s*(DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
-def validate_public_url(
+def resolve_and_validate_public_url(
     url: str,
     resolver: Optional[Callable[[str], list[str]]] = None,
-) -> str:
+) -> tuple[str, str]:
     """
     Validates that a user-submitted URL uses http/https on standard ports (80/443)
     and does not resolve to loopback, private LAN, or cloud metadata IPs (SSRF defense).
+    Returns (cleaned_url, first_validated_ip) so callers can pin DNS and avoid TOCTOU.
     """
     cleaned = url.strip()
     if not cleaned:
@@ -95,7 +96,37 @@ def validate_public_url(
                 "Access to private, loopback, or metadata IP addresses is blocked.",
             )
 
+    return cleaned, resolved_ips[0]
+
+
+def validate_public_url(
+    url: str,
+    resolver: Optional[Callable[[str], list[str]]] = None,
+) -> str:
+    """Validates a public URL against SSRF rules and returns the cleaned URL."""
+    cleaned, _ = resolve_and_validate_public_url(url, resolver=resolver)
     return cleaned
+
+
+def build_pinned_request_target(
+    url: str,
+    pinned_ip: str,
+) -> tuple[str, dict[str, str], dict[str, object]]:
+    """
+    Rewrites a validated URL to connect directly to `pinned_ip` while preserving
+    the original `Host` header and TLS `sni_hostname` extension (prevents DNS rebinding).
+    """
+    parsed = urlparse(url)
+    formatted_ip = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    pinned_netloc = f"{formatted_ip}:{parsed.port}" if parsed.port else formatted_ip
+    pinned_url = parsed._replace(netloc=pinned_netloc).geturl()
+    extra_headers = {"Host": parsed.netloc} if parsed.netloc else {}
+    extensions: dict[str, object] = (
+        {"sni_hostname": parsed.hostname}
+        if parsed.scheme == "https" and parsed.hostname
+        else {}
+    )
+    return pinned_url, extra_headers, extensions
 
 
 def fetch_public_text(
@@ -107,15 +138,18 @@ def fetch_public_text(
     headers: Optional[dict[str, str]] = None,
     client: Optional[httpx.Client] = None,
     resolver: Optional[Callable[[str], list[str]]] = None,
+    pin_dns: Optional[bool] = None,
 ) -> tuple[str, str, str]:
     """
     Safely fetches a public text/HTML/XML resource with:
       - SSRF validation on the initial URL and every redirect hop
+      - DNS IP pinning in production to prevent DNS rebinding (TOCTOU)
       - Streaming response download capped at `max_bytes` to prevent OOM
     Returns (final_url, content_type, body_text).
     """
-    current_url = validate_public_url(url, resolver=resolver)
+    current_url, pinned_ip = resolve_and_validate_public_url(url, resolver=resolver)
     owns_client = client is None
+    should_pin_dns = (client is None) if pin_dns is None else pin_dns
     active_client = client or httpx.Client(
         timeout=timeout,
         follow_redirects=False,
@@ -124,10 +158,24 @@ def fetch_public_text(
 
     try:
         for _ in range(max_redirects + 1):
-            with active_client.stream("GET", current_url) as response:
+            if should_pin_dns:
+                target_url, pin_headers, extensions = build_pinned_request_target(
+                    current_url, pinned_ip
+                )
+            else:
+                target_url, pin_headers, extensions = current_url, {}, {}
+
+            with active_client.stream(
+                "GET",
+                target_url,
+                headers=pin_headers,
+                extensions=extensions,
+            ) as response:
                 if 300 <= response.status_code < 400 and response.headers.get("location"):
                     next_url = urljoin(current_url, response.headers["location"])
-                    current_url = validate_public_url(next_url, resolver=resolver)
+                    current_url, pinned_ip = resolve_and_validate_public_url(
+                        next_url, resolver=resolver
+                    )
                     continue
 
                 response.raise_for_status()
