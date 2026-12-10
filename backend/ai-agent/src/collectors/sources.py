@@ -4,12 +4,12 @@ from html.parser import HTMLParser
 import re
 from typing import Optional
 from urllib.parse import urlparse
-import xml.etree.ElementTree as ET
 
 import httpx
 from pydantic import BaseModel, Field
 
 from src.schemas.profile import CandidateProfile
+from src.security.url_guard import fetch_public_text, safe_parse_xml
 
 
 class RawOpportunityPost(BaseModel):
@@ -313,13 +313,11 @@ class RssFeedSource(BaseOpportunitySource):
         search_terms: Optional[list[str]] = None,
         categories: Optional[list[str]] = None,
     ) -> list[RawOpportunityPost]:
-        with httpx.Client(
+        _, _, xml_text = fetch_public_text(
+            self.feed_url,
             timeout=self.timeout,
             headers={"User-Agent": "OpportunityHub/1.0"},
-        ) as client:
-            resp = client.get(self.feed_url)
-            resp.raise_for_status()
-            xml_text = resp.text
+        )
 
         return self.parse_xml(xml_text, limit=limit, search_terms=search_terms)
 
@@ -333,7 +331,7 @@ class RssFeedSource(BaseOpportunitySource):
         limit: int = 5,
         search_terms: Optional[list[str]] = None,
     ) -> list[RawOpportunityPost]:
-        root = ET.fromstring(xml_text)
+        root = safe_parse_xml(xml_text)
         scored_posts: list[tuple[int, RawOpportunityPost]] = []
 
         rss_items = root.findall(".//item")
@@ -680,14 +678,11 @@ class TelegramChannelSource(BaseOpportunitySource):
         search_terms: Optional[list[str]] = None,
         categories: Optional[list[str]] = None,
     ) -> list[RawOpportunityPost]:
-        with httpx.Client(
+        _, _, html_text = fetch_public_text(
+            self.channel_url,
             timeout=self.timeout,
-            follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (compatible; OpportunityHub/1.0)"},
-        ) as client:
-            resp = client.get(self.channel_url)
-            resp.raise_for_status()
-            html_text = resp.text
+        )
 
         return self.parse_html(html_text, limit=limit, search_terms=search_terms)
 
