@@ -425,7 +425,7 @@ export function MatchCard({
             <Badge className="uppercase">{item.sourceName}</Badge>
           ) : null}
           {ruleProofSummary ? (
-            <Badge mono tone={missingRulesCount > 0 ? "dashed" : "default"}>
+            <Badge mono tone={missingRulesCount > 0 ? "dashed" : "neutral"}>
               {ruleProofSummary}
             </Badge>
           ) : null}
