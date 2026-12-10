@@ -152,4 +152,23 @@ describe("auth-service", () => {
     expect(deleteArg.where.tokenHash).toHaveLength(64);
     expect(deleteArg.where.tokenHash).not.toBe("raw-secret-token");
   });
+
+  it("rejects overly long passwords (>128 chars) before running scrypt", async () => {
+    const hugePassword = "a".repeat(200);
+    await expect(
+      registerUser({
+        email: "valid@example.com",
+        password: hugePassword,
+        name: "Test",
+      })
+    ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
+
+    await expect(
+      loginUser({
+        email: "valid@example.com",
+        password: hugePassword,
+      })
+    ).rejects.toMatchObject({ status: 401, code: "INVALID_CREDENTIALS" });
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+  });
 });

@@ -31,6 +31,8 @@ export interface AuthResult {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MIN_PASSWORD_LENGTH = 8;
+export const MAX_PASSWORD_LENGTH = 128;
 
 export function parseClientType(value: unknown): ClientType {
     if (value === "mobile" || value === "telegram") {
@@ -51,10 +53,17 @@ function normalizeEmail(raw: unknown): string {
 }
 
 function validatePassword(raw: unknown): string {
-    if (typeof raw !== "string" || raw.length < 8) {
+    if (typeof raw !== "string" || raw.length < MIN_PASSWORD_LENGTH) {
         throw new ServiceError(
             400,
             "Password must be at least 8 characters long.",
+            "VALIDATION_ERROR"
+        );
+    }
+    if (raw.length > MAX_PASSWORD_LENGTH) {
+        throw new ServiceError(
+            400,
+            `Password must be at most ${MAX_PASSWORD_LENGTH} characters long.`,
             "VALIDATION_ERROR"
         );
     }
@@ -122,6 +131,9 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
 
     if (!password) {
         throw new ServiceError(400, "Password is required.", "VALIDATION_ERROR");
+    }
+    if (password.length > MAX_PASSWORD_LENGTH) {
+        throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
     }
 
     const record = await prisma.user.findUnique({
