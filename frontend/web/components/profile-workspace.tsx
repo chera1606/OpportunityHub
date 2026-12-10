@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
@@ -18,6 +17,7 @@ import {
 import { ProfilePreferencesTab } from "@/components/profile/profile-preferences-tab";
 import { ConnectedAccountsSection } from "@/components/profile/connected-accounts-section";
 import { InlineStatus } from "@/components/ui/inline-status";
+import { PageHeader } from "@/components/ui/page-header";
 import { SaveBar } from "@/components/ui/save-bar";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Tabs } from "@/components/ui/tabs";
@@ -255,28 +255,14 @@ export function ProfileWorkspace({
 
   return (
     <div className="space-y-6">
-      {/* Studio Hero Card */}
-      <header className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        {returnTo ? (
-          <Link
-            href={returnTo}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
-          >
-            ← Return to opportunity
-          </Link>
-        ) : null}
-
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)]">
-              Profile &amp; Evidence Studio
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              {readiness.nextStep}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2">
+      <PageHeader
+        eyebrow="WHO YOU ARE"
+        title="Profile"
+        description={readiness.nextStep}
+        backHref={returnTo}
+        backLabel="Return to opportunity"
+        action={
+          <div className="flex items-center gap-3 shrink-0 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2">
             <ProfileReadinessRing percent={readiness.percent} />
             <div className="text-xs">
               <p className="font-semibold text-[var(--ink)]">
@@ -287,28 +273,28 @@ export function ProfileWorkspace({
               </p>
             </div>
           </div>
-        </div>
-
-        {/* 4 Interactive Readiness Checkpoints */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 border-t border-[var(--border)] pt-3">
-          {readiness.checkpoints.map((cp) => (
-            <button
-              key={cp.label}
-              type="button"
-              onClick={() => handleTabChange(cp.tab)}
-              className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-left text-xs hover:border-[var(--border-strong)] transition-colors"
-            >
-              <span className="truncate font-medium text-[var(--ink)]">
-                {cp.label}
-              </span>
-              <StatusPill
-                token={cp.ok ? "MATCHED" : "NEEDS_CONFIRMATION"}
-                label={cp.ok ? "Ready" : "Check"}
-              />
-            </button>
-          ))}
-        </div>
-      </header>
+        }
+        below={
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+            {readiness.checkpoints.map((cp) => (
+              <button
+                key={cp.label}
+                type="button"
+                onClick={() => handleTabChange(cp.tab)}
+                className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left text-xs hover:border-[var(--border-strong)] transition-colors"
+              >
+                <span className="truncate font-medium text-[var(--ink)]">
+                  {cp.label}
+                </span>
+                <StatusPill
+                  token={cp.ok ? "MATCHED" : "NEEDS_CONFIRMATION"}
+                  label={cp.ok ? "Ready" : "Check"}
+                />
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {errorMsg ? <InlineStatus variant="error" message={errorMsg} /> : null}
 
