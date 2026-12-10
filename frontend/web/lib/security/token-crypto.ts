@@ -10,6 +10,14 @@ const TOKEN_FORMAT_VERSION = "v1";
 const IV_BYTES = 12;
 const KEY_BYTES = 32;
 const DEV_FALLBACK_SEED = "opportunityhub-dev-token-encryption-key-change-in-prod";
+let devFallbackWarned = false;
+
+function isProductionRuntime(): boolean {
+  return (
+    process.env.NODE_ENV === "production" ||
+    process.env.APP_ENV?.trim().toLowerCase() === "production"
+  );
+}
 
 function resolveEncryptionKey(): Buffer {
   const configured = process.env.EMAIL_TOKEN_ENCRYPTION_KEY?.trim();
@@ -24,11 +32,18 @@ function resolveEncryptionKey(): Buffer {
     return createHash("sha256").update(configured, "utf8").digest();
   }
 
-  if (process.env.NODE_ENV === "production") {
+  if (isProductionRuntime()) {
     throw new ServiceError(
       500,
       "EMAIL_TOKEN_ENCRYPTION_KEY is required in production.",
       "EMAIL_ENCRYPTION_NOT_CONFIGURED"
+    );
+  }
+
+  if (!devFallbackWarned && process.env.NODE_ENV !== "test") {
+    devFallbackWarned = true;
+    console.warn(
+      "[security] EMAIL_TOKEN_ENCRYPTION_KEY is unset; using non-production fallback seed."
     );
   }
 

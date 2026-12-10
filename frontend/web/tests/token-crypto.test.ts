@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { decryptToken, encryptToken } from "@/lib/security/token-crypto";
 
 describe("token-crypto", () => {
   const originalKey = process.env.EMAIL_TOKEN_ENCRYPTION_KEY;
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (originalKey === undefined) {
       delete process.env.EMAIL_TOKEN_ENCRYPTION_KEY;
     } else {
@@ -40,6 +41,15 @@ describe("token-crypto", () => {
   it("rejects malformed token payloads", () => {
     expect(() => decryptToken("not-a-valid-token")).toThrow(
       "Stored token format is invalid."
+    );
+  });
+
+  it("fails closed in production when EMAIL_TOKEN_ENCRYPTION_KEY is missing", () => {
+    delete process.env.EMAIL_TOKEN_ENCRYPTION_KEY;
+    vi.stubEnv("NODE_ENV", "production");
+
+    expect(() => encryptToken("ya29.secret")).toThrow(
+      "EMAIL_TOKEN_ENCRYPTION_KEY is required in production."
     );
   });
 });
