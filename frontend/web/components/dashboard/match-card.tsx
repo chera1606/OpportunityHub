@@ -120,6 +120,31 @@ export function MatchCard({
     ? `Remote${item.location && item.location !== "Remote" ? ` (${item.location})` : ""}`
     : item.location || "On-site";
 
+  const allChecks = item.eligibility
+    ? [
+        ...item.eligibility.tier1_checks,
+        ...item.eligibility.tier2_checks,
+        ...item.eligibility.tier3_checks,
+      ]
+    : [];
+  const matchedRulesCount = allChecks.filter(
+    (c) => c.status === "MATCHED"
+  ).length;
+  const confirmRulesCount = allChecks.filter(
+    (c) => c.status === "NEEDS_CONFIRMATION" || c.status === "UNVERIFIED"
+  ).length;
+  const missingRulesCount = allChecks.filter(
+    (c) => c.status === "MISSING" || c.status === "CONFLICT"
+  ).length;
+  const ruleProofSummary =
+    allChecks.length === 0
+      ? null
+      : missingRulesCount > 0
+        ? `${missingRulesCount} blocker${missingRulesCount === 1 ? "" : "s"} · ${matchedRulesCount}/${allChecks.length} rules met`
+        : confirmRulesCount > 0
+          ? `${confirmRulesCount} detail${confirmRulesCount === 1 ? "" : "s"} to check · ${matchedRulesCount}/${allChecks.length} met`
+          : `${matchedRulesCount}/${allChecks.length} rules verified`;
+
   const footerActions = (
     <div
       className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3"
@@ -398,6 +423,11 @@ export function MatchCard({
           )}
           {item.sourceName ? (
             <Badge className="uppercase">{item.sourceName}</Badge>
+          ) : null}
+          {ruleProofSummary ? (
+            <Badge mono tone={missingRulesCount > 0 ? "dashed" : "default"}>
+              {ruleProofSummary}
+            </Badge>
           ) : null}
           {isOverridden ? <Badge tone="dashed">Shown</Badge> : null}
         </div>
