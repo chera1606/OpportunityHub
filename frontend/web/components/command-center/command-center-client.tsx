@@ -12,13 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
-export type CommandCenterTab =
-  | "overview"
-  | "inbox"
-  | "actions"
-  | "interviews"
-  | "insights"
-  | "settings";
+export type CommandCenterTab = "overview" | "settings";
 
 export interface CommandCenterSummary {
   totalSaved: number;
@@ -30,10 +24,6 @@ export interface CommandCenterSummary {
 
 const TABS: Array<{ id: CommandCenterTab; label: string }> = [
   { id: "overview", label: "Overview" },
-  { id: "inbox", label: "Communication Inbox" },
-  { id: "actions", label: "Action Center" },
-  { id: "interviews", label: "Interviews & Reminders" },
-  { id: "insights", label: "Application Insights" },
   { id: "settings", label: "Email Settings" },
 ];
 
@@ -53,7 +43,7 @@ function formatTimestamp(iso: string | null): string {
 function statusBadgeClasses(status: EmailAccountDto["connectionStatus"]): string {
   switch (status) {
     case "connected":
-      return "border-[var(--status-eligible-border)] bg-[var(--status-eligible-bg)] text-[var(--status-eligible-fg)]";
+      return "border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]";
     case "expired":
     case "revoked":
     case "error":
@@ -322,91 +312,36 @@ export function CommandCenterClient({
             </Card>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card className="p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[var(--ink)]">
-                  Next Actions
-                </h2>
-                <Link
-                  href="/pipeline"
-                  className="text-xs font-medium text-[var(--accent)] hover:underline"
-                >
-                  Open Pipeline
-                </Link>
-              </div>
-              {!activeAccount ? (
-                <EmptyState
-                  title="Connect Gmail to activate follow-up tracking"
-                  description="Link your Gmail account in Email Settings so OpportunityHub can monitor application replies, detect interview invites, and prepare response drafts."
-                  actionLabel="Go to Email Settings"
-                  onAction={() => selectTab("settings")}
-                />
-              ) : (
-                <EmptyState
-                  title="No pending communication tasks yet"
-                  description="Your Gmail account is connected. Incremental email synchronization and AI classification will populate tasks here in the next phase."
-                />
-              )}
-            </Card>
-
-            <Card className="p-5 space-y-3">
+          <Card className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1">
               <h2 className="text-sm font-semibold text-[var(--ink)]">
-                Latest Activity Timeline
+                {activeAccount
+                  ? `Gmail connected: ${activeAccount.emailAddress}`
+                  : "Connect Gmail for reply tracking"}
               </h2>
-              <EmptyState
-                title="No synced email events yet"
-                description={
-                  summary.totalSaved === 0
-                    ? "Save and submit opportunities in your Pipeline first, then connect Gmail to see employer responses on your timeline."
-                    : "Synced employer confirmations, assessments, interview invites, and rejections will appear here chronologically."
-                }
-              />
-            </Card>
-          </div>
+              <p className="text-xs text-[var(--ink-secondary)]">
+                {activeAccount
+                  ? "Your Gmail connection is active. Manage or verify it in Email Settings, or update your applications in Pipeline."
+                  : "Link your Gmail account in Email Settings to prepare for employer reply tracking, or manage applications directly in Pipeline."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/pipeline"
+                className="inline-flex min-h-[36px] items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+              >
+                Open Pipeline
+              </Link>
+              <Button
+                variant={activeAccount ? "secondary" : "primary"}
+                size="sm"
+                onClick={() => selectTab("settings")}
+              >
+                {activeAccount ? "Manage Gmail" : "Go to Email Settings"}
+              </Button>
+            </div>
+          </Card>
         </div>
-      ) : null}
-
-      {activeTab === "inbox" ? (
-        <Card className="p-6">
-          <EmptyState
-            title="Communication Inbox"
-            description={
-              activeAccount
-                ? `Connected to ${activeAccount.emailAddress}. Incremental Gmail message synchronization (Phase 2) will display application-related threads here.`
-                : "Connect a Gmail account in Email Settings to view application-related employer emails here."
-            }
-            actionLabel={!activeAccount ? "Connect Gmail" : undefined}
-            onAction={!activeAccount ? () => selectTab("settings") : undefined}
-          />
-        </Card>
-      ) : null}
-
-      {activeTab === "actions" ? (
-        <Card className="p-6">
-          <EmptyState
-            title="Action Center"
-            description="Pending employer requests, unmatched email reviews, and AI-prepared response drafts requiring your approval will appear here."
-          />
-        </Card>
-      ) : null}
-
-      {activeTab === "interviews" ? (
-        <Card className="p-6">
-          <EmptyState
-            title="Interviews & Reminders"
-            description="Extracted interview schedules, meeting links, response deadlines, and follow-up reminders will appear here."
-          />
-        </Card>
-      ) : null}
-
-      {activeTab === "insights" ? (
-        <Card className="p-6">
-          <EmptyState
-            title="Application Insights"
-            description="Response rates, rejection feedback summaries, and stage conversion metrics across your real applications will appear here as data accumulates."
-          />
-        </Card>
       ) : null}
 
       {activeTab === "settings" ? (
@@ -434,8 +369,8 @@ export function CommandCenterClient({
             {!gmailConfigured ? (
               <InlineStatus
                 variant="info"
-                title="Google OAuth not configured"
-                message="Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URI in frontend/web/.env to enable Gmail connection."
+                title="Gmail connection unavailable"
+                message="Gmail sign-in is not enabled on this server yet. Contact your workspace administrator if you need email tracking enabled."
               />
             ) : null}
           </Card>

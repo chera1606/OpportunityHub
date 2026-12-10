@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -9,6 +10,10 @@ import {
   CommandCenterClient,
   type CommandCenterSummary,
 } from "@/components/command-center/command-center-client";
+
+export const metadata: Metadata = {
+  title: "Command Center · OpportunityHub",
+};
 
 export default async function CommandCenterPage() {
   const session = await getServerCookieSession();
