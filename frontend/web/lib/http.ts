@@ -2,6 +2,7 @@ import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
 import { AiServiceError } from "@/lib/ai-client";
 import { authenticateRequest, type ActiveSession } from "@/lib/auth/session";
+import { assertSameOriginForCookieMutation } from "@/lib/security/csrf";
 
 export class ServiceError extends Error {
     public readonly status: number;
@@ -32,6 +33,7 @@ export async function requireAuth(request: Request): Promise<ActiveSession> {
     if (!session) {
         throw new ServiceError(401, "Authentication required.", "UNAUTHORIZED");
     }
+    assertSameOriginForCookieMutation(request);
     return session;
 }
 
