@@ -33,6 +33,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { UI_SELECT_CLASS } from "@/components/ui/form-field";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { ListRow } from "@/components/ui/list-row";
+import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Tabs } from "@/components/ui/tabs";
 import { Toast, type ToastAction } from "@/components/ui/toast";
@@ -278,18 +279,11 @@ export function PipelineBoard({
 
   return (
     <div className="space-y-5">
-      {/* Editorial Hero + Funnel Progress Header */}
-      <header className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
-            <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)]">
-              Application Launchpad
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              Prepare evidence-grounded drafts, complete checklists, and submit with confidence.
-            </p>
-          </div>
-
+      <PageHeader
+        eyebrow="PREPARE & TRACK"
+        title="Pipeline"
+        description="Prepare evidence-grounded drafts, complete checklists, and track every deadline."
+        action={
           <Button
             variant="primary"
             size="md"
@@ -297,50 +291,51 @@ export function PipelineBoard({
           >
             + Add opportunity
           </Button>
-        </div>
-
-        {items.length > 0 ? (
-          <div className="space-y-1.5 pt-1">
-            <div className="flex h-2 w-full overflow-hidden rounded-[6px] bg-[var(--surface-subtle)]">
-              {discoveredCount > 0 ? (
-                <div
-                  style={{ width: `${discPct}%` }}
-                  className="bg-[var(--ink-muted)]/45 transition-all"
-                  title={`Discovered: ${discoveredCount}`}
-                />
-              ) : null}
-              {readyCount > 0 ? (
-                <div
-                  style={{ width: `${readyPct}%` }}
-                  className="bg-[var(--status-confirm-fg)]/75 transition-all"
-                  title={`Ready: ${readyCount}`}
-                />
-              ) : null}
-              {submittedCount > 0 ? (
-                <div
-                  style={{ width: `${subPct}%` }}
-                  className="bg-[var(--accent)] transition-all"
-                  title={`Submitted: ${submittedCount}`}
-                />
-              ) : null}
+        }
+        below={
+          items.length > 0 ? (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex h-2 w-full overflow-hidden rounded-[6px] bg-[var(--surface-subtle)]">
+                {discoveredCount > 0 ? (
+                  <div
+                    style={{ width: `${discPct}%` }}
+                    className="bg-[var(--ink-muted)]/45 transition-all"
+                    title={`Discovered: ${discoveredCount}`}
+                  />
+                ) : null}
+                {readyCount > 0 ? (
+                  <div
+                    style={{ width: `${readyPct}%` }}
+                    className="bg-[var(--status-confirm-fg)]/75 transition-all"
+                    title={`Ready: ${readyCount}`}
+                  />
+                ) : null}
+                {submittedCount > 0 ? (
+                  <div
+                    style={{ width: `${subPct}%` }}
+                    className="bg-[var(--accent)] transition-all"
+                    title={`Submitted: ${submittedCount}`}
+                  />
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] text-[var(--ink-secondary)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-[4px] bg-[var(--ink-muted)]/45" />
+                  Discovered <strong className="tabular-mono text-[var(--ink)]">{discoveredCount}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-[4px] bg-[var(--status-confirm-fg)]/75" />
+                  Ready to submit <strong className="tabular-mono text-[var(--ink)]">{readyCount}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-[4px] bg-[var(--accent)]" />
+                  Submitted <strong className="tabular-mono text-[var(--ink)]">{submittedCount}</strong>
+                </span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-4 text-[11px] text-[var(--ink-secondary)]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[4px] bg-[var(--ink-muted)]/45" />
-                Discovered <strong className="tabular-mono text-[var(--ink)]">{discoveredCount}</strong>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[4px] bg-[var(--status-confirm-fg)]/75" />
-                Ready to submit <strong className="tabular-mono text-[var(--ink)]">{readyCount}</strong>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[4px] bg-[var(--accent)]" />
-                Submitted <strong className="tabular-mono text-[var(--ink)]">{submittedCount}</strong>
-              </span>
-            </div>
-          </div>
-        ) : null}
-      </header>
+          ) : null
+        }
+      />
 
       {errorMsg ? (
         <InlineStatus
