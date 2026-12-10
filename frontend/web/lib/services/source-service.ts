@@ -118,9 +118,12 @@ function validateCustomSourceUrl(rawUrl: unknown): string {
   const host = parsed.hostname.toLowerCase();
   if (
     host === "localhost" ||
+    host === "0.0.0.0" ||
     host === "127.0.0.1" ||
     host === "::1" ||
+    host === "[::1]" ||
     host.startsWith("10.") ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
     host.startsWith("192.168.") ||
     host.startsWith("169.254.") ||
     host.endsWith(".local") ||
@@ -129,6 +132,14 @@ function validateCustomSourceUrl(rawUrl: unknown): string {
     throw new ServiceError(
       400,
       "Internal or loopback URLs are not permitted.",
+      "SSRF_BLOCKED"
+    );
+  }
+
+  if (parsed.port && parsed.port !== "80" && parsed.port !== "443") {
+    throw new ServiceError(
+      400,
+      "Only standard HTTP/HTTPS ports (80, 443) are permitted.",
       "SSRF_BLOCKED"
     );
   }
