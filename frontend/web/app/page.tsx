@@ -133,19 +133,13 @@ export default function HomePage() {
             aria-label="Primary"
             className="hidden md:flex items-center gap-6 text-sm text-[var(--ink-secondary)]"
           >
-            <ReadingProgressBar />
-
-      <a href="#how-it-works" className="hover:text-[var(--ink)]">
+            <a href="#how-it-works" className="hover:text-[var(--ink)]">
               How it works
             </a>
-            <ReadingProgressBar />
-
-      <a href="#features" className="hover:text-[var(--ink)]">
+            <a href="#features" className="hover:text-[var(--ink)]">
               Features
             </a>
-            <ReadingProgressBar />
-
-      <a href="#faq" className="hover:text-[var(--ink)]">
+            <a href="#faq" className="hover:text-[var(--ink)]">
               FAQ
             </a>
           </nav>
@@ -195,9 +189,7 @@ export default function HomePage() {
                   >
                     <AuthAwareProfileCta label="Build my profile" />
                   </Suspense>
-                  <ReadingProgressBar />
-
-      <a
+                  <a
                     href="#how-it-works"
                     className="min-h-[44px] inline-flex items-center text-sm font-medium text-[var(--ink)] underline underline-offset-4 hover:text-[var(--accent)] transition-colors duration-150"
                   >
