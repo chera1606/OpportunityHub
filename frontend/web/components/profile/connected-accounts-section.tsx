@@ -75,22 +75,19 @@ export function ConnectedAccountsSection({
                 >
                   Disconnect
                 </Button>
-              ) : (
+              ) : provider.enabled ? (
                 <Button
                   variant="secondary"
                   size="sm"
-                  aria-disabled={!provider.enabled}
                   onClick={() => {
-                    if (!provider.enabled) {
-                      setFeedback(
-                        `Connecting ${provider.providerName} is coming soon.`
-                      );
-                    }
+                    setFeedback(
+                      `Use the ${provider.providerName} button on sign-in to link your account.`
+                    );
                   }}
                 >
                   Connect
                 </Button>
-              )}
+              ) : null}
             </div>
           );
         })}
