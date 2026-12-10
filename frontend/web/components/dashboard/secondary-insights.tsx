@@ -123,7 +123,7 @@ export function SecondaryInsights({ data }: { data: DashboardSecondaryData }) {
         </div>
         {data.topSkillGaps.length === 0 ? (
           <p className="py-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
-            Run <strong className="text-[var(--ink)]">Find For Me</strong> to
+            Run <strong className="text-[var(--ink)]">Find matches</strong> to
             reveal recurring missing skills across live postings.
           </p>
         ) : (

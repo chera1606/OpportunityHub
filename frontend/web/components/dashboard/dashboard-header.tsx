@@ -210,8 +210,8 @@ export function DashboardHeader({
               type="button"
               onClick={onCollect}
               disabled={collecting || profileIncomplete || activeSourcesCount === 0}
-              aria-label="Refresh feeds"
-              title="Refresh feeds"
+              aria-label="Sync sources"
+              title="Sync sources"
               className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
             >
               <svg
@@ -255,7 +255,7 @@ export function DashboardHeader({
             disabled={discovering || profileIncomplete}
             className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-4"
           >
-            <span>{discovering ? "Finding jobs..." : "Find jobs for me"}</span>
+            <span>{discovering ? "Finding matches..." : "Find matches"}</span>
           </Button>
 
           <div className="relative">
@@ -291,7 +291,7 @@ export function DashboardHeader({
                   }}
                   className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] disabled:opacity-50"
                 >
-                  {collecting ? "Refreshing feeds..." : "Refresh feeds"}
+                  {collecting ? "Syncing sources..." : "Sync sources"}
                 </button>
                 <button
                   type="button"
