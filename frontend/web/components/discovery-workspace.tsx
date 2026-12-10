@@ -55,10 +55,7 @@ import { LiveRunPanel } from "@/components/dashboard/live-run-panel";
 import { MatchCard } from "@/components/dashboard/match-card";
 import { OpportunityInspector } from "@/components/dashboard/opportunity-inspector";
 import { RestrictedTray } from "@/components/dashboard/restricted-tray";
-import {
-  SecondaryInsights,
-  ShortcutsDialog,
-} from "@/components/dashboard/secondary-insights";
+import { ShortcutsDialog } from "@/components/dashboard/secondary-insights";
 import { SkeletonCards } from "@/components/dashboard/skeleton-cards";
 import type {
   DashboardOpportunityItem,
@@ -75,7 +72,6 @@ export function DiscoveryWorkspace({
   initialOverrideIds = [],
   initialItems = [],
   savedSummary = { discovered: 0, ready: 0, submitted: 0, urgentDeadlines: 0 },
-  initialDeadlines = [],
   pendingCvSuggestions = 0,
   initialCatalogMeta,
 }: {
@@ -340,29 +336,6 @@ export function DiscoveryWorkspace({
     }
     return { percent, hint };
   }, [profile, pendingCvSuggestions]);
-
-  const realSkillGaps = useMemo(() => {
-    const counts = new Map<string, { count: number; roles: Set<string> }>();
-    for (const item of forMeItems) {
-      for (const skill of item.missingSkills) {
-        const clean = skill.trim();
-        if (!clean) continue;
-        const entry = counts.get(clean) ?? { count: 0, roles: new Set() };
-        entry.count += 1;
-        if (item.opportunityType) entry.roles.add(item.opportunityType);
-        counts.set(clean, entry);
-      }
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1].count - a[1].count)
-      .slice(0, 3)
-      .map(([skill, meta]) => ({
-        skill,
-        missingCount: meta.count,
-        targetRoles:
-          Array.from(meta.roles).slice(0, 2).join(", ") || "Matched roles",
-      }));
-  }, [forMeItems]);
 
   async function handleDiscover() {
     setErrorInfo(null);
@@ -701,23 +674,6 @@ export function DiscoveryWorkspace({
     onOpenShortcuts: () => setShortcutsOpen(true),
     searchInputRef,
   });
-
-  const savedCount = Object.keys(savedByKey).length;
-  const secondaryData = {
-    upcomingDeadlines: initialDeadlines,
-    topSkillGaps: realSkillGaps,
-    pipelineSnapshot: {
-      discovered: savedSummary.discovered || savedCount,
-      ready: savedSummary.ready,
-      submitted: savedSummary.submitted,
-      nextActionLabel:
-        savedSummary.urgentDeadlines > 0
-          ? `${savedSummary.urgentDeadlines} saved deadline(s) closing within 7 days`
-          : savedCount > 0
-            ? "Open any saved role in Pipeline to prepare checklists & drafts."
-            : "Save matches to build checklists & tailored drafts in Pipeline.",
-    },
-  };
 
   const analyzedItem = analysisResult
     ? analysisToDashboardItem(analysisResult)
@@ -1097,8 +1053,6 @@ export function DiscoveryWorkspace({
           />
         </aside>
       </div>
-
-      <SecondaryInsights data={secondaryData} />
 
       <Drawer
         open={mobileInspectorOpen}
