@@ -1,10 +1,12 @@
+import type { DeadlineUrgency } from "@/lib/deadline-utils";
+
 export interface TodayDeadlineItem {
   id: string;
   title: string;
   organization: string;
   deadline: string;
   daysLeft: number | null;
-  urgency: "overdue" | "urgent" | "upcoming" | "rolling";
+  urgency: DeadlineUrgency;
   status: string;
 }
 

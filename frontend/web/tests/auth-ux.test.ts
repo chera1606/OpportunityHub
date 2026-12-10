@@ -18,10 +18,10 @@ describe("auth-validation", () => {
     expect(sanitizeReturnTo("/pipeline?kpi=closing_soon")).toBe(
       "/pipeline?kpi=closing_soon"
     );
-    expect(sanitizeReturnTo("https://evil.example/phish")).toBe("/dashboard");
-    expect(sanitizeReturnTo("//evil.example")).toBe("/dashboard");
-    expect(sanitizeReturnTo("/\\evil")).toBe("/dashboard");
-    expect(sanitizeReturnTo(undefined)).toBe("/dashboard");
+    expect(sanitizeReturnTo("https://evil.example/phish")).toBe("/today");
+    expect(sanitizeReturnTo("//evil.example")).toBe("/today");
+    expect(sanitizeReturnTo("/\\evil")).toBe("/today");
+    expect(sanitizeReturnTo(undefined)).toBe("/today");
   });
 
   it("validates name, email, and 8-char password rules matching backend", () => {
@@ -110,7 +110,7 @@ describe("social-providers", () => {
       "/api/auth/oauth/google/start?returnTo=%2Fprofile"
     );
     expect(buildSocialStartUrl(google, "https://evil.com")).toBe(
-      "/api/auth/oauth/google/start?returnTo=%2Fdashboard"
+      "/api/auth/oauth/google/start?returnTo=%2Ftoday"
     );
   });
 

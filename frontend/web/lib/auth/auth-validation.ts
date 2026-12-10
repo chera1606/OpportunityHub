@@ -2,7 +2,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function sanitizeReturnTo(raw: string | null | undefined): string {
   if (!raw || typeof raw !== "string") {
-    return "/dashboard";
+    return "/today";
   }
   const trimmed = raw.trim();
   if (
@@ -11,7 +11,7 @@ export function sanitizeReturnTo(raw: string | null | undefined): string {
     trimmed.startsWith("/\\") ||
     trimmed.includes("\\")
   ) {
-    return "/dashboard";
+    return "/today";
   }
   return trimmed;
 }
