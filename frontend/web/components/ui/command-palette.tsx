@@ -28,6 +28,12 @@ export function CommandPalette({
   const actions = useMemo<CommandPaletteAction[]>(
     () => [
       {
+        id: "today",
+        label: "Go to Today briefing",
+        hint: "/today",
+        href: "/today",
+      },
+      {
         id: "discover",
         label: "Go to Discover matches",
         hint: "/dashboard",

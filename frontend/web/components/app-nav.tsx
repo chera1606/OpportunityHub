@@ -15,6 +15,7 @@ import type { AuthUser } from "@/lib/auth/session";
 import { formatDateDisplay } from "@/lib/deadline-utils";
 import {
   CHORD_SHORTCUTS,
+  MOBILE_BAR_KEYS,
   PRIMARY_NAV_ITEMS,
   ROUTE_TITLES,
   type NavKey,
@@ -247,7 +248,7 @@ export function AppNav({
           {/* Left: Brand + Primary Navigation (md+) */}
           <div className="flex items-center gap-4 lg:gap-6 min-w-0">
             <Link
-              href="/dashboard"
+              href="/today"
               title="OpportunityHub"
               className="flex items-center gap-2 shrink-0 rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
@@ -436,12 +437,16 @@ export function AppNav({
                       <kbd className="font-mono text-[var(--ink)]">Ctrl K</kbd>
                     </div>
                     <div className="flex justify-between text-[11px] text-[var(--ink-secondary)]">
-                      <span>Go to Discover / Pipeline</span>
-                      <kbd className="font-mono text-[var(--ink)]">G D / P</kbd>
+                      <span>Go to Today / Discover</span>
+                      <kbd className="font-mono text-[var(--ink)]">G T / D</kbd>
                     </div>
                     <div className="flex justify-between text-[11px] text-[var(--ink-secondary)]">
-                      <span>Go to Sources / Advisor</span>
-                      <kbd className="font-mono text-[var(--ink)]">G S / A</kbd>
+                      <span>Go to Pipeline / Sources</span>
+                      <kbd className="font-mono text-[var(--ink)]">G P / S</kbd>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-[var(--ink-secondary)]">
+                      <span>Go to Advisor / Profile</span>
+                      <kbd className="font-mono text-[var(--ink)]">G A / U</kbd>
                     </div>
                   </div>
                 </div>
@@ -548,7 +553,9 @@ export function AppNav({
         className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 h-16 px-1">
-          {PRIMARY_NAV_ITEMS.map((item) => {
+          {PRIMARY_NAV_ITEMS.filter((item) =>
+            MOBILE_BAR_KEYS.includes(item.key)
+          ).map((item) => {
             const active = pathname === item.href;
             const badge = getBadge(item.key);
             return (
@@ -582,7 +589,9 @@ export function AppNav({
             onClick={() => setMoreOpen(true)}
             aria-label="More navigation and settings"
             className={`relative flex flex-col items-center justify-center gap-1 min-h-[44px] min-w-0 rounded-[8px] px-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-              pathname === "/profile" || pathname === "/command-center"
+              pathname === "/sources" ||
+              pathname === "/profile" ||
+              pathname === "/command-center"
                 ? "text-[var(--accent)] font-semibold"
                 : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
             }`}
@@ -601,6 +610,14 @@ export function AppNav({
         subtitle={user.email}
       >
         <div className="space-y-2 text-sm">
+          <Link
+            href="/sources"
+            onClick={() => setMoreOpen(false)}
+            className="flex items-center gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-4 py-3 font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+          >
+            <NavIcon name="sources" />
+            <span>Sources &amp; Telegram Feeds</span>
+          </Link>
           <Link
             href="/profile"
             onClick={() => setMoreOpen(false)}

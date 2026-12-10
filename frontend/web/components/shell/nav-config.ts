@@ -1,4 +1,4 @@
-export type NavKey = "dashboard" | "pipeline" | "sources" | "chat";
+export type NavKey = "today" | "dashboard" | "pipeline" | "sources" | "chat";
 
 export interface NavItem {
   key: NavKey;
@@ -10,6 +10,14 @@ export interface NavItem {
 }
 
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
+  {
+    key: "today",
+    href: "/today",
+    label: "Today",
+    shortLabel: "Today",
+    caption: "Daily briefing & next step",
+    shortcut: "G T",
+  },
   {
     key: "dashboard",
     href: "/dashboard",
@@ -44,7 +52,15 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   },
 ];
 
+export const MOBILE_BAR_KEYS: NavKey[] = [
+  "today",
+  "dashboard",
+  "pipeline",
+  "chat",
+];
+
 export const ROUTE_TITLES: Record<string, string> = {
+  "/today": "Today",
   "/dashboard": "Discover",
   "/pipeline": "Pipeline",
   "/sources": "Sources",
@@ -54,6 +70,7 @@ export const ROUTE_TITLES: Record<string, string> = {
 };
 
 export const CHORD_SHORTCUTS: Record<string, string> = {
+  t: "/today",
   d: "/dashboard",
   p: "/pipeline",
   s: "/sources",
