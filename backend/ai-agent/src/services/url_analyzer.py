@@ -20,7 +20,11 @@ from src.collectors.sources import (
 )
 from src.guardrails.safety import GuardrailViolation, validate_scraped_text
 from src.services.gemini_client import generate_content_with_retry, get_gemini_client
-from src.security.url_guard import validate_public_url
+from src.security.url_guard import (
+    build_pinned_request_target,
+    resolve_and_validate_public_url,
+    validate_public_url,
+)
 from src.schemas.assessment import AssessmentResult
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.profile import CandidateProfile
@@ -101,12 +105,13 @@ def fetch_public_webpage_text(
     timeout: float = 12.0,
     client: Optional[httpx.Client] = None,
     resolver: Optional[Callable[[str], list[str]]] = None,
+    pin_dns: Optional[bool] = None,
 ) -> tuple[str, str]:
     """
-    Safely fetches a public webpage, validating every redirect hop against SSRF
-    and converting HTML into cleaned plain text.
+    Safely fetches a public webpage, validating every redirect hop against SSRF,
+    pinning DNS to prevent TOCTOU rebinding, and streaming up to MAX_FETCH_BYTES.
     """
-    current_url = validate_public_url(url, resolver=resolver)
+    current_url, initial_ip = resolve_and_validate_public_url(url, resolver=resolver)
     if is_telegram_channel_url(current_url):
         raise GuardrailViolation(
             "ACCESS_BLOCKED",
@@ -117,6 +122,7 @@ def fetch_public_webpage_text(
     fetch_target_url = tg_embed_url or current_url
 
     owns_client = client is None
+    should_pin_dns = (client is None) if pin_dns is None else pin_dns
     active_client = client or httpx.Client(
         timeout=timeout,
         follow_redirects=False,
@@ -127,33 +133,68 @@ def fetch_public_webpage_text(
     )
 
     try:
-        response: Optional[httpx.Response] = None
         current_fetch = fetch_target_url
+        pinned_ip = initial_ip
+        status_code: Optional[int] = None
+        content_type = ""
+        body_text = ""
+
         for _ in range(MAX_REDIRECTS + 1):
-            response = active_client.get(current_fetch)
-            if 300 <= response.status_code < 400 and response.headers.get("location"):
-                next_url = urljoin(current_fetch, response.headers["location"])
-                current_fetch = validate_public_url(next_url, resolver=resolver)
-                continue
-            break
+            if should_pin_dns:
+                target_url, pin_headers, extensions = build_pinned_request_target(
+                    current_fetch, pinned_ip
+                )
+            else:
+                target_url, pin_headers, extensions = current_fetch, {}, {}
 
-        if response is None:
+            with active_client.stream(
+                "GET",
+                target_url,
+                headers=pin_headers,
+                extensions=extensions,
+            ) as response:
+                status_code = response.status_code
+                if 300 <= status_code < 400 and response.headers.get("location"):
+                    next_url = urljoin(current_fetch, response.headers["location"])
+                    current_fetch, pinned_ip = resolve_and_validate_public_url(
+                        next_url, resolver=resolver
+                    )
+                    continue
+
+                if status_code in BLOCKED_HTTP_STATUSES:
+                    raise GuardrailViolation(
+                        "ACCESS_BLOCKED",
+                        "This website blocks automated access or requires sign-in. Copy and paste the job text directly into the Post Analyzer instead.",
+                    )
+
+                if status_code >= 400:
+                    raise GuardrailViolation(
+                        "FETCH_FAILED",
+                        f"Target page returned HTTP {status_code}.",
+                    )
+
+                chunks: list[bytes] = []
+                total_bytes = 0
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    remaining = MAX_FETCH_BYTES - total_bytes
+                    if remaining <= 0:
+                        break
+                    if len(chunk) > remaining:
+                        chunks.append(chunk[:remaining])
+                        total_bytes += remaining
+                        break
+                    chunks.append(chunk)
+                    total_bytes += len(chunk)
+
+                encoding = response.encoding or "utf-8"
+                content_type = response.headers.get("content-type", "").lower()
+                body_text = b"".join(chunks).decode(encoding, errors="replace")
+                break
+
+        if status_code is None:
             raise GuardrailViolation("FETCH_FAILED", "No response received from URL.")
-
-        if response.status_code in BLOCKED_HTTP_STATUSES:
-            raise GuardrailViolation(
-                "ACCESS_BLOCKED",
-                "This website blocks automated access or requires sign-in. Copy and paste the job text directly into the Post Analyzer instead.",
-            )
-
-        if response.status_code >= 400:
-            raise GuardrailViolation(
-                "FETCH_FAILED",
-                f"Target page returned HTTP {response.status_code}.",
-            )
-
-        content_type = response.headers.get("content-type", "").lower()
-        body_text = response.text[:MAX_FETCH_BYTES]
         if tg_embed_url:
             tg_posts = TelegramChannelSource.parse_messages(body_text)
             if tg_posts and tg_posts[0].get("text"):
