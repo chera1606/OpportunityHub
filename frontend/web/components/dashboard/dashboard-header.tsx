@@ -242,7 +242,7 @@ export function DashboardHeader({
             >
               <span
                 aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse"
+                className="h-2 w-2 rounded-[4px] bg-[var(--accent)]"
               />
               <span>{backgroundRunLabel}</span>
             </button>
