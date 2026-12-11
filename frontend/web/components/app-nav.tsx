@@ -28,6 +28,11 @@ import {
   SearchIcon,
   ThemeIcon,
 } from "@/components/shell/nav-icons";
+import {
+  FirstRunGuide,
+  triggerOnboardingReplay,
+} from "@/components/onboarding/first-run-guide";
+import type { OnboardingProgress } from "@/lib/onboarding-guide";
 import { CommandPalette } from "@/components/ui/command-palette";
 import { Drawer } from "@/components/ui/drawer";
 
@@ -68,6 +73,8 @@ export function AppNav({
   activeSourcesCount,
   urgentDeadlinesCount = 0,
   urgentItems = [],
+  onboardingProgress,
+  onboardingCompletedAt = null,
   children,
 }: {
   user: AuthUser;
@@ -75,6 +82,8 @@ export function AppNav({
   activeSourcesCount: number;
   urgentDeadlinesCount?: number;
   urgentItems?: UrgentNavDeadline[];
+  onboardingProgress?: OnboardingProgress;
+  onboardingCompletedAt?: string | null;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -428,6 +437,17 @@ export function AppNav({
                       {compactNav ? "On" : "Off"}
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMenus();
+                      triggerOnboardingReplay();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <span>Replay getting-started guide</span>
+                  </button>
                   <div className="border-t border-[var(--border)] pt-2 px-2.5 pb-1 space-y-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                       Quick shortcuts
@@ -660,6 +680,17 @@ export function AppNav({
           </button>
           <button
             type="button"
+            onClick={() => {
+              setMoreOpen(false);
+              triggerOnboardingReplay();
+            }}
+            className="w-full flex items-center gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-4 py-3 font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+          >
+            <HelpIcon />
+            <span>Replay getting-started guide</span>
+          </button>
+          <button
+            type="button"
             onClick={() => void handleLogout()}
             disabled={loggingOut}
             className="w-full flex items-center gap-3 rounded-[8px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-4 py-3 font-medium text-[var(--status-missing-fg)] disabled:opacity-50"
@@ -669,6 +700,14 @@ export function AppNav({
           </button>
         </div>
       </Drawer>
+
+      {onboardingProgress ? (
+        <FirstRunGuide
+          progress={onboardingProgress}
+          savedCount={pipelineCount}
+          onboardingCompletedAt={onboardingCompletedAt}
+        />
+      ) : null}
 
       <CommandPalette
         open={paletteOpen}
