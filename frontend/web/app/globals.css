@@ -213,3 +213,13 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Low-Data / Lite Mode: disable backdrop blur & non-essential animations */
+[data-low-data="true"] *,
+[data-low-data="true"] *::before,
+[data-low-data="true"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

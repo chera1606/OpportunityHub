@@ -12,14 +12,23 @@ export interface CommandPaletteAction {
   onSelect?: () => void;
 }
 
+export interface CommandPaletteOpportunity {
+  id: string;
+  title: string;
+  organization: string;
+  status: string;
+}
+
 export function CommandPalette({
   open,
   onClose,
   onToggleTheme,
+  savedOpportunities = [],
 }: {
   open: boolean;
   onClose: () => void;
   onToggleTheme: () => void;
+  savedOpportunities?: CommandPaletteOpportunity[];
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -75,8 +84,14 @@ export function CommandPalette({
         hint: "Appearance",
         onSelect: onToggleTheme,
       },
+      ...savedOpportunities.slice(0, 8).map((opp) => ({
+        id: `opp-${opp.id}`,
+        label: `${opp.title} — ${opp.organization}`,
+        hint: `Pipeline · ${opp.status}`,
+        href: `/pipeline?open=${encodeURIComponent(opp.id)}`,
+      })),
     ],
-    [onToggleTheme]
+    [onToggleTheme, savedOpportunities]
   );
 
   const filtered = useMemo(() => {

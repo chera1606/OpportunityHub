@@ -79,6 +79,12 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
       activeSourcesCount={activeSourcesCount}
       urgentDeadlinesCount={urgentItems.length}
       urgentItems={urgentItems}
+      savedOpportunities={savedItems.map((item) => ({
+        id: item.id,
+        title: item.title,
+        organization: item.organization,
+        status: item.status,
+      }))}
       onboardingProgress={onboardingProgress}
       onboardingCompletedAt={onboardingCompletedAt}
     >

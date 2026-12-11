@@ -33,7 +33,10 @@ import {
   triggerOnboardingReplay,
 } from "@/components/onboarding/first-run-guide";
 import type { OnboardingProgress } from "@/lib/onboarding-guide";
-import { CommandPalette } from "@/components/ui/command-palette";
+import {
+  CommandPalette,
+  type CommandPaletteOpportunity,
+} from "@/components/ui/command-palette";
 import { Drawer } from "@/components/ui/drawer";
 
 type OpenMenuKind = "bell" | "help" | "user" | null;
@@ -67,12 +70,18 @@ function readThemeSnapshot(): "light" | "dark" {
   return window.localStorage.getItem("oh:theme") === "dark" ? "dark" : "light";
 }
 
+function readLowDataSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.localStorage.getItem("oh:low-data") === "1";
+}
+
 export function AppNav({
   user,
   pipelineCount,
   activeSourcesCount,
   urgentDeadlinesCount = 0,
   urgentItems = [],
+  savedOpportunities = [],
   onboardingProgress,
   onboardingCompletedAt = null,
   children,
@@ -82,6 +91,7 @@ export function AppNav({
   activeSourcesCount: number;
   urgentDeadlinesCount?: number;
   urgentItems?: UrgentNavDeadline[];
+  savedOpportunities?: CommandPaletteOpportunity[];
   onboardingProgress?: OnboardingProgress;
   onboardingCompletedAt?: string | null;
   children: ReactNode;
@@ -97,6 +107,11 @@ export function AppNav({
     subscribePref,
     readThemeSnapshot,
     () => "light"
+  );
+  const lowData = useSyncExternalStore(
+    subscribePref,
+    readLowDataSnapshot,
+    () => false
   );
 
   const [moreOpen, setMoreOpen] = useState(false);
@@ -135,6 +150,14 @@ export function AppNav({
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
+
+  useEffect(() => {
+    if (lowData) {
+      document.documentElement.setAttribute("data-low-data", "true");
+    } else {
+      document.documentElement.removeAttribute("data-low-data");
+    }
+  }, [lowData]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -216,6 +239,12 @@ export function AppNav({
   const toggleTheme = useCallback(() => {
     const next = readThemeSnapshot() === "dark" ? "light" : "dark";
     window.localStorage.setItem("oh:theme", next);
+    window.dispatchEvent(new Event(PREF_EVENT));
+  }, []);
+
+  const toggleLowData = useCallback(() => {
+    const next = !readLowDataSnapshot();
+    window.localStorage.setItem("oh:low-data", next ? "1" : "0");
     window.dispatchEvent(new Event(PREF_EVENT));
   }, []);
 
@@ -435,6 +464,17 @@ export function AppNav({
                     <span>Compact top-bar icons</span>
                     <span className="font-mono text-[11px] text-[var(--ink-muted)]">
                       {compactNav ? "On" : "Off"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={toggleLowData}
+                    className="w-full flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <span>Low-data lite mode</span>
+                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                      {lowData ? "On" : "Off"}
                     </span>
                   </button>
                   <button
@@ -680,6 +720,16 @@ export function AppNav({
           </button>
           <button
             type="button"
+            onClick={toggleLowData}
+            className="w-full flex items-center justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-4 py-3 font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+          >
+            <span>Low-data lite mode</span>
+            <span className="font-mono text-xs text-[var(--ink-muted)]">
+              {lowData ? "On" : "Off"}
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setMoreOpen(false);
               triggerOnboardingReplay();
@@ -713,6 +763,7 @@ export function AppNav({
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onToggleTheme={toggleTheme}
+        savedOpportunities={savedOpportunities}
       />
     </div>
   );
