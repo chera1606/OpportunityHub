@@ -1,9 +1,12 @@
 import hashlib
 import json
+import logging
 import math
 import sqlite3
 from pathlib import Path
 from typing import Callable, Optional
+
+logger = logging.getLogger(__name__)
 
 from src.schemas.opportunity import (
     OpportunitySchema,
@@ -66,7 +69,10 @@ class OpportunityVectorStore:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(str(self.db_path))
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        return conn
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
@@ -103,6 +109,7 @@ class OpportunityVectorStore:
                 ("fingerprint_key", "TEXT"),
                 ("schema_version", "INTEGER NOT NULL DEFAULT 1"),
                 ("owner_user_id", "TEXT"),
+                ("embedding_model", "TEXT"),
             ]
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
@@ -130,7 +137,8 @@ class OpportunityVectorStore:
             for row_id, title, org, opp_json in legacy_rows:
                 try:
                     parsed = json.loads(opp_json)
-                except Exception:
+                except Exception as exc:
+                    logger.warning("Failed to parse legacy opportunity_json for id=%s: %s", row_id, exc)
                     parsed = {}
                 fp = parsed.get("fingerprint_key") or compute_fingerprint_key(org, title)
                 src_name = parsed.get("source_name")
@@ -438,3 +446,24 @@ class OpportunityVectorStore:
                 params,
             ).fetchone()
         return int(row[0]) if row else 0
+
+    def has_source_external_id(
+        self,
+        source_name: Optional[str],
+        external_id: Optional[str],
+        user_id: Optional[str] = None,
+    ) -> bool:
+        """Fast pre-check before calling Gemini extraction on an already-indexed post."""
+        if not source_name or not external_id:
+            return False
+        cleaned_owner = (
+            user_id.strip()
+            if isinstance(user_id, str) and user_id.strip()
+            else None
+        )
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM opportunities WHERE source_name = ? AND external_id = ? AND owner_user_id IS ? LIMIT 1",
+                (source_name, external_id, cleaned_owner),
+            ).fetchone()
+        return row is not None

@@ -1,10 +1,14 @@
+import logging
 import os
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
 from src.guardrails.safety import build_tool_loop_config
+from src.services.gemini_client import create_and_send_chat_with_retry
 from src.schemas.profile import CandidateProfile
 from src.schemas.opportunity import (
     OpportunitySchema,
@@ -91,14 +95,16 @@ Task: Assess if {candidate.name} is eligible and if the deadline is active.
     if active_client is None and os.getenv("GEMINI_API_KEY"):
         try:
             active_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to initialize Gemini client for assessment: %s", exc)
             active_client = None
 
     if active_client is not None:
         try:
             tools = [verify_deadline, check_student_eligibility]
-            chat = active_client.chats.create(
-                model="gemini-2.5-flash",
+            chat, response = create_and_send_chat_with_retry(
+                active_client,
+                message=query,
                 config=types.GenerateContentConfig(
                     tools=tools,
                     temperature=0.0,
@@ -111,7 +117,6 @@ Task: Assess if {candidate.name} is eligible and if the deadline is active.
                     ),
                 ),
             )
-            response = chat.send_message(query)
             reply_text = response.text or ""
 
             step_num = 1
