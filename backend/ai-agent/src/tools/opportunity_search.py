@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from google import genai
 
 from src.schemas.opportunity import OpportunitySchema
+from src.services.gemini_client import embed_content_with_retry, get_gemini_client
 from src.vectorstore.opportunity_store import (
     OpportunityVectorStore,
     cosine_similarity,
@@ -28,11 +29,9 @@ default_vector_store = OpportunityVectorStore()
 
 def get_embedding(text: str, client: Optional[genai.Client] = None) -> list[float]:
     """Generates a dense vector for input text using Google's gemini-embedding-001."""
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-
-    response = client.models.embed_content(
-        model="gemini-embedding-001",
+    active_client = get_gemini_client(client)
+    response = embed_content_with_retry(
+        active_client,
         contents=text,
     )
     return response.embeddings[0].values

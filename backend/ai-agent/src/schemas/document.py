@@ -1,3 +1,4 @@
+import os
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
@@ -100,7 +101,9 @@ class ExtractedDocumentProfile(BaseModel):
     """Structured profile suggestions extracted by Gemini + deterministic checks from an uploaded CV/document."""
 
     schema_version: str = Field(default="cv-extract-v1")
-    extraction_model: str = Field(default="gemini-2.5-flash")
+    extraction_model: str = Field(
+        default_factory=lambda: os.getenv("GEMINI_PRIMARY_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    )
     document_kind: DocumentKind = Field(default="cv")
     page_count: int = Field(default=1, ge=1)
     extracted_text_chars: int = Field(default=0, ge=0)

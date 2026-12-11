@@ -1,0 +1,461 @@
+"""
+Resilient Gemini API client wrapper with exponential backoff, jitter, and model fallback.
+
+Centralizes model selection, transient error detection (503 UNAVAILABLE, 429
+RESOURCE_EXHAUSTED, network/timeout errors), cooperative cancellation for SSE
+streams, and structured `GeminiUnavailableError` reporting for FastAPI/SSE layers.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import random
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable, Iterator, Optional, Sequence, TypeVar
+
+from google import genai
+from google.genai import types
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash"
+DEFAULT_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.5-flash-lite",)
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_RETRY_BASE_SECONDS = 0.75
+DEFAULT_RETRY_MAX_SECONDS = 8.0
+DEFAULT_GEMINI_TIMEOUT_MS = 45_000
+
+_CLIENT_LOCK = threading.Lock()
+_CLIENT_CACHE: dict[tuple[Optional[str], int], genai.Client] = {}
+
+TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_TRANSIENT_MESSAGE_MARKERS = (
+    "503",
+    "429",
+    "unavailable",
+    "resource_exhausted",
+    "high demand",
+    "overloaded",
+    "temporarily unavailable",
+    "try again later",
+    "rate limit",
+    "timeout",
+    "timed out",
+    "connection reset",
+)
+
+
+class GeminiUnavailableError(RuntimeError):
+    """Raised when Gemini remains unavailable after retries and model fallbacks."""
+
+    def __init__(
+        self,
+        message: str = "The AI service is temporarily experiencing high demand. Please try again in a moment.",
+        *,
+        status_code: int = 503,
+        retryable: bool = True,
+        attempts: int = 0,
+        models_tried: Optional[Sequence[str]] = None,
+        cause: Optional[BaseException] = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.retryable = retryable
+        self.attempts = attempts
+        self.models_tried = list(models_tried or [])
+        if cause is not None:
+            self.__cause__ = cause
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """Configuration for Gemini retry and fallback behavior."""
+
+    primary_model: str = DEFAULT_PRIMARY_MODEL
+    fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS
+    max_retries: int = DEFAULT_MAX_RETRIES
+    base_delay_seconds: float = DEFAULT_RETRY_BASE_SECONDS
+    max_delay_seconds: float = DEFAULT_RETRY_MAX_SECONDS
+
+    @classmethod
+    def from_env(cls) -> "RetryPolicy":
+        primary = os.getenv("GEMINI_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL).strip() or DEFAULT_PRIMARY_MODEL
+        raw_fallbacks = os.getenv("GEMINI_FALLBACK_MODELS")
+        if raw_fallbacks is None:
+            fallbacks = tuple(m for m in DEFAULT_FALLBACK_MODELS if m != primary)
+        else:
+            fallbacks = tuple(
+                m.strip()
+                for m in raw_fallbacks.split(",")
+                if m.strip() and m.strip() != primary
+            )
+
+        max_retries = _parse_int_env("GEMINI_MAX_RETRIES", DEFAULT_MAX_RETRIES, minimum=1, maximum=8)
+        base_delay = _parse_float_env("GEMINI_RETRY_BASE_SECONDS", DEFAULT_RETRY_BASE_SECONDS, minimum=0.0)
+        max_delay = _parse_float_env("GEMINI_RETRY_MAX_SECONDS", DEFAULT_RETRY_MAX_SECONDS, minimum=0.0)
+
+        return cls(
+            primary_model=primary,
+            fallback_models=fallbacks,
+            max_retries=max_retries,
+            base_delay_seconds=base_delay,
+            max_delay_seconds=max(base_delay, max_delay),
+        )
+
+
+def _parse_int_env(name: str, default: int, *, minimum: int, maximum: int) -> int:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, value))
+
+
+def _parse_float_env(name: str, default: float, *, minimum: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return default
+    return max(minimum, value)
+
+
+def clear_gemini_client_cache() -> None:
+    """Clears cached default Gemini clients (useful in tests)."""
+    with _CLIENT_LOCK:
+        _CLIENT_CACHE.clear()
+
+
+def get_gemini_client(client: Optional[genai.Client] = None) -> genai.Client:
+    """
+    Returns the injected Gemini client or reuses a cached `genai.Client`
+    configured with `GEMINI_API_KEY` and an explicit HTTP timeout (ms).
+    """
+    if client is not None:
+        return client
+
+    api_key = os.getenv("GEMINI_API_KEY")
+    timeout_ms = _parse_int_env(
+        "GEMINI_TIMEOUT_MS",
+        DEFAULT_GEMINI_TIMEOUT_MS,
+        minimum=1_000,
+        maximum=300_000,
+    )
+    cache_key = (api_key, timeout_ms)
+
+    with _CLIENT_LOCK:
+        cached = _CLIENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        created = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=timeout_ms),
+        )
+        _CLIENT_CACHE[cache_key] = created
+        return created
+
+
+def extract_error_status_code(exc: BaseException) -> Optional[int]:
+    """Extracts an HTTP/API status code from `google.genai.errors.APIError` or similar errors."""
+    for attr in ("code", "status_code", "http_status"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int):
+            return val
+    return None
+
+
+def is_transient_gemini_error(exc: BaseException) -> bool:
+    """Returns True for transient capacity/rate-limit/network errors worth retrying."""
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+
+    status_code = extract_error_status_code(exc)
+    if status_code is not None:
+        return status_code in TRANSIENT_HTTP_STATUS_CODES
+
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _TRANSIENT_MESSAGE_MARKERS)
+
+
+def is_model_unavailable_error(exc: BaseException) -> bool:
+    """Returns True when a specific model ID is retired/not found (404), so we can try the next fallback."""
+    status_code = extract_error_status_code(exc)
+    if status_code == 404:
+        return True
+    msg = str(exc).lower()
+    return "404" in msg and ("not_found" in msg or "no longer available" in msg)
+
+
+def _compute_backoff_seconds(attempt_index: int, policy: RetryPolicy) -> float:
+    """Exponential backoff with jitter (`attempt_index` starts at 0 for first retry)."""
+    if policy.base_delay_seconds <= 0:
+        return 0.0
+    ceiling = min(policy.max_delay_seconds, policy.base_delay_seconds * (2**attempt_index))
+    return ceiling * random.uniform(0.5, 1.0)
+
+
+def _sleep_with_cancel(seconds: float, cancel_event: Optional[threading.Event]) -> bool:
+    """Sleeps up to `seconds`, returning False immediately if `cancel_event` is set."""
+    if seconds <= 0:
+        return not (cancel_event is not None and cancel_event.is_set())
+    if cancel_event is not None:
+        return not cancel_event.wait(timeout=seconds)
+    time.sleep(seconds)
+    return True
+
+
+def _build_model_chain(
+    model: Optional[str],
+    fallback_models: Optional[Sequence[str]],
+    policy: RetryPolicy,
+) -> list[str]:
+    primary = model or policy.primary_model
+    raw_fallbacks = policy.fallback_models if fallback_models is None else fallback_models
+    chain = [primary]
+    for candidate in raw_fallbacks:
+        if candidate and candidate not in chain:
+            chain.append(candidate)
+    return chain
+
+
+def _execute_with_retry_and_fallback(
+    operation: Callable[[str], T],
+    *,
+    model: Optional[str] = None,
+    fallback_models: Optional[Sequence[str]] = None,
+    policy: Optional[RetryPolicy] = None,
+    cancel_event: Optional[threading.Event] = None,
+    sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
+) -> T:
+    """
+    Executes `operation(model_name)` with exponential-backoff retries and model fallback.
+
+    Non-transient errors (e.g. 400 invalid argument, 401/403 auth) are raised immediately.
+    """
+    active_policy = policy or RetryPolicy.from_env()
+    active_sleep = sleep_fn or _sleep_with_cancel
+    models_to_try = _build_model_chain(model, fallback_models, active_policy)
+
+    total_attempts = 0
+    last_transient_exc: Optional[BaseException] = None
+    last_status_code = 503
+
+    for model_idx, current_model in enumerate(models_to_try):
+        for attempt in range(active_policy.max_retries):
+            if cancel_event is not None and cancel_event.is_set():
+                raise GeminiUnavailableError(
+                    "AI request was cancelled.",
+                    status_code=503,
+                    retryable=True,
+                    attempts=total_attempts,
+                    models_tried=models_to_try[: model_idx + 1],
+                )
+
+            total_attempts += 1
+            try:
+                return operation(current_model)
+            except BaseException as exc:
+                if is_model_unavailable_error(exc):
+                    last_transient_exc = exc
+                    logger.warning(
+                        "Model=%s is unavailable (404); skipping retries for this model.",
+                        current_model,
+                    )
+                    break
+
+                if not is_transient_gemini_error(exc):
+                    raise
+
+                last_transient_exc = exc
+                extracted_code = extract_error_status_code(exc)
+                if extracted_code in TRANSIENT_HTTP_STATUS_CODES:
+                    last_status_code = extracted_code
+
+                is_last_attempt_for_model = attempt >= active_policy.max_retries - 1
+                logger.warning(
+                    "Transient Gemini error on model=%s (attempt %d/%d): %s",
+                    current_model,
+                    attempt + 1,
+                    active_policy.max_retries,
+                    exc,
+                )
+
+                if not is_last_attempt_for_model:
+                    delay = _compute_backoff_seconds(attempt, active_policy)
+                    if not active_sleep(delay, cancel_event):
+                        raise GeminiUnavailableError(
+                            "AI request was cancelled while waiting to retry.",
+                            status_code=last_status_code,
+                            retryable=True,
+                            attempts=total_attempts,
+                            models_tried=models_to_try[: model_idx + 1],
+                            cause=exc,
+                        ) from exc
+
+        if model_idx < len(models_to_try) - 1:
+            logger.info(
+                "Falling back from model=%s to model=%s after %d transient failures.",
+                current_model,
+                models_to_try[model_idx + 1],
+                active_policy.max_retries,
+            )
+
+    raise GeminiUnavailableError(
+        "The AI service is temporarily experiencing high demand across primary and fallback models. Please try again in a moment.",
+        status_code=last_status_code,
+        retryable=True,
+        attempts=total_attempts,
+        models_tried=models_to_try,
+        cause=last_transient_exc,
+    ) from last_transient_exc
+
+
+def generate_content_with_retry(
+    client: Optional[genai.Client],
+    *,
+    contents: Any,
+    config: Any = None,
+    model: Optional[str] = None,
+    fallback_models: Optional[Sequence[str]] = None,
+    policy: Optional[RetryPolicy] = None,
+    cancel_event: Optional[threading.Event] = None,
+    sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
+) -> Any:
+    """Calls `client.models.generate_content` with retry and model fallback."""
+    active_client = get_gemini_client(client)
+    return _execute_with_retry_and_fallback(
+        lambda target_model: active_client.models.generate_content(
+            model=target_model,
+            contents=contents,
+            config=config,
+        ),
+        model=model,
+        fallback_models=fallback_models,
+        policy=policy,
+        cancel_event=cancel_event,
+        sleep_fn=sleep_fn,
+    )
+
+
+def generate_content_stream_with_retry(
+    client: Optional[genai.Client],
+    *,
+    contents: Any,
+    config: Any = None,
+    model: Optional[str] = None,
+    fallback_models: Optional[Sequence[str]] = None,
+    policy: Optional[RetryPolicy] = None,
+    cancel_event: Optional[threading.Event] = None,
+    sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
+) -> Iterator[Any]:
+    """
+    Calls `client.models.generate_content_stream` with retry and model fallback
+    when establishing the stream (and before yielding the first chunk).
+    """
+    active_client = get_gemini_client(client)
+
+    def _open_and_peek(target_model: str) -> Iterator[Any]:
+        stream: Iterable[Any] = active_client.models.generate_content_stream(
+            model=target_model,
+            contents=contents,
+            config=config,
+        )
+        iterator = iter(stream)
+        try:
+            first_chunk = next(iterator)
+        except StopIteration:
+            return iter(())
+
+        def _chained() -> Iterator[Any]:
+            yield first_chunk
+            yield from iterator
+
+        return _chained()
+
+    return _execute_with_retry_and_fallback(
+        _open_and_peek,
+        model=model,
+        fallback_models=fallback_models,
+        policy=policy,
+        cancel_event=cancel_event,
+        sleep_fn=sleep_fn,
+    )
+
+
+def create_and_send_chat_with_retry(
+    client: Optional[genai.Client],
+    *,
+    message: Any,
+    config: Any = None,
+    history: Optional[Any] = None,
+    model: Optional[str] = None,
+    fallback_models: Optional[Sequence[str]] = None,
+    policy: Optional[RetryPolicy] = None,
+    cancel_event: Optional[threading.Event] = None,
+    sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
+) -> tuple[Any, Any]:
+    """
+    Creates a Gemini chat session and sends `message` with retry and model fallback.
+    Returns `(chat, response)` so callers can inspect `chat.get_history()`.
+    """
+    active_client = get_gemini_client(client)
+
+    def _run_chat(target_model: str) -> tuple[Any, Any]:
+        create_kwargs: dict[str, Any] = {"model": target_model, "config": config}
+        if history is not None:
+            create_kwargs["history"] = history
+        chat = active_client.chats.create(**create_kwargs)
+        response = chat.send_message(message)
+        return chat, response
+
+    return _execute_with_retry_and_fallback(
+        _run_chat,
+        model=model,
+        fallback_models=fallback_models,
+        policy=policy,
+        cancel_event=cancel_event,
+        sleep_fn=sleep_fn,
+    )
+
+
+def embed_content_with_retry(
+    client: Optional[genai.Client],
+    *,
+    contents: Any,
+    model: Optional[str] = None,
+    policy: Optional[RetryPolicy] = None,
+    cancel_event: Optional[threading.Event] = None,
+    sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
+) -> Any:
+    """Calls `client.models.embed_content` with retry on transient errors."""
+    active_client = get_gemini_client(client)
+    resolved_model = (
+        model
+        or os.getenv("GEMINI_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL).strip()
+        or DEFAULT_EMBEDDING_MODEL
+    )
+    return _execute_with_retry_and_fallback(
+        lambda target_model: active_client.models.embed_content(
+            model=target_model,
+            contents=contents,
+        ),
+        model=resolved_model,
+        fallback_models=(),
+        policy=policy,
+        cancel_event=cancel_event,
+        sleep_fn=sleep_fn,
+    )
