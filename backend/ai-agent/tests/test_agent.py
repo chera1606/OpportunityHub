@@ -2,12 +2,14 @@ import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+import pytest
 
 from src.tools.deadline_checker import verify_deadline
 from src.tools.eligibility_checker import check_student_eligibility
 
 load_dotenv()
 
+@pytest.mark.live_eval
 def test_agent_rejects_ineligible_student():
     """
     EVAL TEST: Ensure Gemini calls the eligibility tool and rejects
