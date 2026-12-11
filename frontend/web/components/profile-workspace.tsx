@@ -53,25 +53,6 @@ function ProfileReadinessRing({ percent }: { percent: number }) {
   const c = 2 * Math.PI * r;
   const offset = c - (percent / 100) * c;
 
-  function handleCopySummary() {
-    const lines = [
-      `${overviewDraft.name || "Student"} — ${overviewDraft.targetRole || "Target role not set"}`,
-      `Readiness: ${readiness.percent}% verified`,
-      `Education: ${overviewDraft.educationLevel} (Class of ${overviewDraft.graduationYear})`,
-      overviewDraft.skills.length > 0
-        ? `Skills: ${overviewDraft.skills.slice(0, 10).join(", ")}`
-        : null,
-      overviewDraft.githubUrl.trim()
-        ? `GitHub: ${overviewDraft.githubUrl.trim()}`
-        : null,
-      overviewDraft.linkedinUrl.trim()
-        ? `LinkedIn: ${overviewDraft.linkedinUrl.trim()}`
-        : null,
-    ].filter(Boolean);
-    void navigator.clipboard?.writeText(lines.join("\n"));
-    setToastMsg("Copied profile readiness summary to clipboard.");
-  }
-
   return (
     <div
       className="relative inline-flex shrink-0 items-center justify-center"
@@ -153,26 +134,7 @@ export function ProfileWorkspace({
   useEffect(() => {
     if (!toastMsg) return;
     const t = setTimeout(() => setToastMsg(null), 4500);
-    function handleCopySummary() {
-    const lines = [
-      `${overviewDraft.name || "Student"} — ${overviewDraft.targetRole || "Target role not set"}`,
-      `Readiness: ${readiness.percent}% verified`,
-      `Education: ${overviewDraft.educationLevel} (Class of ${overviewDraft.graduationYear})`,
-      overviewDraft.skills.length > 0
-        ? `Skills: ${overviewDraft.skills.slice(0, 10).join(", ")}`
-        : null,
-      overviewDraft.githubUrl.trim()
-        ? `GitHub: ${overviewDraft.githubUrl.trim()}`
-        : null,
-      overviewDraft.linkedinUrl.trim()
-        ? `LinkedIn: ${overviewDraft.linkedinUrl.trim()}`
-        : null,
-    ].filter(Boolean);
-    void navigator.clipboard?.writeText(lines.join("\n"));
-    setToastMsg("Copied profile readiness summary to clipboard.");
-  }
-
-  return () => clearTimeout(t);
+    return () => clearTimeout(t);
   }, [toastMsg]);
 
   const pendingReviewCount = evidences.filter(
