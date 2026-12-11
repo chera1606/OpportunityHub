@@ -17,6 +17,7 @@ import {
 } from "@/components/profile/profile-overview-tab";
 import { ProfilePreferencesTab } from "@/components/profile/profile-preferences-tab";
 import { ConnectedAccountsSection } from "@/components/profile/connected-accounts-section";
+import { Button } from "@/components/ui/button";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { PageHeader } from "@/components/ui/page-header";
 import { SaveBar } from "@/components/ui/save-bar";
@@ -51,6 +52,25 @@ function ProfileReadinessRing({ percent }: { percent: number }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const offset = c - (percent / 100) * c;
+
+  function handleCopySummary() {
+    const lines = [
+      `${overviewDraft.name || "Student"} — ${overviewDraft.targetRole || "Target role not set"}`,
+      `Readiness: ${readiness.percent}% verified`,
+      `Education: ${overviewDraft.educationLevel} (Class of ${overviewDraft.graduationYear})`,
+      overviewDraft.skills.length > 0
+        ? `Skills: ${overviewDraft.skills.slice(0, 10).join(", ")}`
+        : null,
+      overviewDraft.githubUrl.trim()
+        ? `GitHub: ${overviewDraft.githubUrl.trim()}`
+        : null,
+      overviewDraft.linkedinUrl.trim()
+        ? `LinkedIn: ${overviewDraft.linkedinUrl.trim()}`
+        : null,
+    ].filter(Boolean);
+    void navigator.clipboard?.writeText(lines.join("\n"));
+    setToastMsg("Copied profile readiness summary to clipboard.");
+  }
 
   return (
     <div
@@ -133,7 +153,26 @@ export function ProfileWorkspace({
   useEffect(() => {
     if (!toastMsg) return;
     const t = setTimeout(() => setToastMsg(null), 4500);
-    return () => clearTimeout(t);
+    function handleCopySummary() {
+    const lines = [
+      `${overviewDraft.name || "Student"} — ${overviewDraft.targetRole || "Target role not set"}`,
+      `Readiness: ${readiness.percent}% verified`,
+      `Education: ${overviewDraft.educationLevel} (Class of ${overviewDraft.graduationYear})`,
+      overviewDraft.skills.length > 0
+        ? `Skills: ${overviewDraft.skills.slice(0, 10).join(", ")}`
+        : null,
+      overviewDraft.githubUrl.trim()
+        ? `GitHub: ${overviewDraft.githubUrl.trim()}`
+        : null,
+      overviewDraft.linkedinUrl.trim()
+        ? `LinkedIn: ${overviewDraft.linkedinUrl.trim()}`
+        : null,
+    ].filter(Boolean);
+    void navigator.clipboard?.writeText(lines.join("\n"));
+    setToastMsg("Copied profile readiness summary to clipboard.");
+  }
+
+  return () => clearTimeout(t);
   }, [toastMsg]);
 
   const pendingReviewCount = evidences.filter(
@@ -262,6 +301,25 @@ export function ProfileWorkspace({
     setErrorMsg(null);
   }
 
+  function handleCopySummary() {
+    const lines = [
+      `${overviewDraft.name || "Student"} — ${overviewDraft.targetRole || "Target role not set"}`,
+      `Readiness: ${readiness.percent}% verified`,
+      `Education: ${overviewDraft.educationLevel} (Class of ${overviewDraft.graduationYear})`,
+      overviewDraft.skills.length > 0
+        ? `Skills: ${overviewDraft.skills.slice(0, 10).join(", ")}`
+        : null,
+      overviewDraft.githubUrl.trim()
+        ? `GitHub: ${overviewDraft.githubUrl.trim()}`
+        : null,
+      overviewDraft.linkedinUrl.trim()
+        ? `LinkedIn: ${overviewDraft.linkedinUrl.trim()}`
+        : null,
+    ].filter(Boolean);
+    void navigator.clipboard?.writeText(lines.join("\n"));
+    setToastMsg("Copied profile readiness summary to clipboard.");
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -271,15 +329,25 @@ export function ProfileWorkspace({
         backHref={returnTo}
         backLabel="Return to opportunity"
         action={
-          <div className="flex items-center gap-3 shrink-0 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2">
-            <ProfileReadinessRing percent={readiness.percent} />
-            <div className="text-xs">
-              <p className="font-semibold text-[var(--ink)]">
-                Verification score
-              </p>
-              <p className="text-[var(--ink-secondary)]">
-                Used by eligibility engine
-              </p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleCopySummary}
+              className="min-h-[44px] sm:min-h-[36px]"
+            >
+              Copy summary
+            </Button>
+            <div className="flex items-center gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2">
+              <ProfileReadinessRing percent={readiness.percent} />
+              <div className="text-xs">
+                <p className="font-semibold text-[var(--ink)]">
+                  Verification score
+                </p>
+                <p className="text-[var(--ink-secondary)]">
+                  Used by eligibility engine
+                </p>
+              </div>
             </div>
           </div>
         }
