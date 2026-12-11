@@ -1,9 +1,13 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import logging
 import os
 from pathlib import Path
 import threading
 import time
 from typing import Callable, Iterator, Optional
 import uuid
+
+logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -18,6 +22,7 @@ from src.collectors.sources import (
     infer_remotive_categories,
 )
 from src.guardrails.safety import GuardrailViolation
+from src.services.gemini_client import generate_content_with_retry, get_gemini_client
 from src.schemas.discovery import OpportunityRecommendation
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.profile import CandidateProfile
@@ -95,8 +100,7 @@ def plan_collection_for_candidate(
             remotive_categories=infer_remotive_categories(candidate),
         )
 
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    client = get_gemini_client(client)
 
     skills_str = ", ".join(candidate.skills) if candidate.skills else "None listed"
     prompt = (
@@ -110,8 +114,8 @@ def plan_collection_for_candidate(
         "and 1-2 best matching Remotive categories (use 'all-others' if outside tech/business)."
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = generate_content_with_retry(
+        client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -189,8 +193,7 @@ def iter_collect_opportunities_for_candidate(
     """
     active_sources = sources if sources is not None else [RemotiveSource(), ArbeitnowSource()]
     active_store = store if store is not None else default_vector_store
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    client = get_gemini_client(client)
     active_embed_fn = embed_fn if embed_fn is not None else (
         lambda text: get_embedding(text, client=client)
     )
@@ -246,33 +249,67 @@ def iter_collect_opportunities_for_candidate(
     raw_posts: list[RawOpportunityPost] = []
     seen_urls: set[str] = set()
 
-    for source in active_sources:
-        if is_cancelled():
-            yield StepEvent(
-                id="sources",
-                label="Search cancelled",
-                status="error",
-                detail=f"{len(raw_posts)} found before cancellation",
-                durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
-            )
-            yield DoneEvent(summary=report.model_dump(mode="json"))
-            return
-        try:
-            fetched = source.fetch_posts(
-                limit=limit_per_source,
-                search_terms=plan.search_keywords,
-                categories=plan.remotive_categories,
-            )
-            for post in fetched:
-                if post.source_url and post.source_url in seen_urls:
-                    continue
-                if post.source_url:
-                    seen_urls.add(post.source_url)
-                raw_posts.append(post)
-            yield SourceEvent(name=source.name, fetched=len(fetched))
-        except Exception as exc:
-            report.source_errors.append(f"{source.name}: {exc}")
-            yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+    def _fetch_one_source(source: BaseOpportunitySource):
+        return source.fetch_posts(
+            limit=limit_per_source,
+            search_terms=plan.search_keywords,
+            categories=plan.remotive_categories,
+        )
+
+    if len(active_sources) <= 1:
+        for source in active_sources:
+            if is_cancelled():
+                yield StepEvent(
+                    id="sources",
+                    label="Search cancelled",
+                    status="error",
+                    detail=f"{len(raw_posts)} found before cancellation",
+                    durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
+                )
+                yield DoneEvent(summary=report.model_dump(mode="json"))
+                return
+            try:
+                fetched = _fetch_one_source(source)
+                for post in fetched:
+                    if post.source_url and post.source_url in seen_urls:
+                        continue
+                    if post.source_url:
+                        seen_urls.add(post.source_url)
+                    raw_posts.append(post)
+                yield SourceEvent(name=source.name, fetched=len(fetched))
+            except Exception as exc:
+                report.source_errors.append(f"{source.name}: {exc}")
+                yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(active_sources))) as pool:
+            future_map = {
+                pool.submit(_fetch_one_source, source): source
+                for source in active_sources
+            }
+            for future in as_completed(future_map):
+                source = future_map[future]
+                if is_cancelled():
+                    yield StepEvent(
+                        id="sources",
+                        label="Search cancelled",
+                        status="error",
+                        detail=f"{len(raw_posts)} found before cancellation",
+                        durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
+                    )
+                    yield DoneEvent(summary=report.model_dump(mode="json"))
+                    return
+                try:
+                    fetched = future.result()
+                    for post in fetched:
+                        if post.source_url and post.source_url in seen_urls:
+                            continue
+                        if post.source_url:
+                            seen_urls.add(post.source_url)
+                        raw_posts.append(post)
+                    yield SourceEvent(name=source.name, fetched=len(fetched))
+                except Exception as exc:
+                    report.source_errors.append(f"{source.name}: {exc}")
+                    yield SourceEvent(name=source.name, fetched=0, error=str(exc))
 
     report.fetched_count = len(raw_posts)
     yield StepEvent(
@@ -305,6 +342,15 @@ def iter_collect_opportunities_for_candidate(
             return
 
         yield ProgressEvent(done=idx - 1, total=total_posts, stage="reading")
+        if active_store.has_source_external_id(
+            post.source_name or "collector",
+            post.external_id,
+            user_id=owner_user_id,
+        ):
+            report.skipped_existing += 1
+            yield ProgressEvent(done=idx, total=total_posts, stage="checked")
+            continue
+
         try:
             opp = extract_opportunity_from_text(
                 post.raw_text,
@@ -335,9 +381,11 @@ def iter_collect_opportunities_for_candidate(
                     owner_user_id=owner_user_id,
                 )
                 yield ResultEvent(kind="opportunity", data=rec)
-        except GuardrailViolation:
+        except GuardrailViolation as gv:
+            logger.info("Collection blocked post (%s): %s", post.source_url, gv)
             report.blocked_count += 1
-        except Exception:
+        except Exception as exc:
+            logger.warning("Collection failed for post (%s): %s", post.source_url, exc, exc_info=True)
             report.failed_count += 1
 
         yield ProgressEvent(done=idx, total=total_posts, stage="checked")

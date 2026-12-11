@@ -1,11 +1,16 @@
+import hashlib
+import logging
 import os
 from pathlib import Path
+import threading
+import time
 from typing import Callable, Optional
+
+logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
 from google import genai
 
 from src.schemas.opportunity import OpportunitySchema
-from src.services.gemini_client import embed_content_with_retry, get_gemini_client
 from src.vectorstore.opportunity_store import (
     OpportunityVectorStore,
     cosine_similarity,
@@ -26,15 +31,55 @@ OPPORTUNITY_CATALOG: list[OpportunitySchema] = []
 # Shared persistent vector store for the AI Agent service
 default_vector_store = OpportunityVectorStore()
 
+_EMBEDDING_CACHE_LOCK = threading.Lock()
+_EMBEDDING_CACHE: dict[str, tuple[float, list[float]]] = {}
+_EMBEDDING_CACHE_TTL_SECONDS = 900.0
+_EMBEDDING_CACHE_MAX_ENTRIES = 256
+
+
+def clear_embedding_cache() -> None:
+    """Clears the in-memory embedding cache (useful in tests)."""
+    with _EMBEDDING_CACHE_LOCK:
+        _EMBEDDING_CACHE.clear()
+
 
 def get_embedding(text: str, client: Optional[genai.Client] = None) -> list[float]:
-    """Generates a dense vector for input text using Google's gemini-embedding-001."""
+    """
+    Generates a dense vector for input text using the configured Gemini embedding model.
+    Caches default-client embeddings briefly in memory to avoid duplicate spend on identical queries.
+    """
+    cache_key: Optional[str] = None
+    if client is None:
+        model_name = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001").strip() or "gemini-embedding-001"
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        cache_key = f"{model_name}:{digest}"
+        now = time.monotonic()
+        with _EMBEDDING_CACHE_LOCK:
+            cached = _EMBEDDING_CACHE.get(cache_key)
+            if cached is not None and cached[0] > now:
+                return list(cached[1])
+
+    from src.services.gemini_client import embed_content_with_retry, get_gemini_client
+
     active_client = get_gemini_client(client)
     response = embed_content_with_retry(
         active_client,
         contents=text,
     )
-    return response.embeddings[0].values
+    vector = list(response.embeddings[0].values)
+
+    if cache_key is not None:
+        now = time.monotonic()
+        with _EMBEDDING_CACHE_LOCK:
+            if len(_EMBEDDING_CACHE) >= _EMBEDDING_CACHE_MAX_ENTRIES:
+                expired = [k for k, (exp, _) in _EMBEDDING_CACHE.items() if exp <= now]
+                for k in expired:
+                    _EMBEDDING_CACHE.pop(k, None)
+                if len(_EMBEDDING_CACHE) >= _EMBEDDING_CACHE_MAX_ENTRIES:
+                    _EMBEDDING_CACHE.pop(next(iter(_EMBEDDING_CACHE)), None)
+            _EMBEDDING_CACHE[cache_key] = (now + _EMBEDDING_CACHE_TTL_SECONDS, vector)
+
+    return vector
 
 
 def ensure_catalog_indexed(
@@ -141,6 +186,7 @@ def search_opportunities_internal(
         }
 
     except Exception as e:
+        logger.warning("Opportunity search failed for query=%r: %s", query, e, exc_info=True)
         return {
             "error": f"Failed to search opportunities: {str(e)}",
             "results": [],
