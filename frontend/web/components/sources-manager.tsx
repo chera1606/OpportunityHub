@@ -324,7 +324,27 @@ export function SourcesManager({
               detected.kind === "unsupported" ? "/dashboard" : undefined
             }
           />
-        ) : null}
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+            <span className="text-[11px] text-[var(--ink-muted)]">
+              Try a public Telegram channel:
+            </span>
+            {[
+              { label: "@freelance_ethio", url: "https://t.me/freelance_ethio" },
+              { label: "@ethio_tech_jobs", url: "https://t.me/ethio_tech_jobs" },
+              { label: "@scholarship_ethiopia", url: "https://t.me/scholarship_ethiopia" },
+            ].map((preset) => (
+              <button
+                key={preset.url}
+                type="button"
+                onClick={() => setUrlInput(preset.url)}
+                className="min-h-[32px] rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)] transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       {/* Built-in Feeds Grid */}
