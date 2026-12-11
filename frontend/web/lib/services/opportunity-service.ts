@@ -830,15 +830,26 @@ export function getCurrentEpochMs(): number {
 
 export async function listSavedOpportunities(
   userId: string,
-  statusFilter?: string | null
+  statusFilter?: string | null,
+  pagination?: { limit?: number; offset?: number }
 ): Promise<SavedOpportunityDto[]> {
   const status = statusFilter ? assertPipelineStatus(statusFilter) : undefined;
+  const take =
+    pagination?.limit !== undefined
+      ? Math.min(Math.max(Math.trunc(pagination.limit), 1), 500)
+      : 100;
+  const skip =
+    pagination?.offset !== undefined
+      ? Math.max(Math.trunc(pagination.offset), 0)
+      : 0;
   const rows = await prisma.savedOpportunity.findMany({
     where: {
       userId,
       ...(status ? { status } : {}),
     },
     orderBy: { updatedAt: "desc" },
+    take,
+    skip,
   });
   return rows.map(toSavedOpportunityDto);
 }

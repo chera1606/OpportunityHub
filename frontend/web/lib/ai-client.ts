@@ -34,7 +34,14 @@ function getAiBaseUrl(): string {
 
 function getInternalServiceHeaders(): Record<string, string> {
     const token = process.env.AI_INTERNAL_SERVICE_TOKEN?.trim();
-    return token ? { "X-Internal-Service-Token": token } : {};
+    const requestId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    return {
+        "X-Request-ID": requestId,
+        ...(token ? { "X-Internal-Service-Token": token } : {}),
+    };
 }
 
 async function parseErrorDetail(response: Response): Promise<{ message: string; rule?: string }> {

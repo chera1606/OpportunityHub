@@ -1,5 +1,9 @@
+import logging
+import time
 from typing import Optional
-from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+import uuid
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from src.collectors.pipeline import (
@@ -32,6 +36,7 @@ from src.services.document_parser import (
     preflight_document_extraction,
 )
 from src.services.extractor import extract_opportunity_from_text
+from src.services.gemini_client import GeminiUnavailableError
 from src.services.assessment_service import assess_candidate_for_opportunity
 from src.services.discovery_service import (
     discover_and_assess_opportunities,
@@ -56,13 +61,50 @@ from src.services.url_analyzer import (
     preflight_url_or_text_input,
 )
 from src.tools.opportunity_search import default_vector_store, get_embedding
+from src.observability.logging_config import configure_logging, request_id_var
 from src.security.service_auth import verify_internal_service_token
+
+configure_logging()
+logger = logging.getLogger("opportunityhub.api")
 
 app = FastAPI(
     title="OpportunityHub AI Agent Service",
     description="Internal agentic microservice for opportunity extraction and candidate assessment.",
     version="1.0.0"
 )
+
+
+@app.middleware("http")
+async def request_correlation_middleware(request: Request, call_next):
+    req_id = (request.headers.get("x-request-id") or "").strip() or uuid.uuid4().hex[:12]
+    token = request_id_var.set(req_id)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        logger.info("%s %s -> %s (%.1fms)", request.method, request.url.path, response.status_code, duration_ms)
+        response.headers["X-Request-ID"] = req_id
+        return response
+    finally:
+        request_id_var.reset(token)
+
+
+@app.exception_handler(GeminiUnavailableError)
+async def gemini_unavailable_exception_handler(
+    _request: Request,
+    exc: GeminiUnavailableError,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers={"Retry-After": "5"},
+        content={
+            "detail": {
+                "rule": "AI_SERVICE_UNAVAILABLE",
+                "message": exc.message,
+                "retryable": exc.retryable,
+            }
+        },
+    )
 
 api_router = APIRouter(
     prefix="/api/v1",
@@ -164,6 +206,8 @@ def extract_opportunity(request: ExtractionRequest):
         return extract_opportunity_from_text(request.raw_text)
     except GuardrailViolation as gv:
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Extraction failed: {str(e)}")
 
@@ -176,6 +220,8 @@ def assess_candidate(request: AssessmentRequest):
             opportunity=request.opportunity,
             store=default_vector_store,
         )
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Assessment failed: {str(e)}")
 
@@ -189,6 +235,8 @@ def discover_opportunities(request: DiscoveryRequest):
             store=default_vector_store,
             user_id=request.user_id,
         )
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
 
@@ -216,6 +264,8 @@ def chat_with_agent(request: ChatRequest):
         return handle_chat_turn(request)
     except GuardrailViolation as gv:
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat turn failed: {str(e)}")
 
@@ -268,6 +318,8 @@ def ingest_opportunity(request: IngestOpportunityRequest):
         )
     except GuardrailViolation as gv:
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
 
@@ -289,6 +341,8 @@ def analyze_opportunity(request: AnalyzeOpportunityRequest):
         )
     except GuardrailViolation as gv:
         raise HTTPException(status_code=400, detail={"rule": gv.rule, "message": str(gv)})
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
@@ -360,6 +414,8 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
             limit_per_source=request.limit_per_source,
             owner_user_id=request.user_id,
         )
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Collection failed: {str(e)}")
 
@@ -390,13 +446,24 @@ async def stream_collect_opportunities(
 
 
 @api_router.get("/opportunities")
-def list_indexed_opportunities(user_id: Optional[str] = None):
+def list_indexed_opportunities(
+    user_id: Optional[str] = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
     items = [
         opp
         for opp in default_vector_store.list_all(user_id=user_id)
         if (opp.source_name or "").strip().lower() != "catalog"
     ]
-    return {"total": len(items), "opportunities": items}
+    total = len(items)
+    sliced = items[offset : offset + limit]
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "opportunities": sliced,
+    }
 
 
 @api_router.post("/prepare", response_model=ApplicationPrepPack)
@@ -407,6 +474,8 @@ def prepare_application(request: PrepareApplicationRequest):
         raise HTTPException(
             status_code=400, detail={"rule": gv.rule, "message": str(gv)}
         )
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"Application preparation failed: {str(e)}"
@@ -461,6 +530,8 @@ def extract_document_profile(
         raise HTTPException(
             status_code=400, detail={"rule": gv.rule, "message": str(gv)}
         )
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"Document extraction failed: {str(e)}"

@@ -9,8 +9,16 @@ import {
 export async function GET(request: Request) {
   try {
     const session = await requireAuth(request);
-    const status = new URL(request.url).searchParams.get("status");
-    const items = await listSavedOpportunities(session.user.id, status);
+    const params = new URL(request.url).searchParams;
+    const status = params.get("status");
+    const rawLimit = params.get("limit");
+    const rawOffset = params.get("offset");
+    const limit = rawLimit ? Number.parseInt(rawLimit, 10) : undefined;
+    const offset = rawOffset ? Number.parseInt(rawOffset, 10) : undefined;
+    const items = await listSavedOpportunities(session.user.id, status, {
+      limit: Number.isFinite(limit) ? limit : undefined,
+      offset: Number.isFinite(offset) ? offset : undefined,
+    });
     return NextResponse.json({ items });
   } catch (error) {
     return errorResponse(error);
