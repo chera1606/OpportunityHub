@@ -9,9 +9,11 @@ import type {
     DiscoveryResult,
     DocumentKind,
     EligibilityReport,
+    EmailAnalysisResult,
     ExtractedDocumentProfile,
     IndexedOpportunitiesResponse,
     OpportunitySchema,
+    SavedApplicationContextPayload,
     UrlAnalysisResponse,
 } from "@/lib/types/ai";
 
@@ -426,6 +428,24 @@ export async function prepareApplicationPack(payload: {
             body: JSON.stringify(payload),
         },
         60000
+    );
+}
+
+export async function analyzeEmailReply(payload: {
+    sender: string;
+    subject: string;
+    raw_body: string;
+    received_at?: string | null;
+    candidate?: CandidateProfilePayload | null;
+    saved_applications: SavedApplicationContextPayload[];
+}): Promise<EmailAnalysisResult> {
+    return requestAi(
+        "/api/v1/emails/analyze",
+        {
+            method: "POST",
+            body: JSON.stringify(payload),
+        },
+        45000
     );
 }
 

@@ -447,3 +447,40 @@ export interface ApplicationPrepPack {
     missing_info_warnings: string[];
     requires_human_approval?: boolean;
 }
+
+export type EmailReplyCategory =
+    | "confirmation"
+    | "assessment"
+    | "interview_invite"
+    | "document_request"
+    | "offer"
+    | "rejection"
+    | "other";
+
+export type ScamRiskLevel = "low" | "medium" | "high";
+
+export interface SavedApplicationContextPayload {
+    id: string;
+    title: string;
+    organization: string;
+    status: string;
+    outcome_stage: string;
+}
+
+export interface EmailAnalysisResult {
+    category: EmailReplyCategory;
+    organization: string | null;
+    role_title: string | null;
+    matched_application_id: string | null;
+    match_confidence: number;
+    scam_risk: ScamRiskLevel;
+    scam_warnings: string[];
+    proposed_outcome_stage: "Applied" | "Screening" | "Interviewing" | "Offer" | "Rejected" | null;
+    proposed_action_summary: string;
+    proposed_draft_subject: string | null;
+    proposed_draft_body: string | null;
+    proposed_event_title: string | null;
+    proposed_event_date: string | null;
+    gentle_message: string | null;
+    summary: string;
+}

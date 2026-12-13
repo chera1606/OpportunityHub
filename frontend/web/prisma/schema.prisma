@@ -14,6 +14,7 @@ model User {
   name                  String
   onboardingCompletedAt DateTime?
   seenFeatureTips       String?
+  forwardingToken       String?            @unique
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
 
@@ -27,6 +28,7 @@ model User {
   uploadedDocuments   UploadedDocument[]
   profileEvidences    ProfileEvidence[]
   emailAccounts       EmailAccount[]
+  emailReplies        EmailReply[]
 }
 
 model AuthSession {
@@ -100,6 +102,7 @@ model SavedOpportunity {
   updatedAt          DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailReplies EmailReply[]
 
   @@unique([userId, title, organization])
   @@index([userId, status])
@@ -274,4 +277,38 @@ model EmailAccount {
 
   @@unique([userId, provider, emailAddress])
   @@index([userId, connectionStatus])
+}
+
+model EmailReply {
+  id                    String    @id @default(cuid())
+  userId                String
+  savedOpportunityId    String?
+  ingestionSource       String    @default("paste")
+  externalMessageId     String?
+  sender                String    @default("")
+  subject               String    @default("")
+  bodyText              String
+  receivedAt            DateTime  @default(now())
+  category              String    @default("other")
+  scamRisk              String    @default("low")
+  scamWarningsJson      String    @default("[]")
+  summary               String    @default("")
+  proposedOutcomeStage  String?
+  proposedActionSummary String    @default("")
+  proposedDraftSubject  String?
+  proposedDraftBody     String?
+  proposedEventTitle    String?
+  proposedEventDate     String?
+  gentleMessage         String?
+  approvalStatus        String    @default("pending")
+  approvedAt            DateTime?
+  isRead                Boolean   @default(false)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedOpportunity SavedOpportunity? @relation(fields: [savedOpportunityId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, savedOpportunityId, createdAt])
 }
