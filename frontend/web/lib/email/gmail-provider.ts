@@ -219,6 +219,123 @@ export class GmailEmailProvider implements EmailProviderClient {
       cache: "no-store",
     }).catch(() => undefined);
   }
+
+  async fetchRecentMessages(
+    accessToken: string,
+    options?: { maxResults?: number; query?: string }
+  ): Promise<
+    Array<{
+      externalMessageId: string;
+      sender: string;
+      subject: string;
+      rawBody: string;
+      receivedAt: string | null;
+    }>
+  > {
+    const maxResults = Math.min(Math.max(options?.maxResults ?? 10, 1), 25);
+    const query = options?.query?.trim() || "in:inbox newer_than:14d";
+    const listUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+    listUrl.searchParams.set("maxResults", String(maxResults));
+    listUrl.searchParams.set("q", query);
+
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    const listRes = await fetch(listUrl.toString(), {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!listRes.ok) {
+      throw new ServiceError(
+        listRes.status === 401 ? 401 : 502,
+        `Failed to list Gmail messages (${listRes.status}).`,
+        "GMAIL_LIST_FAILED"
+      );
+    }
+
+    const listData = (await listRes.json()) as {
+      messages?: Array<{ id?: string }>;
+    };
+    const messageIds = (listData.messages ?? [])
+      .map((m) => m.id)
+      .filter((id): id is string => Boolean(id));
+
+    const results: Array<{
+      externalMessageId: string;
+      sender: string;
+      subject: string;
+      rawBody: string;
+      receivedAt: string | null;
+    }> = [];
+
+    for (const msgId of messageIds) {
+      const msgRes = await fetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(msgId)}?format=full`,
+        {
+          headers,
+          cache: "no-store",
+          signal: AbortSignal.timeout(15000),
+        }
+      );
+      if (!msgRes.ok) continue;
+
+      const msgJson = (await msgRes.json()) as {
+        id?: string;
+        snippet?: string;
+        internalDate?: string;
+        payload?: GmailMessagePart;
+      };
+      const payloadHeaders = msgJson.payload?.headers ?? [];
+      const getHeader = (name: string) =>
+        payloadHeaders.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? "";
+
+      const sender = getHeader("From");
+      const subject = getHeader("Subject");
+      const bodyText = extractPlainTextFromGmailPayload(msgJson.payload) || msgJson.snippet || "";
+      const internalMs = msgJson.internalDate ? Number(msgJson.internalDate) : Number.NaN;
+      const receivedAt = Number.isFinite(internalMs) ? new Date(internalMs).toISOString() : null;
+
+      if (subject.trim() || bodyText.trim()) {
+        results.push({
+          externalMessageId: msgJson.id ?? msgId,
+          sender,
+          subject,
+          rawBody: bodyText.slice(0, 15000),
+          receivedAt,
+        });
+      }
+    }
+
+    return results;
+  }
+}
+
+interface GmailMessagePart {
+  mimeType?: string;
+  body?: { data?: string };
+  headers?: Array<{ name?: string; value?: string }>;
+  parts?: GmailMessagePart[];
+}
+
+function decodeBase64Url(data: string): string {
+  const normalized = data.replace(/-/g, "+").replace(/_/g, "/");
+  return Buffer.from(normalized, "base64").toString("utf8");
+}
+
+function extractPlainTextFromGmailPayload(part?: GmailMessagePart): string {
+  if (!part) return "";
+  if (part.mimeType === "text/plain" && part.body?.data) {
+    return decodeBase64Url(part.body.data).trim();
+  }
+  if (Array.isArray(part.parts)) {
+    for (const child of part.parts) {
+      const text = extractPlainTextFromGmailPayload(child);
+      if (text) return text;
+    }
+  }
+  if (part.body?.data) {
+    return decodeBase64Url(part.body.data).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  }
+  return "";
 }
 
 export const defaultGmailProvider = new GmailEmailProvider();

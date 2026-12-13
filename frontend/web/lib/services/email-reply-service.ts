@@ -1,8 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { EmailReply, SavedOpportunity } from "@prisma/client";
 import { analyzeEmailReply } from "@/lib/ai-client";
+import { defaultGmailProvider } from "@/lib/email/gmail-provider";
 import { ServiceError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
+import { decryptToken } from "@/lib/security/token-crypto";
+import { refreshEmailAccountToken } from "@/lib/services/email-account-service";
 import { getProfileForUser, toFastApiCandidatePayload } from "@/lib/services/profile-service";
 import type { EmailAnalysisResult } from "@/lib/types/ai";
 
@@ -613,4 +616,147 @@ export async function getApplicationTimelineAndNudges(
   }
 
   return { timelines, nudges };
+}
+
+export async function syncGmailAccountReplies(
+  accountId: string,
+  userId: string,
+  maxResults = 10
+): Promise<{
+  accountId: string;
+  fetchedCount: number;
+  importedCount: number;
+  skippedCount: number;
+  replies: EmailReplyDto[];
+}> {
+  let account = await prisma.emailAccount.findFirst({
+    where: { id: accountId, userId },
+  });
+  if (!account) {
+    throw new ServiceError(404, "Email account not found.", "EMAIL_ACCOUNT_NOT_FOUND");
+  }
+  if (account.connectionStatus !== "connected") {
+    throw new ServiceError(
+      400,
+      `Email account status is '${account.connectionStatus}'. Reconnect Gmail before syncing.`,
+      "EMAIL_ACCOUNT_NOT_CONNECTED"
+    );
+  }
+
+  const expiresSoon =
+    account.tokenExpiresAt && account.tokenExpiresAt.getTime() <= Date.now() + 60_000;
+  if (expiresSoon && account.encryptedRefreshToken) {
+    await refreshEmailAccountToken(account.id, userId);
+    account = (await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId },
+    }))!;
+  }
+
+  const accessToken = decryptToken(account.encryptedAccessToken);
+  const messages = await defaultGmailProvider.fetchRecentMessages(accessToken, {
+    maxResults,
+  });
+
+  const existingIds = new Set(
+    (
+      await prisma.emailReply.findMany({
+        where: {
+          userId,
+          externalMessageId: { in: messages.map((m) => m.externalMessageId) },
+        },
+        select: { externalMessageId: true },
+      })
+    )
+      .map((row) => row.externalMessageId)
+      .filter((id): id is string => Boolean(id))
+  );
+
+  const imported: EmailReplyDto[] = [];
+  let skippedCount = 0;
+
+  for (const msg of messages) {
+    if (existingIds.has(msg.externalMessageId)) {
+      skippedCount += 1;
+      continue;
+    }
+    try {
+      const dto = await ingestEmailReplyForUser(userId, {
+        sender: msg.sender,
+        subject: msg.subject,
+        rawBody: msg.rawBody,
+        receivedAt: msg.receivedAt,
+        ingestionSource: "gmail",
+        externalMessageId: msg.externalMessageId,
+      });
+      imported.push(dto);
+    } catch {
+      skippedCount += 1;
+    }
+  }
+
+  await prisma.emailAccount.update({
+    where: { id: account.id },
+    data: {
+      lastSyncedAt: new Date(),
+      lastSyncError: null,
+    },
+  });
+
+  return {
+    accountId: account.id,
+    fetchedCount: messages.length,
+    importedCount: imported.length,
+    skippedCount,
+    replies: imported,
+  };
+}
+
+export async function syncAllConnectedGmailAccounts(maxPerAccount = 10): Promise<{
+  accountsProcessed: number;
+  totalImported: number;
+  errors: Array<{ accountId: string; error: string }>;
+}> {
+  const accounts = await prisma.emailAccount.findMany({
+    where: { provider: "gmail", connectionStatus: "connected" },
+    select: { id: true, userId: true },
+    take: 50,
+  });
+
+  let totalImported = 0;
+  const errors: Array<{ accountId: string; error: string }> = [];
+
+  for (const acc of accounts) {
+    try {
+      const res = await syncGmailAccountReplies(acc.id, acc.userId, maxPerAccount);
+      totalImported += res.importedCount;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Sync failed.";
+      errors.push({ accountId: acc.id, error: message });
+      await prisma.emailAccount
+        .update({
+          where: { id: acc.id },
+          data: { lastSyncError: message.slice(0, 500) },
+        })
+        .catch(() => {});
+    }
+  }
+
+  return {
+    accountsProcessed: accounts.length,
+    totalImported,
+    errors,
+  };
+}
+
+export function verifyCronSecret(providedSecret: string | null): void {
+  const expected = process.env.CRON_SECRET?.trim();
+  if (!expected) {
+    throw new ServiceError(503, "CRON_SECRET is not configured.", "CRON_NOT_CONFIGURED");
+  }
+  const provided = (providedSecret ?? "").trim();
+  const bufA = Buffer.from(provided, "utf8");
+  const bufB = Buffer.from(expected, "utf8");
+  if (!provided || bufA.length !== bufB.length || !timingSafeEqual(bufA, bufB)) {
+    throw new ServiceError(401, "Invalid cron secret.", "UNAUTHORIZED");
+  }
 }
