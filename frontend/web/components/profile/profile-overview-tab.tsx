@@ -2,6 +2,7 @@
 
 import { useState, type KeyboardEvent } from "react";
 import type { ProfileFieldMetadata } from "@/lib/types/ai";
+import { ProfileLinksAnalyzerPanel } from "@/components/profile/profile-links-analyzer-panel";
 import {
   EDUCATION_LEVELS,
   SKILL_SUGGESTIONS,
@@ -184,8 +185,8 @@ export function ProfileOverviewTab({
         title="Skills & portfolio links"
         helperText="Press Enter or comma to add skills. Add GitHub or LinkedIn so drafts include real links."
       >
-        <div className="space-y-4">
-          <div className="space-y-2.5">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="space-y-4">
             <FormField label="Skills & tools" htmlFor="profile-skills-input">
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
@@ -233,7 +234,7 @@ export function ProfileOverviewTab({
             ) : null}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-4">
             <FormField label="GitHub URL" htmlFor="profile-github">
               <input
                 id="profile-github"
@@ -277,6 +278,13 @@ export function ProfileOverviewTab({
             </FormField>
           </div>
         </div>
+
+        <ProfileLinksAnalyzerPanel
+          githubUrl={draft.githubUrl}
+          linkedinUrl={draft.linkedinUrl}
+          currentSkills={draft.skills}
+          onAddSkills={(incoming) => addSkills(incoming.join(", "))}
+        />
       </Section>
     </div>
   );

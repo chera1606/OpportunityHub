@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api-browser";
 import type { EmailAccountDto } from "@/lib/email/types";
@@ -49,6 +50,7 @@ export function GmailConnectionSection({
   const [accounts, setAccounts] = useState<EmailAccountDto[]>(initialAccounts);
   const [connecting, setConnecting] = useState(false);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
   const [disconnectTarget, setDisconnectTarget] =
     useState<EmailAccountDto | null>(null);
   const [disconnectBusy, setDisconnectBusy] = useState(false);
@@ -120,6 +122,41 @@ export function GmailConnectionSection({
     }
   }
 
+  async function handleSyncAccount(accountId: string, emailAddress: string) {
+    setSyncingId(accountId);
+    setFeedback(null);
+    try {
+      const data = await apiFetch<{
+        accountId: string;
+        fetchedCount: number;
+        importedCount: number;
+        skippedCount: number;
+      }>(`/api/email/accounts/${accountId}/sync`, { method: "POST" });
+      const nowIso = new Date().toISOString();
+      setAccounts((prev) =>
+        prev.map((item) =>
+          item.id === accountId
+            ? { ...item, lastSyncedAt: nowIso, lastSyncError: null }
+            : item
+        )
+      );
+      setFeedback({
+        tone: "success",
+        message: `Synced ${emailAddress}: checked ${data.fetchedCount} recent messages, imported ${data.importedCount} new replies (${data.skippedCount} already synced). Open Replies to review matched applications.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Failed to sync Gmail replies.",
+      });
+    } finally {
+      setSyncingId(null);
+    }
+  }
+
   async function handleConfirmDisconnect() {
     if (!disconnectTarget) return;
     setDisconnectBusy(true);
@@ -153,7 +190,7 @@ export function GmailConnectionSection({
   return (
     <Section
       title="Gmail integration (read-only)"
-      helperText="Connect Gmail via Google OAuth 2.0 so OpportunityHub can watch for interview invites and replies. We never ask for your password or send emails automatically."
+      helperText="Optional and later. The privacy-first path is paste or forward in Replies — no inbox password. If you connect Gmail, it stays read-only and still never sends mail."
       action={
         <Button
           variant="primary"
@@ -166,6 +203,16 @@ export function GmailConnectionSection({
       }
     >
       <div className="space-y-3">
+        <p className="text-xs text-[var(--ink-secondary)]">
+          Prefer not to connect an inbox?{" "}
+          <Link
+            href="/replies?view=setup"
+            className="font-medium text-[var(--accent)] underline underline-offset-2"
+          >
+            Set up paste and forwarding in Replies
+          </Link>
+          .
+        </p>
         {feedback ? (
           <InlineStatus variant={feedback.tone} message={feedback.message} />
         ) : null}
@@ -189,32 +236,48 @@ export function GmailConnectionSection({
                 key={account.id}
                 className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--ink)] truncate">
-                      {account.emailAddress}
-                    </span>
-                    <StatusPill
-                      token={statusTokenFor(account.connectionStatus)}
-                      label={account.connectionStatus}
-                    />
-                  </div>
-                  <p className="text-xs text-[var(--ink-secondary)]">
-                    Last synced: {formatTimestamp(account.lastSyncedAt)} ·
-                    Token expires: {formatTimestamp(account.tokenExpiresAt)}
-                  </p>
-                  {account.lastSyncError ? (
-                    <p className="text-xs text-[var(--status-closing-fg)]">
-                      {account.lastSyncError}
+                <div className="flex min-w-0 items-start gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-[11px] font-semibold text-[var(--ink-secondary)]"
+                  >
+                    M
+                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-[var(--ink)] truncate">
+                        {account.emailAddress}
+                      </span>
+                      <StatusPill
+                        token={statusTokenFor(account.connectionStatus)}
+                        label={account.connectionStatus}
+                      />
+                    </div>
+                    <p className="text-xs text-[var(--ink-secondary)]">
+                      Last synced: {formatTimestamp(account.lastSyncedAt)} ·
+                      Token expires: {formatTimestamp(account.tokenExpiresAt)}
                     </p>
-                  ) : null}
+                    {account.lastSyncError ? (
+                      <p className="text-xs text-[var(--status-closing-fg)]">
+                        {account.lastSyncError}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={syncingId === account.id || refreshingId === account.id}
+                    onClick={() => void handleSyncAccount(account.id, account.emailAddress)}
+                  >
+                    {syncingId === account.id ? "Syncing..." : "Sync Replies"}
+                  </Button>
+                  <Button
                     variant="secondary"
                     size="sm"
-                    disabled={refreshingId === account.id}
+                    disabled={refreshingId === account.id || syncingId === account.id}
                     onClick={() => void handleRefreshAccount(account.id)}
                   >
                     {refreshingId === account.id
