@@ -1,9 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { apiFetch } from "@/lib/api-browser";
+import { mapEmailReplyDtoToUi } from "@/lib/replies/api-adapter";
 import { classifyEmployerEmail } from "@/lib/replies/classify";
 import type { ClassifyResult } from "@/lib/replies/classify";
-import type { SavedApplicationOption } from "@/lib/replies/types";
+import type { EmailReplyDto } from "@/lib/services/email-reply-service";
+import type { EmployerReply, SavedApplicationOption } from "@/lib/replies/types";
 import { CATEGORY_LABEL } from "@/lib/replies/types";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
@@ -39,6 +42,7 @@ export function PasteEmailDrawer({
   onClose,
   applications,
   onSave,
+  onApiSaved,
 }: {
   open: boolean;
   onClose: () => void;
@@ -51,6 +55,7 @@ export function PasteEmailDrawer({
     analysis: ClassifyResult;
     matchedApplicationId: string | null;
   }) => void;
+  onApiSaved?: (reply: EmployerReply) => void;
 }) {
   const [raw, setRaw] = useState("");
   const [senderName, setSenderName] = useState("");
@@ -60,6 +65,7 @@ export function PasteEmailDrawer({
   const [analysis, setAnalysis] = useState<ClassifyResult | null>(null);
   const [matchId, setMatchId] = useState<string>("");
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const canAnalyze = useMemo(
     () => Boolean(subject.trim() || body.trim() || raw.trim()),
@@ -74,14 +80,46 @@ export function PasteEmailDrawer({
     if (parsed.body) setBody(parsed.body);
   }
 
-  function analyze() {
+  async function analyze() {
     setBusy(true);
-    window.setTimeout(() => {
-      const sourceBody = body.trim() || parseRawPaste(raw).body;
-      const sourceSubject = subject.trim() || parseRawPaste(raw).subject;
+    setErrorMsg(null);
+    const parsed = parseRawPaste(raw);
+    const sourceBody = body.trim() || parsed.body;
+    const sourceSubject = subject.trim() || parsed.subject;
+    const sourceSenderName = senderName.trim() || parsed.senderName;
+    const sourceSenderEmail = senderEmail.trim() || parsed.senderEmail;
+    const formattedSender = sourceSenderEmail
+      ? sourceSenderName && sourceSenderName !== sourceSenderEmail
+        ? `${sourceSenderName} <${sourceSenderEmail}>`
+        : sourceSenderEmail
+      : sourceSenderName;
+
+    try {
+      const res = await apiFetch<{ reply: EmailReplyDto }>("/api/email/replies", {
+        method: "POST",
+        body: JSON.stringify({
+          sender: formattedSender,
+          subject: sourceSubject,
+          rawBody: sourceBody || sourceSubject,
+          ingestionSource: "paste",
+          ...(matchId && !matchId.startsWith("demo-") ? { savedOpportunityId: matchId } : {}),
+        }),
+      });
+      const mapped = mapEmailReplyDtoToUi(res.reply);
+      onApiSaved?.(mapped);
+      resetAndClose();
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      // Surface guardrail / validation errors directly; fall back to local preview only if AI service is offline
+      if (msg && !msg.toLowerCase().includes("unreachable") && !msg.toLowerCase().includes("502")) {
+        setErrorMsg(msg);
+        setBusy(false);
+        return;
+      }
       const result = classifyEmployerEmail({
-        senderName: senderName || parseRawPaste(raw).senderName,
-        senderEmail: senderEmail || parseRawPaste(raw).senderEmail,
+        senderName: sourceSenderName,
+        senderEmail: sourceSenderEmail,
         subject: sourceSubject,
         body: sourceBody,
         applications,
@@ -89,7 +127,7 @@ export function PasteEmailDrawer({
       setAnalysis(result);
       setMatchId(result.matchedApplicationId ?? "");
       setBusy(false);
-    }, 450);
+    }
   }
 
   function resetAndClose() {
@@ -100,6 +138,7 @@ export function PasteEmailDrawer({
     setBody("");
     setAnalysis(null);
     setMatchId("");
+    setErrorMsg(null);
     onClose();
   }
 
@@ -132,7 +171,11 @@ export function PasteEmailDrawer({
           <Button variant="ghost" onClick={resetAndClose}>
             Cancel
           </Button>
-          {analysis ? (
+          {errorMsg ? (
+          <InlineStatus variant="error" title="Could not analyze email" message={errorMsg} />
+        ) : null}
+
+        {analysis ? (
             <Button variant="primary" onClick={save}>
               Add to inbox for review
             </Button>
@@ -200,6 +243,10 @@ export function PasteEmailDrawer({
             className={UI_TEXTAREA_CLASS}
           />
         </FormField>
+
+        {errorMsg ? (
+          <InlineStatus variant="error" title="Could not analyze email" message={errorMsg} />
+        ) : null}
 
         {analysis ? (
           <div className="space-y-3 rounded-[12px] border border-[var(--border)] bg-[var(--canvas)] p-4">

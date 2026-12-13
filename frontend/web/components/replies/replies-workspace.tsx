@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api-browser";
+import { mapEmailReplyDtoToUi } from "@/lib/replies/api-adapter";
 import { classifyEmployerEmail, buildFollowUpDraft } from "@/lib/replies/classify";
 import type { ClassifyResult } from "@/lib/replies/classify";
+import type { EmailReplyDto } from "@/lib/services/email-reply-service";
 import {
   DEMO_APPLICATIONS,
 } from "@/lib/replies/demo-data";
@@ -41,6 +43,8 @@ import { Toast } from "@/components/ui/toast";
 
 type InboxTab = "needs_you" | "all" | "quiet" | "watch";
 
+const EMPTY_REPLIES_SNAPSHOT = emptyState();
+
 function formatRelative(iso: string, nowMs: number): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "";
@@ -56,13 +60,15 @@ export function RepliesWorkspace() {
   const snapshot = useSyncExternalStore(
     subscribeReplies,
     readRepliesState,
-    emptyState
+    () => EMPTY_REPLIES_SNAPSHOT
   );
   const [savedApps, setSavedApps] = useState<SavedApplicationOption[]>([]);
+  const [serverReplies, setServerReplies] = useState<EmployerReply[]>([]);
+  const [forwardingAddress, setForwardingAddress] = useState<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copiedFollowUp, setCopiedFollowUp] = useState<string | null>(null);
-  const nowMs = Date.now();
+  const [nowMs] = useState(() => Date.now());
 
   const view = searchParams.get("view");
   const showSetup = !snapshot.setup.completed || view === "setup";
@@ -75,18 +81,22 @@ export function RepliesWorkspace() {
 
   useEffect(() => {
     let cancelled = false;
-    void apiFetch<{ items: Array<{
-      id: string;
-      title: string;
-      organization: string;
-      outcomeStage: string;
-      submittedAt: string | null;
-      createdAt: string;
-    }> }>("/api/opportunities/saved")
-      .then((data) => {
-        if (cancelled) return;
+    void Promise.allSettled([
+      apiFetch<{ items: Array<{
+        id: string;
+        title: string;
+        organization: string;
+        outcomeStage: string;
+        submittedAt: string | null;
+        createdAt: string;
+      }> }>("/api/opportunities/saved"),
+      apiFetch<{ replies: EmailReplyDto[] }>("/api/email/replies"),
+      apiFetch<{ forwardingAddress: string }>("/api/email/forwarding"),
+    ]).then(([appsRes, repliesRes, fwdRes]) => {
+      if (cancelled) return;
+      if (appsRes.status === "fulfilled") {
         setSavedApps(
-          (data.items ?? []).map((item) => ({
+          (appsRes.value.items ?? []).map((item) => ({
             id: item.id,
             title: item.title,
             organization: item.organization,
@@ -95,10 +105,14 @@ export function RepliesWorkspace() {
             demo: false,
           }))
         );
-      })
-      .catch(() => {
-        if (!cancelled) setSavedApps([]);
-      });
+      }
+      if (repliesRes.status === "fulfilled") {
+        setServerReplies((repliesRes.value.replies ?? []).map(mapEmailReplyDtoToUi));
+      }
+      if (fwdRes.status === "fulfilled" && fwdRes.value.forwardingAddress) {
+        setForwardingAddress(fwdRes.value.forwardingAddress);
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -118,7 +132,13 @@ export function RepliesWorkspace() {
   }, [savedApps, snapshot.applications, snapshot.setup.samplesDismissed]);
 
   const visibleReplies = useMemo(() => {
-    return snapshot.replies.filter((r) => {
+    const merged = [...serverReplies];
+    for (const r of snapshot.replies) {
+      if (!merged.some((m) => m.id === r.id)) {
+        merged.push(r);
+      }
+    }
+    return merged.filter((r) => {
       if (snapshot.setup.samplesDismissed) {
         const app = snapshot.applications.find((a) => a.id === r.matchedApplicationId);
         if (app?.demo) return false;
@@ -126,7 +146,7 @@ export function RepliesWorkspace() {
       }
       return r.reviewStatus !== "dismissed";
     });
-  }, [snapshot, snapshot.setup.samplesDismissed]);
+  }, [serverReplies, snapshot, snapshot.setup.samplesDismissed]);
 
   const filtered = useMemo(() => {
     if (tab === "watch") {
@@ -172,7 +192,16 @@ export function RepliesWorkspace() {
   }
 
   function persistReplyPatch(id: string, patch: Partial<EmployerReply>) {
+    setServerReplies((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
     writeRepliesState(updateReply(readRepliesState(), id, patch));
+  }
+
+  function handleApiCreated(reply: EmployerReply) {
+    setServerReplies((prev) => [reply, ...prev.filter((r) => r.id !== reply.id)]);
+    setToast("Analyzed and saved to Needs you. Nothing was sent.");
+    setQuery({ tab: "needs_you", id: reply.id });
   }
 
   function handlePasteSave(payload: {
@@ -215,6 +244,32 @@ export function RepliesWorkspace() {
     kinds: ProposedActionKind[],
     drafts: Partial<Record<ProposedActionKind, string>>
   ) {
+    const isServerReply = !reply.id.startsWith("demo-") && !reply.id.startsWith("reply-");
+    const statusKind = kinds.includes("update_status");
+
+    if (isServerReply) {
+      try {
+        const res = await apiFetch<{ reply: EmailReplyDto }>(
+          `/api/email/replies/${encodeURIComponent(reply.id)}/action`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              action: "approve",
+              editedDraftBody: drafts.draft_reply,
+              applyStatusUpdate: statusKind,
+            }),
+          }
+        );
+        const updated = mapEmailReplyDtoToUi(res.reply);
+        setServerReplies((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        setToast("Approved and saved. No email was sent.");
+        return;
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : "Could not approve reply.");
+        return;
+      }
+    }
+
     const withDrafts: EmployerReply = {
       ...reply,
       proposedActions: reply.proposedActions.map((action) =>
@@ -232,7 +287,6 @@ export function RepliesWorkspace() {
       )
     );
 
-    const statusKind = kinds.includes("update_status");
     const realId =
       reply.matchedApplicationId &&
       !reply.matchedApplicationId.startsWith("demo-")
@@ -278,7 +332,11 @@ export function RepliesWorkspace() {
   if (showSetup) {
     return (
       <RepliesSetup
-        initial={snapshot.setup}
+        initial={
+          forwardingAddress
+            ? { ...snapshot.setup, forwardAddress: forwardingAddress }
+            : snapshot.setup
+        }
         onComplete={handleSetupComplete}
         onSkipToInbox={
           snapshot.setup.completed
@@ -510,10 +568,18 @@ export function RepliesWorkspace() {
                   void handleApprove(selected, kinds, drafts)
                 }
                 onDismiss={() => {
-                  persistReplyPatch(selected.id, {
+                  const id = selected.id;
+                  const isServerReply = !id.startsWith("demo-") && !id.startsWith("reply-");
+                  persistReplyPatch(id, {
                     reviewStatus: "dismissed",
                     notificationSeen: true,
                   });
+                  if (isServerReply) {
+                    void apiFetch(`/api/email/replies/${encodeURIComponent(id)}/action`, {
+                      method: "POST",
+                      body: JSON.stringify({ action: "dismiss" }),
+                    }).catch(() => {});
+                  }
                   setQuery({ tab, id: null });
                 }}
               />
@@ -554,6 +620,7 @@ export function RepliesWorkspace() {
         onClose={() => setPasteOpen(false)}
         applications={applications}
         onSave={handlePasteSave}
+        onApiSaved={handleApiCreated}
       />
 
       {toast ? (
