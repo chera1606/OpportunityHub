@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { sanitizeReturnTo } from "@/lib/auth/auth-validation";
+import { getSocialProviders } from "@/lib/auth/social-providers";
 import { AuthForm } from "@/components/auth-form";
 
 export const metadata: Metadata = {
@@ -37,6 +38,8 @@ async function LoginGate({
       ? "register"
       : "login";
 
+  const socialProviders = getSocialProviders();
+
   return (
     <AuthForm
       initialMode={initialMode}
@@ -44,6 +47,7 @@ async function LoginGate({
       oauthError={params.oauth_error}
       oauthProvider={params.provider || "Google"}
       sessionExpired={params.reason === "expired"}
+      socialProviders={socialProviders}
     />
   );
 }

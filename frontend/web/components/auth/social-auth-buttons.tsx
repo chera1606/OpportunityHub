@@ -135,7 +135,7 @@ export function SocialAuthButtons({
                   />
                 ) : isDisabled ? (
                   <span className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)] shrink-0">
-                    Coming soon
+                    Setup needed
                   </span>
                 ) : null}
               </button>
@@ -144,12 +144,15 @@ export function SocialAuthButtons({
         })}
       </div>
 
-      {/* Live Feedback for Disabled / Coming Soon Tap, Focus, or Hover */}
+      {/* Live Feedback for Disabled / Setup-Needed Tap, Focus, or Hover */}
       <div aria-live="polite" className="min-h-[20px]">
         {activeFeedbackProvider && !activeFeedbackProvider.enabled ? (
           <p className="text-xs text-[var(--ink-secondary)]">
-            Sign-in with {activeFeedbackProvider.providerName} is coming soon.
-            Use email for now.
+            {activeFeedbackProvider.providerName} OAuth needs{" "}
+            {activeFeedbackProvider.id === "github"
+              ? "GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET"
+              : "GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET"}{" "}
+            in <code className="font-mono">frontend/web/.env</code>.
           </p>
         ) : mode === "register" ? (
           <p className="text-xs text-[var(--ink-muted)]">

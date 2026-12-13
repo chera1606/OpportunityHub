@@ -19,7 +19,10 @@ import {
   validateNameField,
   validatePasswordField,
 } from "@/lib/auth/auth-validation";
-import { mapOAuthCallbackError } from "@/lib/auth/social-providers";
+import {
+  mapOAuthCallbackError,
+  type SocialProviderConfig,
+} from "@/lib/auth/social-providers";
 import { AuthScenePanel } from "@/components/auth/auth-scene-panel";
 import { SocialAuthButtons } from "@/components/auth/social-auth-buttons";
 import { HomeThemeToggle } from "@/components/home/theme-toggle";
@@ -71,12 +74,14 @@ export function AuthForm({
   oauthError,
   oauthProvider = "Google",
   sessionExpired = false,
+  socialProviders,
 }: {
   initialMode?: AuthMode;
   returnTo?: string | null;
   oauthError?: string | null;
   oauthProvider?: string;
   sessionExpired?: boolean;
+  socialProviders?: SocialProviderConfig[];
 }) {
   const router = useRouter();
   const prefersReducedMotion = useSyncExternalStore(
@@ -724,6 +729,7 @@ export function AuthForm({
                 <SocialAuthButtons
                   mode={mode}
                   returnTo={safeReturnTo}
+                  providersOverride={socialProviders}
                   disabled={submitting}
                 />
               </div>

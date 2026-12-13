@@ -28,9 +28,17 @@ export type OAuthCallbackErrorCode =
 
 export function getSocialProviders(): SocialProviderConfig[] {
   const googleEnabled =
-    process.env.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED === "true";
+    process.env.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED === "true" ||
+    Boolean(
+      process.env.GOOGLE_CLIENT_ID?.trim() &&
+        process.env.GOOGLE_CLIENT_SECRET?.trim()
+    );
   const githubEnabled =
-    process.env.NEXT_PUBLIC_AUTH_GITHUB_ENABLED === "true";
+    process.env.NEXT_PUBLIC_AUTH_GITHUB_ENABLED === "true" ||
+    Boolean(
+      process.env.GITHUB_CLIENT_ID?.trim() &&
+        process.env.GITHUB_CLIENT_SECRET?.trim()
+    );
 
   return [
     {
