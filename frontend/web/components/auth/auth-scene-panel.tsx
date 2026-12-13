@@ -194,11 +194,11 @@ export function AuthScenePanel({
           className="relative w-full max-w-[380px] xl:max-w-[440px]"
         >
           <div
-            className="absolute inset-0 translate-x-3 translate-y-2 rotate-[2deg] rounded-[4px] border border-[#cbc5b9] bg-[#f3f0ea]"
+            className="absolute inset-0 translate-x-3 translate-y-2 rotate-[2deg] rounded-[6px] border border-[#cbc5b9] bg-[#f3f0ea]"
             style={{ opacity: 0.92 }}
           />
 
-          <div className="relative -rotate-[1.5deg] rounded-[4px] border border-[#cbc5b9] bg-[#ffffff] text-[#18181b] shadow-[0_2px_8px_rgba(0,0,0,0.18)] p-5 xl:p-6 space-y-4">
+          <div className="relative -rotate-[1.5deg] rounded-[6px] border border-[#cbc5b9] bg-[#ffffff] text-[#18181b] shadow-[0_2px_8px_rgba(0,0,0,0.18)] p-5 xl:p-6 space-y-4">
             <SheetFoldCorner />
 
             <div className="flex items-center justify-between gap-2 border-b border-[#e4e0d8] pb-3 pr-6">
@@ -211,7 +211,7 @@ export function AuthScenePanel({
             </div>
 
             <div className="space-y-3">
-              <div className="rounded-[4px] border border-[#e4e0d8] bg-[#faf8f5] px-3 py-2.5">
+              <div className="rounded-[6px] border border-[#e4e0d8] bg-[#faf8f5] px-3 py-2.5">
                 <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#595962]">
                   01 · Candidate
                 </span>
@@ -220,11 +220,11 @@ export function AuthScenePanel({
                     {card.candidate}
                   </p>
                 ) : (
-                  <div className="mt-2 h-2.5 w-36 rounded-[2px] bg-[#e4e0d8]" />
+                  <div className="mt-2 h-2.5 w-36 rounded-[6px] bg-[#e4e0d8]" />
                 )}
               </div>
 
-              <div className="rounded-[4px] border border-[#e4e0d8] bg-[#faf8f5] px-3 py-2.5">
+              <div className="rounded-[6px] border border-[#e4e0d8] bg-[#faf8f5] px-3 py-2.5">
                 <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#595962]">
                   02 · Target role
                 </span>
@@ -233,11 +233,11 @@ export function AuthScenePanel({
                     {card.targetRole}
                   </p>
                 ) : (
-                  <div className="mt-2 h-2.5 w-44 rounded-[2px] bg-[#e4e0d8]" />
+                  <div className="mt-2 h-2.5 w-44 rounded-[6px] bg-[#e4e0d8]" />
                 )}
               </div>
 
-              <div className="rounded-[4px] border border-[#e4e0d8] bg-[#faf8f5] px-3 py-2.5">
+              <div className="rounded-[6px] border border-[#e4e0d8] bg-[#faf8f5] px-3 py-2.5">
                 <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#595962]">
                   03 · Graduation year
                 </span>
@@ -246,7 +246,7 @@ export function AuthScenePanel({
                     Class of {card.graduationYear}
                   </p>
                 ) : (
-                  <div className="mt-2 h-2.5 w-24 rounded-[2px] bg-[#e4e0d8]" />
+                  <div className="mt-2 h-2.5 w-24 rounded-[6px] bg-[#e4e0d8]" />
                 )}
               </div>
             </div>
@@ -256,7 +256,7 @@ export function AuthScenePanel({
                 Read-only preview
               </span>
               <span
-                className={`inline-flex items-center gap-1.5 -rotate-[4deg] rounded-[4px] border border-[#166534] outline outline-1 outline-[#166534] outline-offset-2 bg-[#ecf7f0] px-2.5 py-1 font-mono text-[11px] font-semibold tracking-[0.06em] text-[#166534] transition-all duration-[220ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
+                className={`inline-flex items-center gap-1.5 -rotate-[4deg] rounded-[6px] border border-[#166534] outline outline-1 outline-[#166534] outline-offset-2 bg-[#ecf7f0] px-2.5 py-1 font-mono text-[11px] font-semibold tracking-[0.06em] text-[#166534] transition-all duration-[220ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
                   card.isReadyToMatch
                     ? "opacity-100 scale-100"
                     : "opacity-0 scale-115 pointer-events-none"
@@ -303,12 +303,12 @@ export function AuthScenePanel({
         className="relative w-full max-w-[380px] xl:max-w-[460px]"
       >
         <div
-          className="absolute inset-0 translate-x-4 translate-y-2.5 rotate-[2deg] rounded-[4px] border border-[#cbc5b9] bg-[#f3f0ea]"
+          className="absolute inset-0 translate-x-4 translate-y-2.5 rotate-[2deg] rounded-[6px] border border-[#cbc5b9] bg-[#f3f0ea]"
           style={{ opacity: 0.92 }}
         />
 
         <div
-          className="relative -rotate-[1.5deg] rounded-[4px] border border-[#cbc5b9] bg-[#ffffff] text-[#18181b] shadow-[0_2px_8px_rgba(0,0,0,0.18)] p-5 xl:p-6 space-y-4"
+          className="relative -rotate-[1.5deg] rounded-[6px] border border-[#cbc5b9] bg-[#ffffff] text-[#18181b] shadow-[0_2px_8px_rgba(0,0,0,0.18)] p-5 xl:p-6 space-y-4"
           style={{
             backgroundImage:
               "radial-gradient(rgba(24,24,27,0.03) 1px, transparent 0)",
@@ -396,7 +396,7 @@ export function AuthScenePanel({
                     />
                   </svg>
                   <span
-                    className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold shrink-0 ${noteToneClass(
+                    className={`rounded-[6px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold shrink-0 ${noteToneClass(
                       item.status
                     )}`}
                   >
@@ -417,7 +417,7 @@ export function AuthScenePanel({
               return (
                 <span
                   key={item.id}
-                  className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-opacity duration-250 ${noteToneClass(
+                  className={`inline-flex items-center gap-1 rounded-[6px] border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-opacity duration-250 ${noteToneClass(
                     item.status
                   )} ${visible ? "opacity-100" : "opacity-0"}`}
                 >
@@ -431,7 +431,7 @@ export function AuthScenePanel({
           {/* Bottom-right Rubber Stamp */}
           <div className="pt-1 flex justify-end">
             <span
-              className={`inline-flex items-center gap-1.5 -rotate-[4deg] rounded-[4px] border border-[#166534] outline outline-1 outline-[#166534] outline-offset-2 bg-[#ecf7f0] px-2.5 py-1 font-mono text-[11px] font-semibold tracking-[0.05em] text-[#166534] transition-all duration-[220ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
+              className={`inline-flex items-center gap-1.5 -rotate-[4deg] rounded-[6px] border border-[#166534] outline outline-1 outline-[#166534] outline-offset-2 bg-[#ecf7f0] px-2.5 py-1 font-mono text-[11px] font-semibold tracking-[0.05em] text-[#166534] transition-all duration-[220ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
                 effectiveStamp
                   ? "opacity-100 scale-100"
                   : "opacity-0 scale-115"
@@ -463,7 +463,7 @@ export function AuthScenePanel({
           <button
             type="button"
             onClick={handleReplay}
-            className="cursor-pointer font-mono text-xs text-[var(--ink-panel-muted)] hover:text-[var(--ink-panel-fg)] underline underline-offset-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-fg)] rounded-[4px] px-2 py-1"
+            className="cursor-pointer font-mono text-xs text-[var(--ink-panel-muted)] hover:text-[var(--ink-panel-fg)] underline underline-offset-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-fg)] rounded-[6px] px-2 py-1"
           >
             Replay
           </button>

@@ -51,7 +51,6 @@ export function Tabs<T extends string>({
               role="tab"
               type="button"
               aria-selected={isActive}
-              aria-controls={`${idPrefix}-panel-${item.id}`}
               tabIndex={isActive ? 0 : -1}
               onClick={() => onChange(item.id)}
               onKeyDown={(e) => handleKeyDown(e, idx)}
@@ -89,7 +88,6 @@ export function Tabs<T extends string>({
             role="tab"
             type="button"
             aria-selected={isActive}
-            aria-controls={`${idPrefix}-panel-${item.id}`}
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => handleKeyDown(e, idx)}

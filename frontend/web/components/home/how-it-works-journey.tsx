@@ -95,7 +95,7 @@ export function HowItWorksJourney() {
           </div>
 
           {/* Mini UI 1: Staggered Profile Chips */}
-          <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-3">
+          <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
                 Confirmed facts
@@ -109,7 +109,7 @@ export function HowItWorksJourney() {
                 <span
                   key={chip}
                   style={{ transitionDelay: active ? `${idx * 90}ms` : "0ms" }}
-                  className={`rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-mono text-xs text-[var(--ink)] transition-all duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
+                  className={`rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-mono text-xs text-[var(--ink)] transition-all duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
                     active
                       ? "opacity-100 translate-y-0"
                       : "opacity-0 translate-y-2"
@@ -141,7 +141,7 @@ export function HowItWorksJourney() {
           </div>
 
           {/* Mini UI 2: Sequential Requirement Checks */}
-          <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] divide-y divide-[var(--border)] text-xs">
+          <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] divide-y divide-[var(--border)] text-xs">
             {[
               {
                 label: "Graduating 2027–2028",
@@ -197,7 +197,7 @@ export function HowItWorksJourney() {
           </div>
 
           {/* Mini UI 3: Sliding Deadline Row */}
-          <div className="overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-4">
+          <div className="overflow-hidden rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-4">
             <div
               style={{ transitionDelay: active ? "520ms" : "0ms" }}
               className={`space-y-2.5 transition-all duration-400 ease-[cubic-bezier(0.2,0.7,0.2,1)] ${

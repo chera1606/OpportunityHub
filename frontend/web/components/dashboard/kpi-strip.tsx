@@ -72,7 +72,7 @@ export function KpiStrip({
               type="button"
               onClick={onCheckEligibility}
               disabled={checkingEligibility}
-              className="min-h-[36px] sm:min-h-[32px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[4px]"
+              className="min-h-[36px] sm:min-h-[32px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px]"
             >
               {checkingEligibility ? "Checking..." : "Check eligibility"}
             </button>

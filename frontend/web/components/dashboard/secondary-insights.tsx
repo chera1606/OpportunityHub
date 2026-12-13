@@ -152,7 +152,7 @@ export function SecondaryInsights({ data }: { data: DashboardSecondaryData }) {
                     </Badge>
                   </div>
                   <div
-                    className="h-1 w-full overflow-hidden rounded-[4px] bg-[var(--surface-subtle)]"
+                    className="h-1 w-full overflow-hidden rounded-[6px] bg-[var(--surface-subtle)]"
                     aria-hidden="true"
                   >
                     <div
@@ -182,7 +182,7 @@ export function SecondaryInsights({ data }: { data: DashboardSecondaryData }) {
 
         {/* Mini Proportional Funnel Track */}
         <div
-          className="flex h-2 w-full overflow-hidden rounded-[4px] bg-[var(--surface-muted)]"
+          className="flex h-2 w-full overflow-hidden rounded-[6px] bg-[var(--surface-muted)]"
           aria-hidden="true"
         >
           {hasPipelineItems ? (

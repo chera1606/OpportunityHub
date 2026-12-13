@@ -70,11 +70,11 @@ export function PipelineTimeline() {
   return (
     <div
       ref={containerRef}
-      className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 sm:p-8 space-y-6"
+      className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 sm:p-8 space-y-6"
     >
       {/* Mobile Active Card */}
       <div className="md:hidden">
-        <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--canvas)] p-3.5 space-y-1">
+        <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--canvas)] p-3.5 space-y-1">
           <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--accent)]">
             {NODES[effectiveNode].label}
           </span>
@@ -93,7 +93,7 @@ export function PipelineTimeline() {
             transform: `translate3d(calc(${effectiveNode} * (100% + 24px)), 0, 0)`,
           }}
         >
-          <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--canvas)] p-3 space-y-1">
+          <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--canvas)] p-3 space-y-1">
             <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--accent)]">
               {NODES[effectiveNode].label}
             </span>
@@ -135,7 +135,7 @@ export function PipelineTimeline() {
                 <div className="flex items-center gap-2">
                   <span
                     aria-hidden="true"
-                    className={`h-5 w-5 rounded-[4px] border flex items-center justify-center font-mono text-[10px] transition-colors duration-200 ${
+                    className={`h-5 w-5 rounded-[6px] border flex items-center justify-center font-mono text-[10px] transition-colors duration-200 ${
                       reached
                         ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
                         : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-muted)]"
@@ -151,7 +151,7 @@ export function PipelineTimeline() {
                   {node.label}
                 </p>
                 {isInterview && reached ? (
-                  <div className="oh-stamp inline-flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--status-confirm-fg)]">
+                  <div className="oh-stamp inline-flex flex-wrap items-center gap-1.5 rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--status-confirm-fg)]">
                     <span>Interview invite · Thursday 10:00</span>
                     <span className="underline">Coming soon</span>
                   </div>

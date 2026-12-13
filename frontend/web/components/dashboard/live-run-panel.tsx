@@ -185,7 +185,7 @@ export function LiveRunPanel({
           {isRunning ? (
             <span
               aria-hidden="true"
-              className="h-2 w-2 rounded-[4px] bg-[var(--accent)] motion-safe:animate-pulse"
+              className="h-2 w-2 rounded-[6px] bg-[var(--accent)] motion-safe:animate-pulse"
             />
           ) : null}
           <h2 className="text-xs font-semibold text-[var(--ink)]">
@@ -315,7 +315,7 @@ export function LiveRunPanel({
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 rounded-[4px] shrink-0 ${
+                        className={`h-2 w-2 rounded-[6px] shrink-0 ${
                           src.error
                             ? "bg-[var(--status-missing-fg)]"
                             : "bg-[var(--status-matched-fg)]"

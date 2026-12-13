@@ -24,17 +24,16 @@ export function resolvePipelineOutcomeToken(
 ): { token: StatusToken; label: string } {
   const raw = (item.lastOutcome ?? item.eligibilityStatus ?? "").toUpperCase();
   if (raw === "ELIGIBLE") {
-    return { token: "MATCHED", label: "ELIGIBLE" };
+    return { token: "MATCHED", label: "Eligible" };
   }
   if (raw === "NOT_ELIGIBLE" || raw === "NOT ELIGIBLE") {
-    return { token: "MISSING", label: "NOT ELIGIBLE" };
+    return { token: "MISSING", label: "Not eligible" };
   }
-  if (
-    raw === "POTENTIALLY_ELIGIBLE" ||
-    raw === "NEEDS_REVIEW" ||
-    raw === "POTENTIALLY ELIGIBLE"
-  ) {
-    return { token: "NEEDS_CONFIRMATION", label: "NEEDS CONFIRMATION" };
+  if (raw === "NEEDS_REVIEW") {
+    return { token: "NEEDS_CONFIRMATION", label: "Needs your input" };
+  }
+  if (raw === "POTENTIALLY_ELIGIBLE" || raw === "POTENTIALLY ELIGIBLE") {
+    return { token: "NEEDS_CONFIRMATION", label: "Possibly eligible" };
   }
   return { token: "COMMUNITY", label: "Unassessed" };
 }

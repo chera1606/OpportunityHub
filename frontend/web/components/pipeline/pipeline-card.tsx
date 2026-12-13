@@ -248,7 +248,7 @@ export function PipelineCard({
             {[1, 2, 3, 4].map((step) => (
               <span
                 key={step}
-                className={`h-1.5 rounded-[4px] transition-colors ${
+                className={`h-1.5 rounded-[6px] transition-colors ${
                   step <= progress.completedSteps
                     ? "bg-[var(--accent)]"
                     : "bg-[var(--surface-subtle)]"

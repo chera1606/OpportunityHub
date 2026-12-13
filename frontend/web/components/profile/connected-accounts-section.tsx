@@ -51,11 +51,11 @@ export function ConnectedAccountsSection({
                     {provider.providerName}
                   </span>
                   {!provider.enabled ? (
-                    <span className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)]">
+                    <span className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)]">
                       Coming soon
                     </span>
                   ) : isConnected ? (
-                    <span className="rounded-[4px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-matched-fg)]">
+                    <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-matched-fg)]">
                       Connected
                     </span>
                   ) : null}

@@ -140,10 +140,10 @@ export function MatchCard({
     allChecks.length === 0
       ? null
       : missingRulesCount > 0
-        ? `${missingRulesCount} blocker${missingRulesCount === 1 ? "" : "s"} · ${matchedRulesCount}/${allChecks.length} rules met`
+        ? `${missingRulesCount} blocker${missingRulesCount === 1 ? "" : "s"} · ${matchedRulesCount}/${allChecks.length} requirements met`
         : confirmRulesCount > 0
           ? `${confirmRulesCount} detail${confirmRulesCount === 1 ? "" : "s"} to check · ${matchedRulesCount}/${allChecks.length} met`
-          : `${matchedRulesCount}/${allChecks.length} rules verified`;
+          : `${matchedRulesCount}/${allChecks.length} requirements verified`;
 
   const footerActions = (
     <div
@@ -222,11 +222,15 @@ export function MatchCard({
   if (featured) {
     return (
       <article
+        id={`opp-card-${item.id}`}
         role="option"
         aria-selected={selected}
         tabIndex={0}
         onClick={onSelect}
         onKeyDown={(e) => {
+          if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='button']")) {
+            return;
+          }
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onSelect();
@@ -310,7 +314,7 @@ export function MatchCard({
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Signal Alignment
+                  Profile fit
                 </p>
                 <p className="text-xs font-medium text-[var(--ink)]">
                   {showFit
@@ -332,7 +336,7 @@ export function MatchCard({
 
             <div className="space-y-2 border-t border-[var(--border)] pt-3">
               <p className="text-[11px] font-medium text-[var(--ink-secondary)]">
-                Skill &amp; credential signals
+                Skills &amp; credentials
               </p>
               {item.matchedSkills.length > 0 || item.missingSkills.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -361,11 +365,15 @@ export function MatchCard({
 
   return (
     <article
+      id={`opp-card-${item.id}`}
       role="option"
       aria-selected={selected}
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={(e) => {
+        if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='button']")) {
+          return;
+        }
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect();

@@ -320,15 +320,15 @@ export function PipelineBoard({
               </div>
               <div className="flex flex-wrap items-center gap-4 text-[11px] text-[var(--ink-secondary)]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-[4px] bg-[var(--ink-muted)]/45" />
+                  <span className="h-2 w-2 rounded-[6px] bg-[var(--ink-muted)]/45" />
                   Discovered <strong className="tabular-mono text-[var(--ink)]">{discoveredCount}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-[4px] bg-[var(--status-confirm-fg)]/75" />
+                  <span className="h-2 w-2 rounded-[6px] bg-[var(--status-confirm-fg)]/75" />
                   Ready to submit <strong className="tabular-mono text-[var(--ink)]">{readyCount}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-[4px] bg-[var(--accent)]" />
+                  <span className="h-2 w-2 rounded-[6px] bg-[var(--accent)]" />
                   Submitted <strong className="tabular-mono text-[var(--ink)]">{submittedCount}</strong>
                 </span>
               </div>

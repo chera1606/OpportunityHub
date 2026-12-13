@@ -8,9 +8,9 @@ function StepIcon({ status }: { status: StreamStepItem["status"] }) {
     return (
       <span
         aria-label="Running"
-        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--accent)]"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--accent)]"
       >
-        <span className="h-1.5 w-1.5 rounded-[4px] bg-[var(--accent)] motion-safe:animate-pulse" />
+        <span className="h-1.5 w-1.5 rounded-[6px] bg-[var(--accent)] motion-safe:animate-pulse" />
       </span>
     );
   }
@@ -18,7 +18,7 @@ function StepIcon({ status }: { status: StreamStepItem["status"] }) {
     return (
       <span
         aria-label="Error"
-        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] text-[10px] font-bold text-[var(--status-missing-fg)]"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[6px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] text-[10px] font-bold text-[var(--status-missing-fg)]"
       >
         !
       </span>
@@ -27,7 +27,7 @@ function StepIcon({ status }: { status: StreamStepItem["status"] }) {
   return (
     <span
       aria-label="Done"
-      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[10px] font-bold text-[var(--status-matched-fg)]"
+      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[10px] font-bold text-[var(--status-matched-fg)]"
     >
       ✓
     </span>
@@ -131,7 +131,7 @@ export function LiveSteps({
         {isRunning ? (
           <span
             aria-hidden="true"
-            className="h-1.5 w-1.5 rounded-[4px] bg-[var(--accent)] motion-safe:animate-pulse"
+            className="h-1.5 w-1.5 rounded-[6px] bg-[var(--accent)] motion-safe:animate-pulse"
           />
         ) : null}
         <span>{summaryLabel}</span>

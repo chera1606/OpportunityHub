@@ -135,7 +135,7 @@ export function AnalyzePanel({
             type="checkbox"
             checked={saveAndIndex}
             onChange={(e) => onSaveAndIndexChange(e.target.checked)}
-            className="h-4 w-4 rounded-[4px] border-[var(--border-strong)] accent-[var(--accent)]"
+            className="h-4 w-4 rounded-[6px] border-[var(--border-strong)] accent-[var(--accent)]"
           />
           Save and index extracted posting
         </label>

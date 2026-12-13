@@ -125,7 +125,7 @@ export function HeroVerdictDemo() {
             <button
               type="button"
               onClick={handleReplay}
-              className="cursor-pointer min-h-[36px] font-mono text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] underline underline-offset-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[4px] px-1"
+              className="cursor-pointer min-h-[36px] font-mono text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] underline underline-offset-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px] px-1"
             >
               Replay
             </button>
@@ -133,7 +133,7 @@ export function HeroVerdictDemo() {
         </div>
 
         {/* Tangible Annotated Paper Sheet */}
-        <div className="relative rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] shadow-[0_1px_3px_rgba(24,24,27,0.06)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] p-5 sm:p-7">
+        <div className="relative rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] shadow-[0_1px_3px_rgba(24,24,27,0.06)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] p-5 sm:p-7">
           {/* Paper-fold corner */}
           <svg
             aria-hidden="true"
@@ -185,7 +185,7 @@ export function HeroVerdictDemo() {
                 return (
                   <Fragment key={idx}>
                     <mark
-                      className={`oh-marker rounded-[2px] px-0.5 text-[var(--ink)] ${
+                      className={`oh-marker rounded-[6px] px-0.5 text-[var(--ink)] ${
                         isLit ? "oh-marker-active" : ""
                       } ${
                         isEmphasized
@@ -223,7 +223,7 @@ export function HeroVerdictDemo() {
                     onMouseLeave={() => setFocusedHighlightId(null)}
                     onFocus={() => setFocusedHighlightId(item.id)}
                     onBlur={() => setFocusedHighlightId(null)}
-                    className={`cursor-pointer w-full text-left rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-2.5 transition-all duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    className={`cursor-pointer w-full text-left rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-2.5 transition-all duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       visible
                         ? "opacity-100 translate-y-0"
                         : "opacity-0 translate-y-1 pointer-events-none"
@@ -256,7 +256,7 @@ export function HeroVerdictDemo() {
             }`}
           >
             <span
-              className={`oh-stamp inline-flex items-center rounded-[4px] border px-3 py-1 font-mono text-[12px] font-semibold tracking-[0.04em] ${stampTone}`}
+              className={`oh-stamp inline-flex items-center rounded-[6px] border px-3 py-1 font-mono text-[12px] font-semibold tracking-[0.04em] ${stampTone}`}
             >
               {sample.verdict.stamp}
             </span>

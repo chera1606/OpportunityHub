@@ -242,7 +242,7 @@ export function DashboardHeader({
             >
               <span
                 aria-hidden="true"
-                className="h-2 w-2 rounded-[4px] bg-[var(--accent)]"
+                className="h-2 w-2 rounded-[6px] bg-[var(--accent)]"
               />
               <span>{backgroundRunLabel}</span>
             </button>
@@ -257,6 +257,16 @@ export function DashboardHeader({
           >
             <span>{discovering ? "Finding matches..." : "Find matches"}</span>
           </Button>
+
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+            className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] font-mono text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            ?
+          </button>
 
           <div className="relative">
             <button
@@ -354,7 +364,7 @@ export function DashboardHeader({
               type="button"
               onClick={dismissBanner}
               aria-label="Dismiss profile completion banner"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="min-h-[44px] min-w-[44px] lg:min-h-[32px] lg:min-w-[32px] inline-flex items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               ×
             </button>

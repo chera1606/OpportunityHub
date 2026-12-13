@@ -76,7 +76,7 @@ export function ScatterToList() {
             {SCATTER_FRAGMENTS.slice(0, 6).map((frag) => (
               <div
                 key={frag.id}
-                className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] p-2 text-[11px] text-[var(--ink-secondary)]"
+                className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-2 text-[11px] text-[var(--ink-secondary)]"
               >
                 <span className="block font-mono text-[10px] text-[var(--ink-muted)]">
                   {frag.source}
@@ -161,7 +161,7 @@ export function ScatterToList() {
                   style={{
                     transform: `translate3d(${x}%, ${y * 3.1}px, 0) rotate(${rot}deg)`,
                   }}
-                  className="absolute left-0 top-0 w-[48%] max-w-[220px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs will-change-transform"
+                  className="absolute left-0 top-0 w-[48%] max-w-[220px] rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs will-change-transform"
                 >
                   <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--accent)]">
                     {frag.source}

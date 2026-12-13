@@ -82,7 +82,7 @@ export function PipelineKpiStrip({
             {pill.dotClass ? (
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-[4px] ${pill.dotClass}`}
+                className={`h-1.5 w-1.5 rounded-[6px] ${pill.dotClass}`}
               />
             ) : null}
             <span>{pill.label}</span>

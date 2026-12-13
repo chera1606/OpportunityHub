@@ -46,7 +46,7 @@ export function Chip({
           type="button"
           onClick={onRemove}
           aria-label={`Remove ${label}`}
-          className="ml-0.5 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="ml-0.5 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           ×
         </button>

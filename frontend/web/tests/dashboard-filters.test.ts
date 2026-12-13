@@ -322,7 +322,7 @@ describe("dashboard-filters", () => {
         isEligibleFallback: false,
         deadlineStatus: "ACTIVE",
       })
-    ).toEqual({ token: "MATCHED", label: "ELIGIBLE" });
+    ).toEqual({ token: "MATCHED", label: "Eligible" });
 
     expect(
       resolveOpportunityOutcomeToken({
@@ -330,7 +330,7 @@ describe("dashboard-filters", () => {
         isEligibleFallback: true,
         deadlineStatus: "ACTIVE",
       })
-    ).toEqual({ token: "NEEDS_CONFIRMATION", label: "POTENTIALLY ELIGIBLE" });
+    ).toEqual({ token: "NEEDS_CONFIRMATION", label: "Possibly eligible" });
 
     expect(
       resolveOpportunityOutcomeToken({
@@ -338,7 +338,7 @@ describe("dashboard-filters", () => {
         isEligibleFallback: false,
         deadlineStatus: "ACTIVE",
       })
-    ).toEqual({ token: "MISSING", label: "NOT ELIGIBLE" });
+    ).toEqual({ token: "MISSING", label: "Not eligible" });
 
     expect(
       resolveOpportunityOutcomeToken({
@@ -346,7 +346,7 @@ describe("dashboard-filters", () => {
         isEligibleFallback: false,
         deadlineStatus: "ACTIVE",
       })
-    ).toEqual({ token: "NEEDS_CONFIRMATION", label: "NEEDS REVIEW" });
+    ).toEqual({ token: "NEEDS_CONFIRMATION", label: "Needs your input" });
   });
 
   it("keeps unassessed catalog items honest and merges real snapshots cleanly", () => {
@@ -507,6 +507,24 @@ describe("dashboard-filters", () => {
     expect(parsed.filters.sort).toBe("deadline");
     expect(parsed.selectedId).toBe("opp-eligible-1");
     expect(parsed.tab).toBe("analyze");
+  });
+
+  it("round-trips the My Sources discovery mode through URL query params", () => {
+    const parsed = parseFiltersFromQuery(
+      new URLSearchParams("mode=my_sources&kpi=ELIGIBLE")
+    );
+    expect(parsed.filters.mode).toBe("my_sources");
+    expect(parsed.filters.kpi).toBe("ELIGIBLE");
+
+    const rebuilt = buildDashboardQueryString(parsed.filters, null, "inspector");
+    expect(rebuilt).toContain("mode=my_sources");
+    expect(rebuilt).toContain("kpi=ELIGIBLE");
+
+    const reparsed = parseFiltersFromQuery(
+      new URLSearchParams(rebuilt.replace(/^\?/, ""))
+    );
+    expect(reparsed.filters.mode).toBe("my_sources");
+    expect(reparsed.filters.kpi).toBe("ELIGIBLE");
   });
 
   it("maps technical errors into plain-language actionable guidance", () => {

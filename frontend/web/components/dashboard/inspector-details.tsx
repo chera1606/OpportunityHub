@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { CriterionCheck, FitAssessment } from "@/lib/types/ai";
 import { StatusPill, type StatusToken } from "@/components/ui/status-pill";
 
@@ -9,10 +9,12 @@ function criterionStatusToDisplay(status: CriterionCheck["status"]): {
   label: string;
 } {
   if (status === "MATCHED") return { token: "MATCHED", label: "Matches" };
-  if (status === "MISSING") return { token: "MISSING", label: "Missing" };
-  if (status === "CONFLICT") return { token: "MISSING", label: "Conflict" };
+  if (status === "MISSING") return { token: "MISSING", label: "Not met" };
+  if (status === "CONFLICT") {
+    return { token: "MISSING", label: "Conflicting information" };
+  }
   if (status === "UNVERIFIED") {
-    return { token: "NEEDS_CONFIRMATION", label: "Needs review" };
+    return { token: "NEEDS_CONFIRMATION", label: "Unverified" };
   }
   return { token: "NEEDS_CONFIRMATION", label: "Needs confirmation" };
 }
@@ -97,6 +99,7 @@ export function EligibilityAssessmentTable({
   const [expandedQuotes, setExpandedQuotes] = useState<Set<number>>(
     () => new Set()
   );
+  const quoteIdPrefix = useId();
 
   if (checks.length === 0) {
     return (
@@ -120,9 +123,9 @@ export function EligibilityAssessmentTable({
       <table className="w-full text-left text-xs">
         <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
           <tr>
-            <th className="px-3 py-2">Requirement</th>
-            <th className="px-3 py-2">Your profile</th>
-            <th className="px-3 py-2 text-right">Result</th>
+            <th scope="col" className="px-3 py-2">Requirement</th>
+            <th scope="col" className="px-3 py-2">Your profile</th>
+            <th scope="col" className="px-3 py-2 text-right">Result</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
@@ -142,13 +145,18 @@ export function EligibilityAssessmentTable({
                     <div>
                       <button
                         type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={`${quoteIdPrefix}-quote-${idx}`}
                         onClick={() => toggleQuote(idx)}
-                        className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                        className="rounded-[6px] text-[11px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       >
                         {isOpen ? "Hide source quote" : "View source quote"}
                       </button>
                       {isOpen ? (
-                        <blockquote className="mt-1 rounded-[6px] border-l-2 border-[var(--border-strong)] bg-[var(--surface-muted)] px-2.5 py-1.5 text-[11px] italic text-[var(--ink-secondary)]">
+                        <blockquote
+                          id={`${quoteIdPrefix}-quote-${idx}`}
+                          className="mt-1 rounded-[6px] border-l-2 border-[var(--border-strong)] bg-[var(--surface-muted)] px-2.5 py-1.5 text-[11px] italic text-[var(--ink-secondary)]"
+                        >
                           &ldquo;{chk.supporting_quote}&rdquo;
                         </blockquote>
                       ) : null}

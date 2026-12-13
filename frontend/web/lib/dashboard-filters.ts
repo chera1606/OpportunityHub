@@ -37,21 +37,21 @@ export function resolveOpportunityOutcomeToken(
     return { token: "EXPIRED", label: "Expired" };
   }
   if (item.eligibilityOutcome === "ELIGIBLE") {
-    return { token: "MATCHED", label: "ELIGIBLE" };
+    return { token: "MATCHED", label: "Eligible" };
   }
   if (item.eligibilityOutcome === "POTENTIALLY_ELIGIBLE") {
-    return { token: "NEEDS_CONFIRMATION", label: "POTENTIALLY ELIGIBLE" };
+    return { token: "NEEDS_CONFIRMATION", label: "Possibly eligible" };
   }
   if (item.eligibilityOutcome === "NEEDS_REVIEW") {
-    return { token: "NEEDS_CONFIRMATION", label: "NEEDS REVIEW" };
+    return { token: "NEEDS_CONFIRMATION", label: "Needs your input" };
   }
   if (item.eligibilityOutcome === "NOT_ELIGIBLE") {
-    return { token: "MISSING", label: "NOT ELIGIBLE" };
+    return { token: "MISSING", label: "Not eligible" };
   }
   if (item.isEligibleFallback) {
-    return { token: "MATCHED", label: "ELIGIBLE" };
+    return { token: "MATCHED", label: "Eligible" };
   }
-  return { token: "MISSING", label: "NOT ELIGIBLE" };
+  return { token: "MISSING", label: "Not eligible" };
 }
 
 export function isClosingSoon(

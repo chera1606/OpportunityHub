@@ -25,6 +25,7 @@ from src.collectors.sources import (
 from src.guardrails.safety import GuardrailViolation, validate_user_input
 from src.schemas.profile import CandidateProfile
 from src.schemas.document import DocumentKind, ExtractedDocumentProfile
+from src.schemas.email import EmailAnalysisResult, EmailAnalyzeRequest
 from src.schemas.opportunity import OpportunitySchema
 from src.schemas.assessment import AssessmentResult
 from src.schemas.discovery import DiscoveryResult
@@ -35,6 +36,7 @@ from src.services.document_parser import (
     iter_extract_profile_from_document,
     preflight_document_extraction,
 )
+from src.services.email_reply_analyzer import analyze_employer_email
 from src.services.extractor import extract_opportunity_from_text
 from src.services.gemini_client import GeminiUnavailableError
 from src.services.assessment_service import assess_candidate_for_opportunity
@@ -562,6 +564,20 @@ async def stream_extract_document_profile(
             cancel_event=cancel_event,
         ),
     )
+
+
+@api_router.post("/emails/analyze", response_model=EmailAnalysisResult)
+def analyze_email_reply(request: EmailAnalyzeRequest):
+    try:
+        return analyze_employer_email(request)
+    except GuardrailViolation as gv:
+        raise HTTPException(
+            status_code=400, detail={"rule": gv.rule, "message": str(gv)}
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Email reply analysis failed: {str(e)}"
+        )
 
 
 app.include_router(api_router)

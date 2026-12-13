@@ -84,6 +84,85 @@ describe("Dashboard & Chat characterization tests", () => {
     expect(stabilizeStreamingMarkdown(amharicAndTable)).toContain("Chapa");
   });
 
+  it("exposes My Sources as a real dashboard tab wired to the my_sources mode", () => {
+    const src = fs.readFileSync(
+      path.join(WEB_ROOT, "components/discovery-workspace.tsx"),
+      "utf8"
+    );
+    // Third tab item present and activeTab maps the real mode (no explore_all aliasing)
+    expect(src).toContain('id: "my_sources"');
+    expect(src).toContain('label: "My sources"');
+    expect(src).toContain("activeTab={mode}");
+    expect(src).not.toContain('activeTab={mode === "my_sources"');
+    // Tab count derives from the enabled-source filter
+    expect(src).toContain("mySourcesItems.length");
+  });
+
+  it("uses student-facing fit labels and exposes a persistent shortcuts button", () => {
+    const matchCard = fs.readFileSync(
+      path.join(WEB_ROOT, "components/dashboard/match-card.tsx"),
+      "utf8"
+    );
+    expect(matchCard).toContain("Profile fit");
+    expect(matchCard).not.toContain("Signal Alignment");
+    expect(matchCard).not.toContain("credential signals");
+
+    const header = fs.readFileSync(
+      path.join(WEB_ROOT, "components/dashboard/dashboard-header.tsx"),
+      "utf8"
+    );
+    expect(header).toContain('aria-label="Keyboard shortcuts"');
+    expect(header).toContain("onOpenShortcuts");
+
+    const workspace = fs.readFileSync(
+      path.join(WEB_ROOT, "components/discovery-workspace.tsx"),
+      "utf8"
+    );
+    expect(workspace).toContain("for shortcuts");
+  });
+
+  it("provides an expandable eligibility outcome explainer in the inspector", () => {
+    const src = fs.readFileSync(
+      path.join(WEB_ROOT, "components/dashboard/opportunity-inspector.tsx"),
+      "utf8"
+    );
+    expect(src).toContain("What do these mean?");
+    expect(src).toContain("aria-controls={eligibilityHelpId}");
+    expect(src).toContain("id={eligibilityHelpId}");
+    expect(src).toContain("Possibly eligible");
+    expect(src).toContain("Needs your input");
+    expect(src).toContain("can I apply?");
+  });
+
+  it("surfaces zero-result filter feedback with an accessible clear action", () => {
+    const src = fs.readFileSync(
+      path.join(WEB_ROOT, "components/dashboard/filter-bar.tsx"),
+      "utf8"
+    );
+    expect(src).toContain("filteredCount");
+    expect(src).toContain("No opportunities match your current filters.");
+    expect(src).toContain("Clear filters");
+    expect(src).toContain('role="status"');
+
+    const workspace = fs.readFileSync(
+      path.join(WEB_ROOT, "components/discovery-workspace.tsx"),
+      "utf8"
+    );
+    expect(workspace).toContain("filteredCount={isLoadingList ? null : filteredVisible.length}");
+  });
+
+  it("confirms before removing a saved opportunity and shows inspector position", () => {
+    const workspace = fs.readFileSync(
+      path.join(WEB_ROOT, "components/discovery-workspace.tsx"),
+      "utf8"
+    );
+    expect(workspace).toContain("pendingUnsave");
+    expect(workspace).toContain("Remove from pipeline?");
+    expect(workspace).toContain("Keep saved");
+    expect(workspace).toContain("selectedPosition");
+    expect(workspace).toContain(" of ");
+  });
+
   it("enforces 8px spacing tokens and avoids 100vh in upgraded shell, dashboard, and chat", () => {
     const globalsCss = fs.readFileSync(
       path.join(WEB_ROOT, "app/globals.css"),

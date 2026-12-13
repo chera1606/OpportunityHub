@@ -52,13 +52,13 @@ export function HonestyComparison() {
       className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch"
     >
       {/* Left Panel: Editor's Redline */}
-      <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col justify-between gap-6">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col justify-between gap-6">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
               A generic AI letter
             </span>
-            <span className="oh-stamp rounded-[4px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-missing-fg)]">
+            <span className="oh-stamp rounded-[6px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-missing-fg)]">
               Not in your profile
             </span>
           </div>
@@ -112,13 +112,13 @@ export function HonestyComparison() {
       </div>
 
       {/* Right Panel: OpportunityHub Aligned Grounded Draft */}
-      <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col justify-between gap-6">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col justify-between gap-6">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
               OpportunityHub
             </span>
-            <span className="rounded-[4px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-matched-fg)]">
+            <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-matched-fg)]">
               Confirmed only
             </span>
           </div>
@@ -131,7 +131,7 @@ export function HonestyComparison() {
                 posts and checks deadlines.”
               </p>
               <span
-                className={`inline-block rounded-[4px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-matched-fg)] transition-opacity duration-300 ${
+                className={`inline-block rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-matched-fg)] transition-opacity duration-300 ${
                   active ? "opacity-100" : "opacity-0"
                 }`}
               >
@@ -147,7 +147,7 @@ export function HonestyComparison() {
               </p>
               <span
                 style={{ transitionDelay: active ? "80ms" : "0ms" }}
-                className={`inline-block rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-confirm-fg)] transition-opacity duration-300 ${
+                className={`inline-block rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-confirm-fg)] transition-opacity duration-300 ${
                   active ? "opacity-100" : "opacity-0"
                 }`}
               >

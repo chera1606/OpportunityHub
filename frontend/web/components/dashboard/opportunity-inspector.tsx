@@ -1,5 +1,6 @@
 "use client";
 
+import { useId, useState } from "react";
 import Link from "next/link";
 import type { DashboardOpportunityItem } from "@/components/dashboard/types";
 import { resolveOpportunityOutcomeToken } from "@/lib/dashboard-filters";
@@ -13,6 +14,15 @@ import {
 import { FitRadialGauge } from "@/components/dashboard/match-card";
 
 export type InspectorTab = "inspector" | "analyze";
+
+function sourceHost(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
 
 function DetailSection({
   title,
@@ -62,6 +72,8 @@ export function OpportunityInspector({
   onOpenAnalyze?: () => void;
 }) {
   const outcome = item ? resolveOpportunityOutcomeToken(item) : null;
+  const [showEligibilityHelp, setShowEligibilityHelp] = useState(false);
+  const eligibilityHelpId = useId();
   const showFit =
     item !== null &&
     (item.hasFitAssessment ?? Boolean(item.fit || item.fitScore > 0));
@@ -70,6 +82,10 @@ export function OpportunityInspector({
     ? `/chat?opportunityId=${encodeURIComponent(item.opportunityId)}`
     : "/chat";
   const profileHref = `/profile?returnTo=${encodeURIComponent(profileReturnTo)}`;
+  const host = sourceHost(item?.sourceUrl);
+  const openOriginalLabel = host
+    ? `Open original posting on ${host} in a new tab`
+    : "Open original posting in a new tab";
 
   if (!item) {
     return (
@@ -223,6 +239,8 @@ export function OpportunityInspector({
               href={item.sourceUrl}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={openOriginalLabel}
+              title={openOriginalLabel}
               className="inline-flex min-h-[30px] items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-muted)]"
             >
               Open Original ↗
@@ -336,7 +354,51 @@ export function OpportunityInspector({
       </DetailSection>
 
       {/* 4. Eligibility Assessment (Requirement Table) */}
-      <DetailSection title="Eligibility Assessment">
+      <DetailSection
+        title="Eligibility Assessment"
+        meta={
+          <button
+            type="button"
+            aria-expanded={showEligibilityHelp}
+            aria-controls={eligibilityHelpId}
+            onClick={() => setShowEligibilityHelp((v) => !v)}
+            className="rounded-[6px] text-[11px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            {showEligibilityHelp
+              ? "Hide explanations"
+              : "What do these mean?"}
+          </button>
+        }
+      >
+        {showEligibilityHelp ? (
+          <div
+            id={eligibilityHelpId}
+            className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3 text-xs space-y-2"
+          >
+            <div className="space-y-1.5">
+              {(
+                [
+                  ["MATCHED", "Eligible", "Every checkable requirement is met by your profile. Read the posting, then apply with confidence."],
+                  ["NEEDS_CONFIRMATION", "Possibly eligible", "Most requirements check out, but at least one needs a detail only you can confirm — like graduation year or work authorization. Complete your profile to firm it up."],
+                  ["NEEDS_CONFIRMATION", "Needs your input", "We don't have enough profile detail to judge this posting. Add missing info on your profile, then check again."],
+                  ["MISSING", "Not eligible", "A verified requirement conflicts with your profile — wrong graduation window, missing must-have skill, and so on. These stay hidden from your main list but are always viewable."],
+                  ["EXPIRED", "Expired", "The deadline has passed. The posting is kept for reference only."],
+                ] as const
+              ).map(([token, label, desc]) => (
+                <div key={label} className="flex items-start gap-2">
+                  <StatusPill token={token} label={label} className="mt-0.5 shrink-0" />
+                  <p className="text-[var(--ink-secondary)]">{desc}</p>
+                </div>
+              ))}
+            </div>
+            <p className="border-t border-[var(--border)] pt-2 text-[11px] text-[var(--ink-muted)]">
+              Eligibility answers &ldquo;can I apply?&rdquo; Profile fit answers
+              &ldquo;how relevant is this to me?&rdquo; A posting can score high
+              on fit and still be ineligible.
+            </p>
+          </div>
+        ) : null}
+
         {outcome?.token === "NEEDS_CONFIRMATION" && item.eligibility ? (
           <div className="rounded-[8px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] p-3 text-xs text-[var(--status-confirm-fg)] space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -453,9 +515,11 @@ export function OpportunityInspector({
               href={item.sourceUrl}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={openOriginalLabel}
+              title={openOriginalLabel}
               className="font-medium text-[var(--accent)] underline underline-offset-2"
             >
-              Open Original Posting ↗
+              Open Original Posting ↗{host ? ` (${host})` : ""}
             </a>
           ) : null}
         </div>

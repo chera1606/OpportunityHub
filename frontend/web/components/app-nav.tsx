@@ -365,7 +365,7 @@ export function AppNav({
             >
               <SearchIcon />
               <span className="hidden xl:inline text-left">Jump to...</span>
-              <kbd className="hidden sm:inline-flex items-center rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-secondary)]">
+              <kbd className="hidden sm:inline-flex items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-secondary)]">
                 Ctrl K
               </kbd>
             </button>
@@ -632,7 +632,7 @@ export function AppNav({
                 <span className="relative inline-flex items-center justify-center">
                   <NavIcon name={item.key} />
                   {badge !== null ? (
-                    <span className="absolute -top-1.5 -right-2.5 inline-flex min-w-[16px] h-4 items-center justify-center rounded-[4px] border border-[var(--border)] bg-[var(--surface-muted)] px-1 font-mono tabular-nums text-[9px] font-semibold text-[var(--ink)]">
+                    <span className="absolute -top-1.5 -right-2.5 inline-flex min-w-[16px] h-4 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)] px-1 font-mono tabular-nums text-[9px] font-semibold text-[var(--ink)]">
                       {badge}
                     </span>
                   ) : null}

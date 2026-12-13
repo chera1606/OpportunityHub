@@ -31,7 +31,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
           ].map((row) => (
             <div
               key={row.quote}
-              className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-3 space-y-1"
+              className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-3 space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[11px] text-[var(--ink-muted)]">
@@ -48,7 +48,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
     case "hidden-traps":
       return (
         <div className="space-y-2.5">
-          <div className="rounded-[4px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]/50 p-3.5 space-y-1.5">
+          <div className="rounded-[6px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]/50 p-3.5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--ink)]">
                 Entry-Level Platform Engineer
@@ -59,7 +59,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
               Reason: Requires 5+ years Go experience and US work authorization.
             </p>
           </div>
-          <div className="rounded-[4px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]/50 p-3.5 space-y-1.5">
+          <div className="rounded-[6px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]/50 p-3.5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--ink)]">
                 Graduate Cloud Associate
@@ -70,11 +70,11 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
               Reason: Restricted to EU residents only.
             </p>
           </div>
-          <div className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2.5 flex items-center justify-between gap-3">
             <span className="text-xs text-[var(--ink-secondary)]">
               Hidden jobs stay accessible anytime.
             </span>
-            <span className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink)]">
+            <span className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink)]">
               View hidden (2)
             </span>
           </div>
@@ -84,21 +84,21 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
     case "real-work":
       return (
         <div className="space-y-2.5">
-          <div className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-2">
+          <div className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-2">
             <p className="text-xs sm:text-sm leading-relaxed text-[var(--ink)]">
               “In my third-year capstone, I built a FastAPI and SQLite service
               that parses structured announcements and checks deadlines.”
             </p>
-            <span className="inline-block rounded-[4px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-matched-fg)]">
+            <span className="inline-block rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-matched-fg)]">
               Evidence: Capstone Project (Confirmed)
             </span>
           </div>
-          <div className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-2">
+          <div className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-2">
             <p className="text-xs sm:text-sm leading-relaxed text-[var(--ink)]">
               “I have not used Docker in production yet, and I am ready to pick
               it up during onboarding.”
             </p>
-            <span className="inline-block rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-confirm-fg)]">
+            <span className="inline-block rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-confirm-fg)]">
               Honest gap: Listed as nice-to-have
             </span>
           </div>
@@ -130,7 +130,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
           ].map((row) => (
             <div
               key={row.role}
-              className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-3 flex items-center justify-between gap-3"
+              className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-3 flex items-center justify-between gap-3"
             >
               <div className="min-w-0">
                 <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
@@ -143,7 +143,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
               <StatusPill token={row.token} label={row.stage} />
             </div>
           ))}
-          <div className="rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)]/50 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+          <div className="rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)]/50 px-3 py-2 flex items-center justify-between gap-2 text-xs">
             <span className="text-[var(--ink-secondary)]">
               Email reply tracking
             </span>
@@ -157,12 +157,12 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
     default:
       return (
         <div className="space-y-2.5">
-          <div className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-2">
+          <div className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
                 @OpportunityHubBot
               </span>
-              <span className="rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-confirm-fg)]">
+              <span className="rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-confirm-fg)]">
                 Coming soon
               </span>
             </div>
@@ -171,7 +171,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
               deadline alert right in chat.
             </p>
           </div>
-          <div className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-1">
+          <div className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-3.5 space-y-1">
             <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--accent)]">
               Available today
             </span>
@@ -187,7 +187,7 @@ function BeatVisualContent({ beatId }: { beatId: string }) {
 
 function PinnedProductFrame({ beat }: { beat: StoryBeat }) {
   return (
-    <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] shadow-[0_1px_3px_rgba(24,24,27,0.06)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] p-5 sm:p-6 lg:min-h-[470px] flex flex-col justify-between gap-4">
+    <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] shadow-[0_1px_3px_rgba(24,24,27,0.06)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] p-5 sm:p-6 lg:min-h-[470px] flex flex-col justify-between gap-4">
       {/* Shared-element persistent header */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
@@ -200,11 +200,11 @@ function PinnedProductFrame({ beat }: { beat: StoryBeat }) {
             </p>
           </div>
           {beat.comingSoon ? (
-            <span className="rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-confirm-fg)] shrink-0">
+            <span className="rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-confirm-fg)] shrink-0">
               Coming soon
             </span>
           ) : (
-            <span className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] shrink-0">
+            <span className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] shrink-0">
               Live in workspace
             </span>
           )}
@@ -307,7 +307,7 @@ export function StickyStory() {
                       {beat.letter}
                     </span>
                     {beat.comingSoon ? (
-                      <span className="rounded-[4px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-confirm-fg)]">
+                      <span className="rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-confirm-fg)]">
                         Coming soon
                       </span>
                     ) : null}

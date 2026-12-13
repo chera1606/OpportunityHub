@@ -119,8 +119,8 @@ export function ChatMessageItem({
       {/* Calm neutral Working shimmer before first event/token (<100ms instant row) */}
       {showWorkingShimmer ? (
         <div className="space-y-2 py-1" aria-label="Working on your request">
-          <div className="h-3 w-36 rounded-[4px] bg-[var(--surface-subtle)] motion-safe:animate-pulse" />
-          <div className="h-3 w-64 max-w-full rounded-[4px] bg-[var(--surface-muted)] motion-safe:animate-pulse" />
+          <div className="h-3 w-36 rounded-[6px] bg-[var(--surface-subtle)] motion-safe:animate-pulse" />
+          <div className="h-3 w-64 max-w-full rounded-[6px] bg-[var(--surface-muted)] motion-safe:animate-pulse" />
         </div>
       ) : null}
 

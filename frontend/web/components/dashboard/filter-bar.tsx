@@ -19,6 +19,58 @@ import { Drawer } from "@/components/ui/drawer";
 const SELECT_CLS =
   "min-h-[44px] sm:min-h-[40px] w-full min-w-0 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-base sm:text-xs text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
 
+function FilterSection({
+  title,
+  activeCount,
+  defaultOpen,
+  children,
+}: {
+  title: string;
+  activeCount: number;
+  defaultOpen: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const sectionId = `filter-section-${title.toLowerCase().replace(/\s+/g, "-")}`;
+  return (
+    <div className="space-y-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={sectionId}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[6px] px-1 py-1 text-left transition-colors duration-150 hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      >
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+          {title}
+        </span>
+        <span className="flex items-center gap-1.5">
+          {activeCount > 0 ? (
+            <span className="tabular-mono rounded-[6px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[var(--accent)]">
+              {activeCount}
+            </span>
+          ) : null}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            className={`h-3 w-3 text-[var(--ink-muted)] transition-transform duration-150 ${open ? "rotate-90" : ""}`}
+          >
+            <path d="m6 4 4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </button>
+      {open ? (
+        <div id={sectionId} className="grid gap-3 pt-1">
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function FilterControls({
   filters,
   onChange,
@@ -39,8 +91,25 @@ function FilterControls({
   const workMode: WorkModeFilter =
     filters.workMode ?? (filters.remoteOnly ? "remote" : "ALL");
 
+  const basicsActive = [
+    filters.opportunityType !== "ALL",
+    workMode !== "ALL",
+    filters.deadlineFilter !== "all",
+    filters.region !== "ALL",
+  ].filter(Boolean).length;
+  const requirementsActive = [
+    Boolean(filters.experienceLevel && filters.experienceLevel !== "ALL"),
+    Boolean(filters.educationLevel && filters.educationLevel !== "ALL"),
+    Boolean(filters.skillFilter && filters.skillFilter !== "ALL"),
+  ].filter(Boolean).length;
+  const sourceActive = [
+    Boolean(filters.sourceFilter && filters.sourceFilter !== "ALL"),
+    filters.trustTier !== "ALL",
+  ].filter(Boolean).length;
+
   return (
-    <div className="grid gap-3">
+    <div className="space-y-4">
+      <FilterSection title="Basics" activeCount={basicsActive} defaultOpen>
       <div className="space-y-1">
         <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
           Type
@@ -125,30 +194,13 @@ function FilterControls({
           ))}
         </select>
       </div>
+      </FilterSection>
 
-      {availableSources.length > 0 ? (
-        <div className="space-y-1">
-          <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
-            Source
-          </label>
-          <select
-            aria-label="Filter by source"
-            value={filters.sourceFilter ?? "ALL"}
-            onChange={(e) =>
-              onChange({ ...filters, sourceFilter: e.target.value })
-            }
-            className={SELECT_CLS}
-          >
-            <option value="ALL">All sources</option>
-            {availableSources.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
-
+      <FilterSection
+        title="Requirements"
+        activeCount={requirementsActive}
+        defaultOpen={requirementsActive > 0}
+      >
       <div className="space-y-1">
         <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
           Experience
@@ -216,6 +268,35 @@ function FilterControls({
           </select>
         </div>
       ) : null}
+      </FilterSection>
+
+      <FilterSection
+        title="Source"
+        activeCount={sourceActive}
+        defaultOpen={sourceActive > 0}
+      >
+      {availableSources.length > 0 ? (
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
+            Source
+          </label>
+          <select
+            aria-label="Filter by source"
+            value={filters.sourceFilter ?? "ALL"}
+            onChange={(e) =>
+              onChange({ ...filters, sourceFilter: e.target.value })
+            }
+            className={SELECT_CLS}
+          >
+            <option value="ALL">All sources</option>
+            {availableSources.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
 
       <div className="space-y-1">
         <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
@@ -235,6 +316,7 @@ function FilterControls({
           <option value="UNVERIFIED">Unverified</option>
         </select>
       </div>
+      </FilterSection>
     </div>
   );
 }
@@ -252,6 +334,7 @@ export function FilterBar({
   mobileDrawerOpen,
   onMobileDrawerChange,
   chipsRow,
+  filteredCount,
 }: {
   filters: DashboardFilterState;
   onChange: (next: DashboardFilterState) => void;
@@ -266,6 +349,7 @@ export function FilterBar({
   onMobileDrawerChange?: (open: boolean) => void;
   embedded?: boolean;
   chipsRow?: ReactNode;
+  filteredCount?: number | null;
 }) {
   const [internalDrawerOpen, setInternalDrawerOpen] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -417,7 +501,7 @@ export function FilterBar({
             {!filters.search ? (
               <kbd
                 aria-hidden="true"
-                className="hidden sm:inline-flex pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 items-center rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--ink-muted)]"
+                className="hidden sm:inline-flex pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--ink-muted)]"
               >
                 /
               </kbd>
@@ -433,7 +517,7 @@ export function FilterBar({
           >
             <span>Filters</span>
             {filterCount > 0 ? (
-              <span className="tabular-mono rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+              <span className="tabular-mono rounded-[6px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                 {filterCount}
               </span>
             ) : null}
@@ -452,7 +536,7 @@ export function FilterBar({
             >
               <span>Filters</span>
               {filterCount > 0 ? (
-                <span className="tabular-mono rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                <span className="tabular-mono rounded-[6px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                   {filterCount}
                 </span>
               ) : null}
@@ -463,7 +547,7 @@ export function FilterBar({
                 ref={popoverRef}
                 role="dialog"
                 aria-label="Filter opportunities"
-                className="absolute right-0 top-12 z-30 w-80 max-h-[70vh] overflow-y-auto rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 shadow-lg space-y-4"
+                className="absolute right-0 top-12 z-30 w-80 max-h-[70vh] overflow-y-auto rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 shadow-[var(--shadow-overlay)] space-y-4"
               >
                 <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
                   <span className="text-xs font-semibold text-[var(--ink)]">
@@ -501,6 +585,22 @@ export function FilterBar({
             </Button>
           ) : null}
         </div>
+
+        {hasActiveFilter && filteredCount === 0 ? (
+          <p
+            role="status"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-secondary)]"
+          >
+            <span>No opportunities match your current filters.</span>
+            <button
+              type="button"
+              onClick={onReset}
+              className="rounded-[6px] font-semibold text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Clear filters
+            </button>
+          </p>
+        ) : null}
       </section>
 
       {/* Active Filter Chips (scroll with content, outside sticky bar) */}

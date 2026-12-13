@@ -218,7 +218,7 @@ export function FirstRunGuide({
             {ONBOARDING_STEPS.map((s) => (
               <span
                 key={s.id}
-                className={`h-1 rounded-[4px] ${
+                className={`h-1 rounded-[6px] ${
                   s.stepNumber <= completedCount
                     ? "bg-[var(--accent)]"
                     : s.id === displayStep.id

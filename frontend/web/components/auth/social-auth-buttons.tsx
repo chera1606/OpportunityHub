@@ -134,7 +134,7 @@ export function SocialAuthButtons({
                     className="h-4 w-4 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin shrink-0"
                   />
                 ) : isDisabled ? (
-                  <span className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)] shrink-0">
+                  <span className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)] shrink-0">
                     Coming soon
                   </span>
                 ) : null}

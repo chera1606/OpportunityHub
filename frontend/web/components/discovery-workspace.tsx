@@ -10,7 +10,7 @@ import {
   type FormEvent,
 } from "react";
 import { useEventStream } from "@/hooks/use-event-stream";
-import { apiFetch } from "@/lib/api-browser";
+import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
 import type { JobSourceDto } from "@/lib/services/source-service";
 import type {
@@ -41,6 +41,7 @@ import {
 import { saveLastSourceErrors } from "@/lib/source-helpers";
 import { useDashboardKeyboard } from "@/lib/use-dashboard-keyboard";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineStatus } from "@/components/ui/inline-status";
@@ -112,6 +113,11 @@ export function DiscoveryWorkspace({
   const [savedByKey, setSavedByKey] =
     useState<Record<string, string>>(initialSavedByKey);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [pendingUnsave, setPendingUnsave] = useState<{
+    key: string;
+    savedId: string;
+    item: DashboardOpportunityItem;
+  } | null>(null);
   const [preparingId, setPreparingId] = useState<string | null>(null);
   const [assessingId, setAssessingId] = useState<string | null>(null);
   const [overrideIds, setOverrideIds] = useState<Set<string>>(
@@ -182,7 +188,10 @@ export function DiscoveryWorkspace({
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 5000);
+    const timer = setTimeout(
+      () => setToast(null),
+      toast.actionLabel ? 12000 : 5000
+    );
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -222,11 +231,16 @@ export function DiscoveryWorkspace({
     return applySnapshotsToCatalogItems(catalogRawItems, forMeItems);
   }, [catalogRawItems, forMeItems]);
 
+  const mySourcesItems = useMemo(
+    () => filterByMySources(catalogMergedItems, sources),
+    [catalogMergedItems, sources]
+  );
+
   const activeBaseItems = useMemo(() => {
     if (mode === "for_me") return forMeItems;
     if (mode === "explore_all") return catalogMergedItems;
-    return filterByMySources(catalogMergedItems, sources);
-  }, [mode, forMeItems, catalogMergedItems, sources]);
+    return mySourcesItems;
+  }, [mode, forMeItems, catalogMergedItems, mySourcesItems]);
 
   const partitioned = useMemo(
     () => partitionOpportunities(activeBaseItems, overrideIds),
@@ -263,6 +277,12 @@ export function DiscoveryWorkspace({
       null
     );
   }, [activeBaseItems, pagedVisible, filteredVisible, selectedId]);
+
+  const selectedPosition = useMemo(() => {
+    if (!selectedItem) return null;
+    const idx = filteredVisible.findIndex((it) => it.id === selectedItem.id);
+    return idx >= 0 ? { index: idx + 1, total: filteredVisible.length } : null;
+  }, [selectedItem, filteredVisible]);
 
   const availableTypes = useMemo(() => {
     const set = new Set<string>();
@@ -549,7 +569,7 @@ export function DiscoveryWorkspace({
       );
       setSavedByKey((prev) => ({ ...prev, [key]: res.item.id }));
       return res.item.id;
-    } catch {
+    } catch (err) {
       setSavedByKey((prev) => {
         const next = { ...prev };
         delete next[key];
@@ -558,7 +578,9 @@ export function DiscoveryWorkspace({
       setToast({
         tone: "error",
         message:
-          "Could not save right now. Check your connection and try again.",
+          err instanceof BrowserApiError && err.message
+            ? err.message
+            : "Could not save right now. Check your connection and try again.",
       });
       return null;
     }
@@ -586,12 +608,14 @@ export function DiscoveryWorkspace({
         actionLabel: "Undo",
         onAction: () => void saveOptimistically(key, item),
       });
-    } catch {
+    } catch (err) {
       setSavedByKey((prev) => ({ ...prev, [key]: savedId }));
       setToast({
         tone: "error",
         message:
-          "Could not remove opportunity. Check your connection and try again.",
+          err instanceof BrowserApiError && err.message
+            ? err.message
+            : "Could not remove opportunity. Check your connection and try again.",
       });
     }
   }
@@ -599,23 +623,30 @@ export function DiscoveryWorkspace({
   async function handleToggleSave(item: DashboardOpportunityItem) {
     const key = makeOpportunityKey(item.title, item.organization);
     const existingSavedId = savedByKey[key];
+    if (existingSavedId) {
+      setPendingUnsave({ key, savedId: existingSavedId, item });
+      return;
+    }
     setSavingKey(key);
     try {
-      if (existingSavedId) {
-        await deleteSavedOptimistically(key, existingSavedId, item);
-      } else {
-        const newId = await saveOptimistically(key, item);
-        if (newId) {
-          setToast({
-            message: `Saved "${item.title}" to pipeline.`,
-            actionLabel: "Undo",
-            onAction: () => void deleteSavedOptimistically(key, newId, item),
-          });
-        }
+      const newId = await saveOptimistically(key, item);
+      if (newId) {
+        setToast({
+          message: `Saved "${item.title}" to pipeline.`,
+          actionLabel: "Undo",
+          onAction: () => void deleteSavedOptimistically(key, newId, item),
+        });
       }
     } finally {
       setSavingKey(null);
     }
+  }
+
+  function confirmUnsave() {
+    if (!pendingUnsave) return;
+    const { key, savedId, item } = pendingUnsave;
+    setPendingUnsave(null);
+    void deleteSavedOptimistically(key, savedId, item);
   }
 
   async function handlePrepareApplication(item: DashboardOpportunityItem) {
@@ -634,7 +665,9 @@ export function DiscoveryWorkspace({
     }
   }
 
-  async function handleShowAnyway(item: DashboardOpportunityItem) {
+  async function handleShowAnyway(
+    item: DashboardOpportunityItem
+  ): Promise<boolean> {
     setOverridingId(item.id);
     try {
       const data = await apiFetch<{ activeOpportunityIds: string[] }>(
@@ -654,8 +687,10 @@ export function DiscoveryWorkspace({
       setOverrideIds(new Set(data.activeOpportunityIds));
       setSelectedId(item.id);
       setToast({ message: `Showing "${item.title}" in your match list.` });
+      return true;
     } catch {
       setToast({ tone: "error", message: "Could not update hidden status." });
+      return false;
     } finally {
       setOverridingId(null);
     }
@@ -770,7 +805,7 @@ export function DiscoveryWorkspace({
         <Tabs<DiscoveryMode>
           ariaLabel="Discovery modes"
           variant="segmented"
-          activeTab={mode === "my_sources" ? "explore_all" : mode}
+          activeTab={mode}
           onChange={(nextMode) => {
             setFilters((f) => ({ ...f, mode: nextMode, kpi: "ALL" }));
             setVisibleLimit(PAGE_SIZE);
@@ -780,6 +815,11 @@ export function DiscoveryWorkspace({
               id: "for_me",
               label: "For you",
               count: forMeItems.length > 0 ? forMeItems.length : undefined,
+            },
+            {
+              id: "my_sources",
+              label: "My sources",
+              count: catalogRawItems ? mySourcesItems.length : undefined,
             },
             {
               id: "explore_all",
@@ -807,6 +847,7 @@ export function DiscoveryWorkspace({
           searchInputRef={searchInputRef}
           mobileDrawerOpen={mobileFiltersOpen}
           onMobileDrawerChange={setMobileFiltersOpen}
+          filteredCount={isLoadingList ? null : filteredVisible.length}
           chipsRow={
             <KpiStrip
               activeKpi={filters.kpi}
@@ -864,14 +905,18 @@ export function DiscoveryWorkspace({
               </p>
               <span className="hidden sm:inline text-[11px] text-[var(--ink-muted)]">
                 Click any card to inspect ·{" "}
-                <kbd className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
+                <kbd className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
                   j
                 </kbd>{" "}
                 /{" "}
-                <kbd className="rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
+                <kbd className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
                   k
                 </kbd>{" "}
-                to navigate
+                to navigate ·{" "}
+                <kbd className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
+                  ?
+                </kbd>{" "}
+                for shortcuts
               </span>
             </div>
           ) : null}
@@ -1000,7 +1045,7 @@ export function DiscoveryWorkspace({
             <RestrictedTray
               items={partitioned.restricted}
               overridingId={overridingId}
-              onShowAnyway={(item) => void handleShowAnyway(item)}
+              onShowAnyway={handleShowAnyway}
               onInspect={(item) => {
                 setSelectedId(item.id);
                 openInspectorIfCompact();
@@ -1058,8 +1103,25 @@ export function DiscoveryWorkspace({
         open={mobileInspectorOpen}
         onClose={() => setMobileInspectorOpen(false)}
         title={selectedItem?.title ?? "Opportunity details"}
-        subtitle={selectedItem?.organization}
+        subtitle={
+          selectedItem
+            ? `${selectedItem.organization}${
+                selectedPosition
+                  ? ` · ${selectedPosition.index} of ${selectedPosition.total}`
+                  : ""
+              }`
+            : undefined
+        }
         size="lg"
+        footer={
+          <Button
+            variant="secondary"
+            className="w-full min-h-[44px]"
+            onClick={() => setMobileInspectorOpen(false)}
+          >
+            Close details
+          </Button>
+        }
       >
         <OpportunityInspector
           item={selectedItem}
@@ -1132,6 +1194,20 @@ export function DiscoveryWorkspace({
       <ShortcutsDialog
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={pendingUnsave !== null}
+        title="Remove from pipeline?"
+        description={
+          pendingUnsave
+            ? `"${pendingUnsave.item.title}" will be removed from your saved opportunities. You can undo this from the notification right after.`
+            : ""
+        }
+        confirmLabel="Remove"
+        cancelLabel="Keep saved"
+        onConfirm={confirmUnsave}
+        onCancel={() => setPendingUnsave(null)}
       />
 
       {toast ? (

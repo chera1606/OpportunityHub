@@ -21,6 +21,7 @@ export function Drawer({
 }) {
   const triggerRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -34,10 +35,29 @@ export function Drawer({
 
   useEffect(() => {
     if (!open) return;
+    const panel = panelRef.current;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const focusables = panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !panel.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panel.contains(active)) {
+        e.preventDefault();
+        first.focus();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -57,6 +77,7 @@ export function Drawer({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
         className={`flex h-[100dvh] w-full flex-col border-l border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] shadow-[var(--shadow-overlay)] transition-transform duration-150 ${
           size === "lg" ? "max-w-2xl" : "max-w-xl"
         }`}

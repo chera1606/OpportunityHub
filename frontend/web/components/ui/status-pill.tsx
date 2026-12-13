@@ -27,7 +27,7 @@ const TOKEN_CONFIG: Record<StatusToken, TokenMeta> = {
     icon: "check",
   },
   NEEDS_CONFIRMATION: {
-    defaultLabel: "We need one answer",
+    defaultLabel: "Needs your answer",
     bg: "bg-[var(--status-confirm-bg)]",
     fg: "text-[var(--status-confirm-fg)]",
     border: "border-[var(--status-confirm-border)]",

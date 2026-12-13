@@ -105,7 +105,7 @@ function CodeBlock({
             setCopied(true);
             setTimeout(() => setCopied(false), 1800);
           }}
-          className="min-h-[32px] rounded-[4px] px-2 py-1 font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface)] hover:text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="min-h-[32px] rounded-[6px] px-2 py-1 font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface)] hover:text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           {copied ? "Copied" : "Copy"}
         </button>
@@ -205,7 +205,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
             return (
               <code
                 {...rest}
-                className="rounded-[4px] border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--ink)]"
+                className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--ink)]"
               >
                 {children}
               </code>
@@ -219,7 +219,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
       {showTrailingCaret ? (
         <span
           aria-hidden="true"
-          className="inline-block h-4 w-1.5 align-middle rounded-[2px] bg-[var(--accent)] motion-safe:animate-pulse motion-reduce:hidden"
+          className="inline-block h-4 w-1.5 align-middle rounded-[6px] bg-[var(--accent)] motion-safe:animate-pulse motion-reduce:hidden"
         />
       ) : null}
     </div>
