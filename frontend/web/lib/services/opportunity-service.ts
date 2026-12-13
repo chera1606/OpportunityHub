@@ -418,6 +418,18 @@ async function prepareCollectConfigForUser(
         src.kind === "rss" && src.enabled && !isTelegramChannelUrl(src.url)
     )
     .map((src) => src.url);
+  const enabledWebpageUrls = Array.from(
+    new Set(
+      userSources
+        .filter(
+          (src) =>
+            src.kind === "webpage" &&
+            src.enabled &&
+            !isTelegramChannelUrl(src.url)
+        )
+        .map((src) => src.url)
+    )
+  );
 
   const combinedFeeds = Array.from(
     new Set([
@@ -429,11 +441,12 @@ async function prepareCollectConfigForUser(
   if (
     enabledBuiltinKeys.length === 0 &&
     combinedFeeds.length === 0 &&
-    enabledTelegramChannels.length === 0
+    enabledTelegramChannels.length === 0 &&
+    enabledWebpageUrls.length === 0
   ) {
     throw new ServiceError(
       400,
-      "Enable at least one job source, Telegram channel, or custom RSS feed before collecting.",
+      "Enable at least one job source, Telegram channel, webpage, or custom RSS feed before collecting.",
       "NO_ACTIVE_SOURCES"
     );
   }
@@ -443,6 +456,7 @@ async function prepareCollectConfigForUser(
     clampedLimit,
     enabledBuiltinKeys,
     enabledTelegramChannels,
+    enabledWebpageUrls,
     combinedFeeds,
   };
 }
@@ -457,6 +471,7 @@ export async function collectForUser(
     clampedLimit,
     enabledBuiltinKeys,
     enabledTelegramChannels,
+    enabledWebpageUrls,
     combinedFeeds,
   } = await prepareCollectConfigForUser(userId, limitPerSource, rssFeeds);
 
@@ -465,6 +480,7 @@ export async function collectForUser(
     builtins: [...enabledBuiltinKeys].sort(),
     feeds: [...combinedFeeds].sort(),
     telegram: [...enabledTelegramChannels].sort(),
+    webpages: [...enabledWebpageUrls].sort(),
     limit: clampedLimit,
   });
 
@@ -479,7 +495,8 @@ export async function collectForUser(
     combinedFeeds,
     enabledBuiltinKeys,
     enabledTelegramChannels,
-    userId
+    userId,
+    enabledWebpageUrls
   )
     .then((report) => {
       lastRefreshedAt = new Date().toISOString();
@@ -507,6 +524,7 @@ export async function prepareCollectStreamForUser(
     clampedLimit,
     enabledBuiltinKeys,
     enabledTelegramChannels,
+    enabledWebpageUrls,
     combinedFeeds,
   } = await prepareCollectConfigForUser(userId, limitPerSource, rssFeeds);
 
@@ -518,6 +536,9 @@ export async function prepareCollectStreamForUser(
       enabled_sources: enabledBuiltinKeys,
       ...(enabledTelegramChannels.length > 0
         ? { telegram_channels: enabledTelegramChannels }
+        : {}),
+      ...(enabledWebpageUrls.length > 0
+        ? { webpage_urls: enabledWebpageUrls }
         : {}),
       user_id: userId,
     },

@@ -35,6 +35,36 @@ export const DEFAULT_BUILTIN_SOURCES: BuiltinSourceSeed[] = [
     kind: "builtin",
     url: "https://remoteok.com/api",
   },
+  {
+    key: "himalayas",
+    name: "Himalayas",
+    kind: "builtin",
+    url: "https://himalayas.app/jobs/api",
+  },
+  {
+    key: "jobicy",
+    name: "Jobicy",
+    kind: "builtin",
+    url: "https://jobicy.com/api/v2/remote-jobs",
+  },
+  {
+    key: "workingnomads",
+    name: "Working Nomads",
+    kind: "builtin",
+    url: "https://www.workingnomads.com/api/exposed_jobs/",
+  },
+  {
+    key: "weworkremotely",
+    name: "We Work Remotely",
+    kind: "builtin",
+    url: "https://weworkremotely.com/remote-jobs.rss",
+  },
+  {
+    key: "hnjobs",
+    name: "Hacker News Jobs",
+    kind: "builtin",
+    url: "https://hacker-news.firebaseio.com/v0/jobstories.json",
+  },
 ];
 
 export interface JobSourceDto {

@@ -16,7 +16,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Drawer } from "@/components/ui/drawer";
-import { EmptyState } from "@/components/ui/empty-state";
 import {
   FormField,
   UI_INPUT_CLASS,
@@ -24,16 +23,55 @@ import {
 } from "@/components/ui/form-field";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { PageHeader } from "@/components/ui/page-header";
-import { StatusPill } from "@/components/ui/status-pill";
 import { Switch } from "@/components/ui/switch";
 import { Toast } from "@/components/ui/toast";
+
+const KIND_LABELS: Record<string, string> = {
+  builtin: "API",
+  telegram: "Telegram",
+  rss: "RSS",
+  webpage: "Web",
+};
 
 const BUILTIN_DESCRIPTIONS: Record<string, string> = {
   remotive: "Public remote software, design, marketing, and product jobs.",
   arbeitnow: "International tech and non-tech postings via public API.",
   themuse: "Internships and early-career opportunities via public API.",
   remoteok: "Remote global postings across engineering and digital roles.",
+  himalayas: "Global remote tech, product, and design jobs from Himalayas.",
+  jobicy: "Worldwide remote openings across engineering, marketing, and operations.",
+  workingnomads: "Curated remote tech, design, and digital nomad postings.",
+  weworkremotely: "Famous remote job board for engineering, design, and product.",
+  hnjobs: "Y Combinator startup engineering and product openings via Hacker News.",
 };
+
+const KIND_DESCRIPTIONS: Record<string, string> = {
+  telegram: "Public Telegram channel — preview posts are fetched on each sync.",
+  rss: "RSS / Atom feed — new entries are checked on each sync.",
+  webpage: "Public webpage — opportunity links are collected on each sync.",
+};
+
+function kindLabel(kind: string): string {
+  return KIND_LABELS[kind] ?? kind;
+}
+
+function kindGlyph(src: JobSourceDto): string {
+  if (src.kind === "builtin") return src.name.slice(0, 2).toUpperCase();
+  if (src.kind === "telegram") return "TG";
+  if (src.kind === "rss") return "RSS";
+  if (src.kind === "webpage") return "WEB";
+  return src.kind.slice(0, 3).toUpperCase();
+}
+
+function StatusDot({ tone }: { tone: "on" | "off" | "err" }) {
+  const cls =
+    tone === "on"
+      ? "bg-[var(--status-matched-fg)]"
+      : tone === "err"
+        ? "bg-[var(--status-missing-fg)]"
+        : "bg-[var(--border-strong)]";
+  return <span aria-hidden="true" className={`h-[7px] w-[7px] rounded-full ${cls}`} />;
+}
 
 export function SourcesManager({
   initialSources,
@@ -85,6 +123,11 @@ export function SourcesManager({
     if (src.kind === "telegram") return health.errorsByKey["telegram"] ?? null;
     if (src.kind === "rss") return health.errorsByKey["rss"] ?? null;
     return null;
+  }
+
+  function sourceError(src: JobSourceDto) {
+    const rawErr = findSourceError(src);
+    return rawErr ? formatFriendlySourceError(rawErr) : null;
   }
 
   const activeCount = sources.filter((s) => s.enabled).length;
@@ -223,15 +266,120 @@ export function SourcesManager({
   }
 
   const lastCheckedText = health?.checkedAt
-    ? `Last sync: ${health.checkedAt.slice(0, 16).replace("T", " ")} UTC`
-    : "Checked when you refresh catalog or click Test active sources";
+    ? `Last sync ${health.checkedAt.slice(0, 16).replace("T", " ")} UTC`
+    : "Last sync on next collect";
+
+  const DETECT_TAG: Record<string, string> = {
+    telegram: "Telegram detected",
+    rss: "RSS feed detected",
+    webpage: "Webpage detected",
+    unsupported: "Unsupported link",
+  };
+
+  function renderSourceCard(src: JobSourceDto) {
+    const friendlyErr = sourceError(src);
+    const displayTitle = src.name.trim() || formatSourceHost(src.url);
+    const isCustom = src.kind !== "builtin";
+    const description =
+      src.kind === "builtin"
+        ? (BUILTIN_DESCRIPTIONS[src.key] ?? "Public opportunity feed.")
+        : (KIND_DESCRIPTIONS[src.kind] ?? "Custom opportunity source.");
+
+    return (
+      <li
+        key={src.id}
+        className={`flex flex-col rounded-[12px] border bg-[var(--surface)] p-4 transition-colors ${
+          friendlyErr
+            ? "border-[var(--status-missing-border)]"
+            : "border-[var(--border)] hover:border-[var(--border-strong)]"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-[10px] font-semibold uppercase text-[var(--ink-secondary)]">
+              {kindGlyph(src)}
+            </span>
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-semibold text-[var(--ink)]">
+                {displayTitle}
+              </h3>
+              <p className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                {formatSourceHost(src.url)}
+              </p>
+            </div>
+          </div>
+          <Switch
+            checked={src.enabled}
+            disabled={busyId === src.id}
+            onChange={(next) => void toggleSourceWithUndo(src, next)}
+            label={`Toggle ${displayTitle}`}
+          />
+        </div>
+
+        <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
+          {description}
+        </p>
+
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+          <span
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              friendlyErr
+                ? "text-[var(--status-missing-fg)]"
+                : src.enabled
+                  ? "text-[var(--status-matched-fg)]"
+                  : "text-[var(--ink-muted)]"
+            }`}
+          >
+            <StatusDot
+              tone={friendlyErr ? "err" : src.enabled ? "on" : "off"}
+            />
+            {friendlyErr ? "Problem" : src.enabled ? "Active" : "Paused"}
+          </span>
+          <div className="flex items-center gap-2">
+            <Badge>{kindLabel(src.kind)}</Badge>
+            {isCustom ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busyId === src.id}
+                onClick={() => setRemoveTarget(src)}
+                className="text-[var(--ink-muted)] hover:text-[var(--status-missing-fg)]"
+              >
+                Remove
+              </Button>
+            ) : (
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                Built-in
+              </span>
+            )}
+          </div>
+        </div>
+
+        {friendlyErr ? (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[8px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-3 py-2.5">
+            <p className="min-w-0 flex-1 basis-48 text-xs leading-relaxed text-[var(--status-missing-fg)]">
+              {friendlyErr.reason} {friendlyErr.howToFix}
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={testingSync}
+              onClick={() => void handleRetrySync()}
+            >
+              Retry sync
+            </Button>
+          </div>
+        ) : null}
+      </li>
+    );
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-[1040px] space-y-6">
       <PageHeader
         eyebrow="WHERE OPPORTUNITIES COME FROM"
         title="Sources"
-        description="Connect public job boards, university RSS feeds, and public Telegram channels that power your Discover catalog."
+        description="Feeds that power your Discover catalog — checked on every sync."
         action={
           <>
             <Button
@@ -247,23 +395,27 @@ export function SourcesManager({
               disabled={testingSync || activeCount === 0}
               onClick={() => void handleRetrySync()}
             >
-              {testingSync ? "Syncing sources..." : "Sync sources"}
+              {testingSync ? "Syncing..." : "Sync sources"}
             </Button>
           </>
         }
         below={
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusPill token="MATCHED" label={`${activeCount} Active`} />
-              <StatusPill token="EXPIRED" label={`${pausedCount} Paused`} />
-              {problemCount > 0 ? (
-                <StatusPill
-                  token="MISSING"
-                  label={`${problemCount} Needs attention`}
-                />
-              ) : null}
-            </div>
-            <span className="tabular-mono text-[11px] text-[var(--ink-muted)]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-y border-[var(--border)] py-2.5 text-xs text-[var(--ink-muted)]">
+            <span className="inline-flex items-center gap-1.5">
+              <StatusDot tone="on" />
+              {activeCount} active
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <StatusDot tone="off" />
+              {pausedCount} paused
+            </span>
+            {problemCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 text-[var(--status-missing-fg)]">
+                <StatusDot tone="err" />
+                {problemCount} needs attention
+              </span>
+            ) : null}
+            <span className="tabular-mono ml-auto text-[11px]">
               {lastCheckedText}
             </span>
           </div>
@@ -274,32 +426,25 @@ export function SourcesManager({
         <InlineStatus variant="error" message={errorMsg} />
       ) : null}
 
-      {/* Quick-Paste Link Strip */}
+      {/* Quick-add bar */}
       <form
         onSubmit={handleAddCustom}
-        className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3"
+        className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3.5"
       >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <div className="min-w-0 flex-1">
-            <FormField
-              label="Quick-add Telegram channel or RSS/Atom feed URL"
-              htmlFor="quick-source-url"
-            >
-              <input
-                id="quick-source-url"
-                type="url"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://t.me/freelance_ethio or https://example.com/jobs/feed.xml"
-                className={UI_INPUT_CLASS}
-              />
-            </FormField>
-          </div>
-
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            id="quick-source-url"
+            type="url"
+            aria-label="Feed or Telegram channel URL"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="https://t.me/freelance_ethio or https://example.com/jobs/feed.xml"
+            className={`${UI_INPUT_CLASS} font-mono text-xs sm:text-[13px]`}
+          />
           <Button
             type="submit"
-            variant="secondary"
-            className="min-h-[44px] sm:min-h-[36px] shrink-0"
+            variant="primary"
+            className="min-h-[44px] sm:min-h-[42px] shrink-0"
             disabled={
               submitting ||
               detected.kind === "empty" ||
@@ -311,34 +456,43 @@ export function SourcesManager({
         </div>
 
         {detected.kind !== "empty" ? (
-          <InlineStatus
-            variant={detected.kind === "unsupported" ? "warning" : "info"}
-            title={detected.label}
-            message={detected.helperText}
-            actionLabel={
-              detected.kind === "unsupported"
-                ? "Analyze single link on Discover"
-                : undefined
-            }
-            actionHref={
-              detected.kind === "unsupported" ? "/dashboard" : undefined
-            }
-          />
-        ) : (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-            <span className="text-[11px] text-[var(--ink-muted)]">
-              Try a public Telegram channel:
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs">
+            <span
+              className={`rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${
+                detected.kind === "unsupported"
+                  ? "bg-[var(--status-missing-bg)] text-[var(--status-missing-fg)]"
+                  : "bg-[var(--accent-soft)] text-[var(--accent)]"
+              }`}
+            >
+              {DETECT_TAG[detected.kind] ?? detected.label}
             </span>
+            <span className="text-[var(--ink-muted)]">
+              {detected.kind === "unsupported"
+                ? detected.helperText
+                : `${detected.suggestedName} · ${detected.helperText}`}
+            </span>
+            {detected.kind === "unsupported" ? (
+              <a
+                href="/dashboard"
+                className="font-medium text-[var(--accent)] underline underline-offset-2"
+              >
+                Analyze on Discover →
+              </a>
+            ) : null}
+          </div>
+        ) : (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[var(--ink-muted)]">Try</span>
             {[
-              { label: "@freelance_ethio", url: "https://t.me/freelance_ethio" },
               { label: "@ethio_tech_jobs", url: "https://t.me/ethio_tech_jobs" },
               { label: "@scholarship_ethiopia", url: "https://t.me/scholarship_ethiopia" },
+              { label: "example.com/jobs/feed.xml", url: "https://example.com/jobs/feed.xml" },
             ].map((preset) => (
               <button
                 key={preset.url}
                 type="button"
                 onClick={() => setUrlInput(preset.url)}
-                className="min-h-[32px] rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)] transition-colors"
+                className="min-h-[28px] rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 {preset.label}
               </button>
@@ -347,189 +501,56 @@ export function SourcesManager({
         )}
       </form>
 
-      {/* Built-in Feeds Grid */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Built-in feeds ({builtinSources.length})
+      {/* Built-in feeds */}
+      <section>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+            Built-in feeds
           </h2>
+          <span className="tabular-mono text-[11px] text-[var(--ink-muted)]">
+            {builtinSources.length}
+          </span>
         </div>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          {builtinSources.map((src) => {
-            const rawErr = findSourceError(src);
-            const friendlyErr = rawErr
-              ? formatFriendlySourceError(rawErr)
-              : null;
-
-            return (
-              <article
-                key={src.id}
-                className={`min-w-0 rounded-[12px] border bg-[var(--surface)] p-4 space-y-3 transition-colors ${
-                  friendlyErr
-                    ? "border-[var(--status-missing-border)]"
-                    : src.enabled
-                      ? "border-[var(--border)]"
-                      : "border-[var(--border)] opacity-80"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-xs font-semibold text-[var(--ink)]">
-                      {src.name.slice(0, 2).toUpperCase()}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-[var(--ink)]">
-                        {src.name}
-                      </h3>
-                      <p className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                        {formatSourceHost(src.url)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <Switch
-                    checked={src.enabled}
-                    disabled={busyId === src.id}
-                    onChange={(next) => void toggleSourceWithUndo(src, next)}
-                    label={`Toggle ${src.name}`}
-                  />
-                </div>
-
-                <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  {BUILTIN_DESCRIPTIONS[src.key] ?? "Public opportunity feed"}
-                </p>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
-                  <Badge>PUBLIC API</Badge>
-                  {friendlyErr ? (
-                    <StatusPill token="MISSING" label="Problem" />
-                  ) : (
-                    <StatusPill
-                      token={src.enabled ? "MATCHED" : "EXPIRED"}
-                      label={src.enabled ? "Active" : "Paused"}
-                    />
-                  )}
-                </div>
-
-                {friendlyErr ? (
-                  <InlineStatus
-                    variant="error"
-                    message={`${friendlyErr.reason} ${friendlyErr.howToFix}`}
-                    actionLabel="Retry"
-                    onAction={() => void handleRetrySync()}
-                  />
-                ) : null}
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Custom Feeds Grid */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Your custom feeds ({customSources.length})
-          </h2>
-        </div>
-
-        {customSources.length === 0 ? (
-          <EmptyState
-            title="No custom feeds added yet"
-            description="Add an RSS/Atom job feed or a public Telegram channel (like https://t.me/freelance_ethio) to include local opportunities."
-            actionLabel="+ Add custom feed"
-            onAction={() => setAddDrawerOpen(true)}
-          />
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {customSources.map((src) => {
-              const rawErr = findSourceError(src);
-              const friendlyErr = rawErr
-                ? formatFriendlySourceError(rawErr)
-                : null;
-              const displayTitle =
-                src.name.trim() || formatSourceHost(src.url);
-
-              return (
-                <article
-                  key={src.id}
-                  className={`min-w-0 rounded-[12px] border bg-[var(--surface)] p-4 space-y-3 ${
-                    friendlyErr
-                      ? "border-[var(--status-missing-border)]"
-                      : "border-[var(--border)]"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-[11px] font-semibold uppercase text-[var(--ink)]">
-                        {src.kind === "telegram"
-                          ? "TG"
-                          : src.kind === "rss"
-                            ? "RSS"
-                            : "WEB"}
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-[var(--ink)] truncate">
-                          {displayTitle}
-                        </h3>
-                        <p className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                          {formatSourceHost(src.url)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <Switch
-                      checked={src.enabled}
-                      disabled={busyId === src.id}
-                      onChange={(next) => void toggleSourceWithUndo(src, next)}
-                      label={`Toggle ${displayTitle}`}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
-                    <div className="flex items-center gap-1.5">
-                      <Badge>
-                        {src.kind === "telegram"
-                          ? "Telegram"
-                          : src.kind === "rss"
-                            ? "RSS / Atom"
-                            : "Webpage"}
-                      </Badge>
-                      {friendlyErr ? (
-                        <StatusPill token="MISSING" label="Problem" />
-                      ) : (
-                        <StatusPill
-                          token={src.enabled ? "MATCHED" : "EXPIRED"}
-                          label={src.enabled ? "Active" : "Paused"}
-                        />
-                      )}
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busyId === src.id}
-                      onClick={() => setRemoveTarget(src)}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-
-                  {friendlyErr ? (
-                    <InlineStatus
-                      variant="error"
-                      message={`${friendlyErr.reason} ${friendlyErr.howToFix}`}
-                      actionLabel="Retry"
-                      onAction={() => void handleRetrySync()}
-                    />
-                  ) : null}
-                </article>
-              );
-            })}
+        {builtinSources.length === 0 ? (
+          <div className="rounded-[12px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-center">
+            <p className="text-xs text-[var(--ink-muted)]">
+              Built-in feeds appear here automatically.
+            </p>
           </div>
+        ) : (
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {builtinSources.map(renderSourceCard)}
+          </ul>
         )}
       </section>
+
+      {/* Custom feeds */}
+      <section>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+            Your feeds
+          </h2>
+          <span className="tabular-mono text-[11px] text-[var(--ink-muted)]">
+            {customSources.length}
+          </span>
+        </div>
+        {customSources.length === 0 ? (
+          <div className="rounded-[12px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-center">
+            <p className="text-xs text-[var(--ink-muted)]">
+              No custom feeds yet — paste a Telegram channel or RSS feed URL
+              above to include local opportunities.
+            </p>
+          </div>
+        ) : (
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {customSources.map(renderSourceCard)}
+          </ul>
+        )}
+      </section>
+
+      <p className="text-[11px] text-[var(--ink-muted)]">
+        Removing a feed never touches opportunities already in Pipeline.
+      </p>
 
       {/* Slide-over Custom Source Drawer */}
       <Drawer

@@ -169,7 +169,8 @@ export async function collectOpportunities(
     rssFeeds: string[] = [],
     enabledSources?: string[],
     telegramChannels: string[] = [],
-    userId?: string
+    userId?: string,
+    webpageUrls: string[] = []
 ): Promise<CollectionReport> {
     return requestAi(
         "/api/v1/collect",
@@ -181,6 +182,7 @@ export async function collectOpportunities(
                 rss_feeds: rssFeeds,
                 ...(enabledSources !== undefined ? { enabled_sources: enabledSources } : {}),
                 ...(telegramChannels.length > 0 ? { telegram_channels: telegramChannels } : {}),
+                ...(webpageUrls.length > 0 ? { webpage_urls: webpageUrls } : {}),
                 ...(userId ? { user_id: userId } : {}),
             }),
         },
@@ -326,6 +328,7 @@ export async function streamCollectOpportunities(
         rss_feeds: string[];
         enabled_sources?: string[];
         telegram_channels?: string[];
+        webpage_urls?: string[];
         user_id?: string;
     },
     signal?: AbortSignal
