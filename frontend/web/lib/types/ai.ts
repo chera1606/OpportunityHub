@@ -484,3 +484,25 @@ export interface EmailAnalysisResult {
     gentle_message: string | null;
     summary: string;
 }
+
+export interface ExtractedRepoProject {
+    name: string;
+    description?: string | null;
+    language?: string | null;
+    stars: number;
+    url?: string | null;
+    topics: string[];
+}
+
+export interface ProfileLinksAnalysisResult {
+    github_username?: string | null;
+    github_analyzed: boolean;
+    linkedin_analyzed: boolean;
+    headline?: string | null;
+    summary: string;
+    extracted_skills: string[];
+    top_projects: ExtractedRepoProject[];
+    strengths: string[];
+    gaps_and_suggestions: string[];
+    warnings: string[];
+}

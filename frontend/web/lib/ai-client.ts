@@ -13,6 +13,7 @@ import type {
     ExtractedDocumentProfile,
     IndexedOpportunitiesResponse,
     OpportunitySchema,
+    ProfileLinksAnalysisResult,
     SavedApplicationContextPayload,
     UrlAnalysisResponse,
 } from "@/lib/types/ai";
@@ -441,6 +442,22 @@ export async function analyzeEmailReply(payload: {
 }): Promise<EmailAnalysisResult> {
     return requestAi(
         "/api/v1/emails/analyze",
+        {
+            method: "POST",
+            body: JSON.stringify(payload),
+        },
+        45000
+    );
+}
+
+export async function analyzeProfileLinks(payload: {
+    github_url?: string | null;
+    linkedin_url?: string | null;
+    linkedin_text?: string | null;
+    candidate?: CandidateProfilePayload | null;
+}): Promise<ProfileLinksAnalysisResult> {
+    return requestAi(
+        "/api/v1/profiles/analyze-links",
         {
             method: "POST",
             body: JSON.stringify(payload),

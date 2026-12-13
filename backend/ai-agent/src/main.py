@@ -24,6 +24,10 @@ from src.collectors.sources import (
 )
 from src.guardrails.safety import GuardrailViolation, validate_user_input
 from src.schemas.profile import CandidateProfile
+from src.schemas.profile_links import (
+    ProfileLinksAnalysisResult,
+    ProfileLinksAnalyzeRequest,
+)
 from src.schemas.document import DocumentKind, ExtractedDocumentProfile
 from src.schemas.email import EmailAnalysisResult, EmailAnalyzeRequest
 from src.schemas.opportunity import OpportunitySchema
@@ -55,6 +59,7 @@ from src.services.prep_service import (
     iter_prepare_application_pack,
     prepare_application_pack,
 )
+from src.services.profile_link_analyzer import analyze_github_and_linkedin
 from src.services.stream_runner import create_sse_response
 from src.services.url_analyzer import (
     UrlAnalysisResponse,
@@ -577,6 +582,22 @@ def analyze_email_reply(request: EmailAnalyzeRequest):
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"Email reply analysis failed: {str(e)}"
+        )
+
+
+@api_router.post("/profiles/analyze-links", response_model=ProfileLinksAnalysisResult)
+def analyze_profile_links(request: ProfileLinksAnalyzeRequest):
+    try:
+        return analyze_github_and_linkedin(request)
+    except GuardrailViolation as gv:
+        raise HTTPException(
+            status_code=400, detail={"rule": gv.rule, "message": str(gv)}
+        )
+    except GeminiUnavailableError:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Profile links analysis failed: {str(e)}"
         )
 
 
