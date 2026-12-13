@@ -57,7 +57,17 @@ REMOTIVE_CATEGORY_SLUGS = [
     "hr", "qa", "writing", "all-others",
 ]
 
-BUILTIN_PUBLIC_SOURCES = {"remotive", "arbeitnow", "themuse", "remoteok"}
+BUILTIN_PUBLIC_SOURCES = {
+    "remotive",
+    "arbeitnow",
+    "themuse",
+    "remoteok",
+    "himalayas",
+    "jobicy",
+    "workingnomads",
+    "weworkremotely",
+    "hnjobs",
+}
 
 
 class CollectionPlan(BaseModel):

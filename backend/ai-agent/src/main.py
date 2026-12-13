@@ -15,11 +15,17 @@ from src.collectors.sources import (
     ArbeitnowSource,
     BUILTIN_SOURCE_CATALOG,
     BaseOpportunitySource,
+    HackerNewsJobsSource,
+    HimalayasSource,
+    JobicySource,
     RemoteOkSource,
     RemotiveSource,
     RssFeedSource,
     TelegramChannelSource,
     TheMuseSource,
+    WeWorkRemotelySource,
+    WebpageSource,
+    WorkingNomadsSource,
     is_telegram_channel_url,
 )
 from src.guardrails.safety import GuardrailViolation, validate_user_input
@@ -163,7 +169,7 @@ class CollectOpportunitiesRequest(BaseModel):
     limit_per_source: int = Field(default=3, ge=1, le=10)
     enabled_sources: Optional[list[str]] = Field(
         default=None,
-        description="Built-in source keys to query (remotive, arbeitnow, themuse, remoteok). None uses all."
+        description="Built-in source keys to query (remotive, arbeitnow, themuse, remoteok, himalayas, jobicy, workingnomads, weworkremotely, hnjobs). None uses all."
     )
     rss_feeds: list[str] = Field(
         default_factory=list,
@@ -172,6 +178,10 @@ class CollectOpportunitiesRequest(BaseModel):
     telegram_channels: list[str] = Field(
         default_factory=list,
         description="Optional public Telegram channel URLs (t.me/<channel> or t.me/s/<channel>)"
+    )
+    webpage_urls: list[str] = Field(
+        default_factory=list,
+        description="Optional custom webpage or JSON/RSS job-board URLs submitted by the user"
     )
     user_id: Optional[str] = Field(
         default=None,
@@ -383,6 +393,11 @@ def _build_collection_sources(request: CollectOpportunitiesRequest) -> list[Base
         "arbeitnow": ArbeitnowSource,
         "themuse": TheMuseSource,
         "remoteok": RemoteOkSource,
+        "himalayas": HimalayasSource,
+        "jobicy": JobicySource,
+        "workingnomads": WorkingNomadsSource,
+        "weworkremotely": WeWorkRemotelySource,
+        "hnjobs": HackerNewsJobsSource,
     }
     selected_keys = (
         [key.strip().lower() for key in request.enabled_sources]
@@ -408,6 +423,16 @@ def _build_collection_sources(request: CollectOpportunitiesRequest) -> list[Base
         if cleaned and cleaned.lower() not in seen_tg:
             seen_tg.add(cleaned.lower())
             sources.append(TelegramChannelSource(channel_url=cleaned))
+    seen_web = set(seen_tg)
+    for web_url in request.webpage_urls:
+        cleaned = web_url.strip()
+        if not cleaned or cleaned.lower() in seen_web:
+            continue
+        seen_web.add(cleaned.lower())
+        if is_telegram_channel_url(cleaned):
+            sources.append(TelegramChannelSource(channel_url=cleaned))
+        else:
+            sources.append(WebpageSource(page_url=cleaned))
     return sources
 
 

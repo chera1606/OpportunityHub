@@ -1,9 +1,11 @@
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
+import json
 import re
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from pydantic import BaseModel, Field
@@ -736,6 +738,513 @@ class TelegramChannelSource(BaseOpportunitySource):
         return [post for _, post in scored_posts[:limit]]
 
 
+class HimalayasSource(BaseOpportunitySource):
+    """Collects remote postings from Himalayas' public jobs API."""
+
+    name = "himalayas"
+    API_URL = "https://himalayas.app/jobs/api"
+
+    def __init__(self, timeout: float = 15.0):
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
+            resp = client.get(self.API_URL, params={"limit": max(20, limit * 5)})
+            resp.raise_for_status()
+            data = resp.json()
+
+        return self.parse_payload(data, limit=limit, search_terms=search_terms)
+
+    def parse_payload(
+        self,
+        data: dict,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        for job in jobs:
+            if not isinstance(job, dict) or not job.get("title"):
+                continue
+            desc = clean_html_to_text(job.get("description") or job.get("excerpt") or "")
+            cats = ", ".join(job.get("categories") or [])
+            locs = ", ".join(job.get("locationRestrictions") or []) or "Remote"
+            raw_text = (
+                f"Title: {job.get('title', '')}\n"
+                f"Company: {job.get('companyName', '')}\n"
+                f"Category: {cats}\n"
+                f"Location: {locs}\n"
+                f"Published: {job.get('pubDate', '')}\n"
+                f"Description: {desc}"
+            )[:8000]
+            ext_id = str(job.get("guid") or "").strip() or None
+            pub_val = job.get("pubDate")
+            pub_str = (
+                datetime.fromtimestamp(int(pub_val), tz=timezone.utc).isoformat()
+                if isinstance(pub_val, (int, float))
+                else (str(pub_val).strip() or None if pub_val else None)
+            )
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=job.get("applicationLink") or job.get("guid") or "",
+                raw_text=raw_text,
+                external_id=ext_id,
+                published_at=pub_str,
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda item: item[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+class JobicySource(BaseOpportunitySource):
+    """Collects remote postings from Jobicy's public v2 API."""
+
+    name = "jobicy"
+    API_URL = "https://jobicy.com/api/v2/remote-jobs"
+
+    def __init__(self, timeout: float = 15.0):
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        params: dict[str, object] = {"count": max(20, limit * 4)}
+        if search_terms:
+            params["tag"] = search_terms[0]
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
+            resp = client.get(self.API_URL, params=params)
+            if resp.status_code >= 400 and "tag" in params:
+                resp = client.get(self.API_URL, params={"count": max(20, limit * 4)})
+            resp.raise_for_status()
+            data = resp.json()
+
+        return self.parse_payload(data, limit=limit, search_terms=search_terms)
+
+    def parse_payload(
+        self,
+        data: dict,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        for job in jobs:
+            if not isinstance(job, dict) or not job.get("jobTitle"):
+                continue
+            desc = clean_html_to_text(job.get("jobDescription") or job.get("jobExcerpt") or "")
+            industries = job.get("jobIndustry")
+            cat_str = (
+                ", ".join(industries)
+                if isinstance(industries, list)
+                else str(industries or "")
+            )
+            raw_text = (
+                f"Title: {job.get('jobTitle', '')}\n"
+                f"Company: {job.get('companyName', '')}\n"
+                f"Category: {cat_str}\n"
+                f"Job Type: {job.get('jobType', '')}\n"
+                f"Location: {job.get('jobGeo', 'Remote')}\n"
+                f"Published: {job.get('pubDate', '')}\n"
+                f"Description: {desc}"
+            )[:8000]
+            ext_id = str(job.get("id") or "").strip() or None
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=job.get("url", ""),
+                raw_text=raw_text,
+                external_id=ext_id,
+                published_at=(str(job.get("pubDate", "")).strip() or None),
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda item: item[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+class WorkingNomadsSource(BaseOpportunitySource):
+    """Collects remote postings from Working Nomads' public JSON API."""
+
+    name = "workingnomads"
+    API_URL = "https://www.workingnomads.com/api/exposed_jobs/"
+
+    def __init__(self, timeout: float = 15.0):
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
+            resp = client.get(self.API_URL)
+            resp.raise_for_status()
+            data = resp.json()
+
+        return self.parse_payload(data, limit=limit, search_terms=search_terms)
+
+    def parse_payload(
+        self,
+        data: list,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        for job in data[:100] if isinstance(data, list) else []:
+            if not isinstance(job, dict) or not job.get("title"):
+                continue
+            desc = clean_html_to_text(job.get("description") or "")
+            raw_text = (
+                f"Title: {job.get('title', '')}\n"
+                f"Company: {job.get('company_name', '')}\n"
+                f"Category: {job.get('category_name', '')}\n"
+                f"Tags: {job.get('tags', '')}\n"
+                f"Location: {job.get('location', 'Remote')}\n"
+                f"Published: {job.get('pub_date', '')}\n"
+                f"Description: {desc}"
+            )[:8000]
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=job.get("url", ""),
+                raw_text=raw_text,
+                external_id=(str(job.get("url") or "").strip() or None),
+                published_at=(str(job.get("pub_date", "")).strip() or None),
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda item: item[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+class WeWorkRemotelySource(BaseOpportunitySource):
+    """Collects remote postings from We Work Remotely's public RSS feed."""
+
+    name = "weworkremotely"
+    FEED_URL = "https://weworkremotely.com/remote-jobs.rss"
+
+    def __init__(self, timeout: float = 15.0):
+        self._rss = RssFeedSource(feed_url=self.FEED_URL, name=self.name, timeout=timeout)
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        return self._rss.fetch_posts(
+            limit=limit,
+            search_terms=search_terms,
+            categories=categories,
+        )
+
+
+class HackerNewsJobsSource(BaseOpportunitySource):
+    """Collects Y Combinator / startup jobs from Hacker News' public Firebase API."""
+
+    name = "hnjobs"
+    STORIES_URL = "https://hacker-news.firebaseio.com/v0/jobstories.json"
+    ITEM_URL_TEMPLATE = "https://hacker-news.firebaseio.com/v0/item/{item_id}.json"
+
+    def __init__(self, timeout: float = 12.0):
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers={"User-Agent": "OpportunityHub/1.0"},
+        ) as client:
+            ids_resp = client.get(self.STORIES_URL)
+            ids_resp.raise_for_status()
+            story_ids = ids_resp.json()
+            if not isinstance(story_ids, list):
+                return []
+
+            items: list[dict] = []
+            for item_id in story_ids[: max(12, limit * 3)]:
+                item_resp = client.get(self.ITEM_URL_TEMPLATE.format(item_id=item_id))
+                if item_resp.status_code == 200:
+                    payload = item_resp.json()
+                    if isinstance(payload, dict):
+                        items.append(payload)
+
+        return self.parse_items(items, limit=limit, search_terms=search_terms)
+
+    def parse_items(
+        self,
+        items: list[dict],
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        scored_posts: list[tuple[int, RawOpportunityPost]] = []
+        for item in items:
+            title = (item.get("title") or "").strip()
+            if not title:
+                continue
+            item_id = item.get("id")
+            text_body = clean_html_to_text(item.get("text") or "")
+            raw_text = (
+                f"Title: {title}\n"
+                f"Source: Hacker News YC Jobs\n"
+                f"Description: {text_body or title}"
+            )[:8000]
+            ts = item.get("time")
+            pub_str = (
+                datetime.fromtimestamp(int(ts), tz=timezone.utc).isoformat()
+                if isinstance(ts, (int, float))
+                else None
+            )
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=item.get("url") or f"https://news.ycombinator.com/item?id={item_id}",
+                raw_text=raw_text,
+                external_id=str(item_id) if item_id is not None else None,
+                published_at=pub_str,
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored_posts.append((score, post))
+
+        scored_posts.sort(key=lambda pair: pair[0], reverse=True)
+        return [post for _, post in scored_posts[:limit]]
+
+
+class _WebpageLinksParser(HTMLParser):
+    """Extracts meaningful anchor links and text from a public careers/job-board HTML page."""
+
+    def __init__(self, base_url: str):
+        super().__init__()
+        self.base_url = base_url
+        self._in_a = False
+        self._current_href: Optional[str] = None
+        self._current_text: list[str] = []
+        self.links: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        if tag.lower() == "a":
+            attr_map = dict(attrs)
+            href = (attr_map.get("href") or "").strip()
+            if href and not href.startswith(("#", "javascript:", "mailto:")):
+                self._in_a = True
+                self._current_href = urljoin(self.base_url, href)
+                self._current_text = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a" and self._in_a:
+            text = re.sub(r"\s+", " ", unescape("".join(self._current_text))).strip()
+            if self._current_href and 12 <= len(text) <= 180:
+                self.links.append((text, self._current_href))
+            self._in_a = False
+            self._current_href = None
+            self._current_text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_a:
+            self._current_text.append(data)
+
+
+class WebpageSource(BaseOpportunitySource):
+    """
+    Collects postings from a user-supplied custom URL (`rss`, `json`, or `html` webpage).
+    Uses SSRF-validated `fetch_public_text` and auto-detects XML feeds, JSON job APIs,
+    or HTML career pages.
+    """
+
+    def __init__(self, page_url: str, name: str = "custom-web", timeout: float = 15.0):
+        self.page_url = page_url.strip()
+        host = (urlparse(self.page_url).hostname or "").replace("www.", "")
+        self.name = host or name
+        self.timeout = timeout
+
+    def fetch_posts(
+        self,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+        categories: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        raw_body = fetch_public_text(
+            self.page_url,
+            timeout=self.timeout,
+            accept="application/rss+xml, application/atom+xml, application/json, text/html, */*",
+        )
+        return self.parse_body(raw_body, limit=limit, search_terms=search_terms)
+
+    def parse_body(
+        self,
+        raw_body: str,
+        limit: int = 5,
+        search_terms: Optional[list[str]] = None,
+    ) -> list[RawOpportunityPost]:
+        stripped = (raw_body or "").lstrip()
+        if not stripped:
+            return []
+
+        if stripped.startswith(("<?xml", "<rss", "<feed")):
+            rss = RssFeedSource(feed_url=self.page_url, name=self.name, timeout=self.timeout)
+            return rss.parse_xml(raw_body, limit=limit, search_terms=search_terms)
+
+        if stripped.startswith(("{", "[")):
+            try:
+                payload = json.loads(raw_body)
+                return self._parse_json_jobs(payload, limit=limit, search_terms=search_terms)
+            except ValueError:
+                pass
+
+        return self._parse_html_page(raw_body, limit=limit, search_terms=search_terms)
+
+    def _parse_json_jobs(
+        self,
+        payload: object,
+        limit: int,
+        search_terms: Optional[list[str]],
+    ) -> list[RawOpportunityPost]:
+        items: list = []
+        if isinstance(payload, list):
+            items = payload
+        elif isinstance(payload, dict):
+            for key in ("jobs", "data", "results", "items", "postings"):
+                val = payload.get(key)
+                if isinstance(val, list):
+                    items = val
+                    break
+
+        scored: list[tuple[int, RawOpportunityPost]] = []
+        for item in items[:100]:
+            if not isinstance(item, dict):
+                continue
+            title = str(
+                item.get("title")
+                or item.get("jobTitle")
+                or item.get("position")
+                or item.get("name")
+                or ""
+            ).strip()
+            if not title:
+                continue
+            desc = clean_html_to_text(
+                str(
+                    item.get("description")
+                    or item.get("jobDescription")
+                    or item.get("summary")
+                    or item.get("text")
+                    or ""
+                )
+            )
+            link = str(
+                item.get("url")
+                or item.get("applicationLink")
+                or item.get("absolute_url")
+                or item.get("hostedUrl")
+                or self.page_url
+            ).strip()
+            company = str(
+                item.get("company")
+                or item.get("companyName")
+                or item.get("company_name")
+                or ""
+            ).strip()
+            raw_text = (
+                f"Title: {title}\n"
+                f"Company: {company}\n"
+                f"Source: {self.page_url}\n"
+                f"Description: {desc or title}"
+            )[:8000]
+            post = RawOpportunityPost(
+                source_name=self.name,
+                source_url=link,
+                raw_text=raw_text,
+                external_id=link if link != self.page_url else None,
+            )
+            score = score_post_for_terms(raw_text, search_terms or [])
+            if not search_terms or score > 0:
+                scored.append((score, post))
+
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [post for _, post in scored[:limit]]
+
+    def _parse_html_page(
+        self,
+        html_body: str,
+        limit: int,
+        search_terms: Optional[list[str]],
+    ) -> list[RawOpportunityPost]:
+        parser = _WebpageLinksParser(self.page_url)
+        parser.feed(html_body)
+        parser.close()
+
+        seen_urls: set[str] = set()
+        scored_links: list[tuple[int, RawOpportunityPost]] = []
+        for title, href in parser.links:
+            if href in seen_urls:
+                continue
+            seen_urls.add(href)
+            raw_text = (
+                f"Title: {title}\n"
+                f"Source Page: {self.page_url}\n"
+                f"Posting URL: {href}\n"
+                f"Description: Opportunity listing '{title}' linked from {self.name}."
+            )[:8000]
+            score = score_post_for_terms(raw_text, search_terms or [])
+            scored_links.append(
+                (
+                    score,
+                    RawOpportunityPost(
+                        source_name=self.name,
+                        source_url=href,
+                        raw_text=raw_text,
+                        external_id=href,
+                    ),
+                )
+            )
+
+        if scored_links:
+            scored_links.sort(key=lambda pair: pair[0], reverse=True)
+            matched = [post for score, post in scored_links if not search_terms or score > 0]
+            if matched:
+                return matched[:limit]
+            return [post for _, post in scored_links[:limit]]
+
+        cleaned_page = clean_html_to_text(html_body)
+        if not cleaned_page:
+            return []
+        return [
+            RawOpportunityPost(
+                source_name=self.name,
+                source_url=self.page_url,
+                raw_text=f"Source Page: {self.page_url}\nContent:\n{cleaned_page[:7500]}",
+                external_id=self.page_url,
+            )
+        ]
+
+
 BUILTIN_SOURCE_CATALOG: list[dict[str, str]] = [
     {
         "key": "remotive",
@@ -764,5 +1273,40 @@ BUILTIN_SOURCE_CATALOG: list[dict[str, str]] = [
         "kind": "builtin",
         "url": "https://remoteok.com/api",
         "description": "Public remote roles JSON feed across engineering and digital fields.",
+    },
+    {
+        "key": "himalayas",
+        "name": "Himalayas",
+        "kind": "builtin",
+        "url": "https://himalayas.app/jobs/api",
+        "description": "Global remote tech, product, and design jobs from Himalayas.",
+    },
+    {
+        "key": "jobicy",
+        "name": "Jobicy",
+        "kind": "builtin",
+        "url": "https://jobicy.com/api/v2/remote-jobs",
+        "description": "Worldwide remote openings across engineering, marketing, and operations.",
+    },
+    {
+        "key": "workingnomads",
+        "name": "Working Nomads",
+        "kind": "builtin",
+        "url": "https://www.workingnomads.com/api/exposed_jobs/",
+        "description": "Curated remote tech, design, and digital nomad postings.",
+    },
+    {
+        "key": "weworkremotely",
+        "name": "We Work Remotely",
+        "kind": "builtin",
+        "url": "https://weworkremotely.com/remote-jobs.rss",
+        "description": "One of the largest remote job boards for engineering, design, and product.",
+    },
+    {
+        "key": "hnjobs",
+        "name": "Hacker News Jobs",
+        "kind": "builtin",
+        "url": "https://hacker-news.firebaseio.com/v0/jobstories.json",
+        "description": "Y Combinator startup engineering and product openings via Hacker News.",
     },
 ]
