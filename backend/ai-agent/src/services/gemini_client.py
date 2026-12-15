@@ -23,17 +23,23 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash"
-DEFAULT_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.5-flash-lite",)
+DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash"
+DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+)
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_RETRY_BASE_SECONDS = 0.75
 DEFAULT_RETRY_MAX_SECONDS = 8.0
 DEFAULT_GEMINI_TIMEOUT_MS = 45_000
+DEFAULT_COOLDOWN_SECONDS = 60.0
 
 _CLIENT_LOCK = threading.Lock()
 _CLIENT_CACHE: dict[tuple[Optional[str], int], genai.Client] = {}
+_DEGRADED_LOCK = threading.Lock()
+_DEGRADED_UNTIL: dict[str, float] = {}
 
 TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 _TRANSIENT_MESSAGE_MARKERS = (
@@ -134,9 +140,21 @@ def _parse_float_env(name: str, default: float, *, minimum: float) -> float:
 
 
 def clear_gemini_client_cache() -> None:
-    """Clears cached default Gemini clients (useful in tests)."""
+    """Clears cached default Gemini clients and model cooldown state (useful in tests)."""
     with _CLIENT_LOCK:
         _CLIENT_CACHE.clear()
+    with _DEGRADED_LOCK:
+        _DEGRADED_UNTIL.clear()
+
+
+def get_primary_model() -> str:
+    """Returns the configured primary Gemini model from `.env` (`GEMINI_PRIMARY_MODEL`)."""
+    return os.getenv("GEMINI_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL).strip() or DEFAULT_PRIMARY_MODEL
+
+
+def get_embedding_model() -> str:
+    """Returns the configured Gemini embedding model from `.env` (`GEMINI_EMBEDDING_MODEL`)."""
+    return os.getenv("GEMINI_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL).strip() or DEFAULT_EMBEDDING_MODEL
 
 
 def get_gemini_client(client: Optional[genai.Client] = None) -> genai.Client:
@@ -222,6 +240,8 @@ def _build_model_chain(
     model: Optional[str],
     fallback_models: Optional[Sequence[str]],
     policy: RetryPolicy,
+    *,
+    prefer_healthy: bool = False,
 ) -> list[str]:
     primary = model or policy.primary_model
     raw_fallbacks = policy.fallback_models if fallback_models is None else fallback_models
@@ -229,7 +249,25 @@ def _build_model_chain(
     for candidate in raw_fallbacks:
         if candidate and candidate not in chain:
             chain.append(candidate)
-    return chain
+
+    if not prefer_healthy or len(chain) <= 1:
+        return chain
+
+    now = time.monotonic()
+    with _DEGRADED_LOCK:
+        healthy = [m for m in chain if _DEGRADED_UNTIL.get(m, 0.0) <= now]
+        degraded = [m for m in chain if _DEGRADED_UNTIL.get(m, 0.0) > now]
+    return healthy + degraded if healthy else chain
+
+
+def _mark_model_degraded(model_name: str, ttl_seconds: float = DEFAULT_COOLDOWN_SECONDS) -> None:
+    with _DEGRADED_LOCK:
+        _DEGRADED_UNTIL[model_name] = time.monotonic() + ttl_seconds
+
+
+def _clear_model_degraded(model_name: str) -> None:
+    with _DEGRADED_LOCK:
+        _DEGRADED_UNTIL.pop(model_name, None)
 
 
 def _execute_with_retry_and_fallback(
@@ -248,13 +286,20 @@ def _execute_with_retry_and_fallback(
     """
     active_policy = policy or RetryPolicy.from_env()
     active_sleep = sleep_fn or _sleep_with_cancel
-    models_to_try = _build_model_chain(model, fallback_models, active_policy)
+    use_cooldown = policy is None and model is None
+    models_to_try = _build_model_chain(
+        model,
+        fallback_models,
+        active_policy,
+        prefer_healthy=use_cooldown,
+    )
 
     total_attempts = 0
     last_transient_exc: Optional[BaseException] = None
     last_status_code = 503
 
     for model_idx, current_model in enumerate(models_to_try):
+        model_failed_permanently = False
         for attempt in range(active_policy.max_retries):
             if cancel_event is not None and cancel_event.is_set():
                 raise GeminiUnavailableError(
@@ -267,10 +312,14 @@ def _execute_with_retry_and_fallback(
 
             total_attempts += 1
             try:
-                return operation(current_model)
+                result = operation(current_model)
+                if use_cooldown:
+                    _clear_model_degraded(current_model)
+                return result
             except BaseException as exc:
                 if is_model_unavailable_error(exc):
                     last_transient_exc = exc
+                    model_failed_permanently = True
                     logger.warning(
                         "Model=%s is unavailable (404); skipping retries for this model.",
                         current_model,
@@ -305,6 +354,12 @@ def _execute_with_retry_and_fallback(
                             models_tried=models_to_try[: model_idx + 1],
                             cause=exc,
                         ) from exc
+
+        if use_cooldown:
+            _mark_model_degraded(
+                current_model,
+                ttl_seconds=300.0 if model_failed_permanently else DEFAULT_COOLDOWN_SECONDS,
+            )
 
         if model_idx < len(models_to_try) - 1:
             logger.info(
