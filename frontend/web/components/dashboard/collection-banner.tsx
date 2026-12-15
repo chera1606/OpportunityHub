@@ -18,7 +18,7 @@ export function CollectionSummaryBanner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-[var(--ink)]">
-            Live sync complete
+            Listings refreshed
           </span>
           <Badge mono tone="accent">
             +{report.indexed_count} indexed
@@ -40,7 +40,7 @@ export function CollectionSummaryBanner({
       {report.source_errors.length > 0 ? (
         <p className="rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-3 py-2 text-[var(--status-confirm-fg)]">
           Some sources were unreachable ({report.source_errors.length}). Try
-          again later or paste a single post directly in Analyze.
+          again later or use Paste a job post instead.
         </p>
       ) : null}
     </section>

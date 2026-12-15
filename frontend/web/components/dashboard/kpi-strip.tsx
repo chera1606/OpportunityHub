@@ -13,6 +13,7 @@ export function KpiStrip({
   eligibleCount,
   confirmCount,
   closingSoonCount,
+  newCount,
   sort = "fit",
   onSortChange,
 }: {
@@ -26,6 +27,7 @@ export function KpiStrip({
   eligibleCount: number | null;
   confirmCount: number | null;
   closingSoonCount: number | null;
+  newCount?: number | null;
   sort?: SortKey;
   onSortChange?: (next: SortKey) => void;
   indexedCount?: number | null;
@@ -57,6 +59,11 @@ export function KpiStrip({
       key: "CLOSING_SOON",
       label: "Closing soon",
       count: closingSoonCount,
+    },
+    {
+      key: "NEW",
+      label: "New",
+      count: newCount ?? null,
     },
   ];
 

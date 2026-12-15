@@ -100,6 +100,7 @@ export function recommendationToDashboardItem(
     daysRemaining: rec.days_remaining,
     sourceName: rec.source_name,
     sourceUrl: rec.source_url,
+    collectedAt: new Date().toISOString(),
     descriptionSummary: rec.description_summary,
     mandatorySkills: rec.mandatory_skills,
     preferredSkills: rec.preferred_skills ?? [],
@@ -161,6 +162,7 @@ export function schemaToDashboardItem(
     sourceName: opp.source_name ?? null,
     sourceUrl: opp.source_url ?? null,
     publishedAt: opp.published_at ?? null,
+    collectedAt: opp.extracted_at ?? null,
     descriptionSummary: opp.description_summary ?? null,
     mandatorySkills: opp.mandatory_skills ?? [],
     preferredSkills: opp.preferred_skills ?? [],
@@ -242,6 +244,7 @@ export function analysisToDashboardItem(
     sourceName: srcName,
     sourceUrl: opp.source_url,
     publishedAt: opp.published_at ?? null,
+    collectedAt: opp.extracted_at ?? null,
     descriptionSummary: opp.description_summary,
     mandatorySkills: opp.mandatory_skills ?? [],
     preferredSkills: opp.preferred_skills ?? [],
@@ -341,6 +344,7 @@ export function snapshotToDashboardItem(
     sourceName: snap.sourceName,
     sourceUrl: snap.sourceUrl ?? null,
     publishedAt: snap.evaluatedAt,
+    collectedAt: snap.evaluatedAt,
     descriptionSummary: report?.summary ?? null,
     mandatorySkills: [...matchedSkills, ...missingSkills],
     preferredSkills: [],
@@ -429,7 +433,8 @@ export function parseFiltersFromQuery(params: URLSearchParams): {
   const kpi: KpiFilterKey =
     kpiRaw === "ELIGIBLE" ||
     kpiRaw === "NEEDS_CONFIRMATION" ||
-    kpiRaw === "CLOSING_SOON"
+    kpiRaw === "CLOSING_SOON" ||
+    kpiRaw === "NEW"
       ? kpiRaw
       : "ALL";
   const sortRaw = params.get("sort");

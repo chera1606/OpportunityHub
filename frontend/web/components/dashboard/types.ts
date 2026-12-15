@@ -14,7 +14,8 @@ export type KpiFilterKey =
   | "ALL"
   | "ELIGIBLE"
   | "NEEDS_CONFIRMATION"
-  | "CLOSING_SOON";
+  | "CLOSING_SOON"
+  | "NEW";
 
 export type SortKey = "fit" | "deadline" | "newest";
 
@@ -56,6 +57,7 @@ export interface DashboardOpportunityItem {
   sourceName: string | null;
   sourceUrl: string | null;
   publishedAt?: string | null;
+  collectedAt?: string | null;
   descriptionSummary: string | null;
   mandatorySkills: string[];
   preferredSkills: string[];

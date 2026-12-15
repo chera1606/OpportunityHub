@@ -3,8 +3,10 @@
 import type { DashboardOpportunityItem } from "@/components/dashboard/types";
 import {
   isClosingSoon,
+  isNewlyCollected,
   resolveOpportunityOutcomeToken,
 } from "@/lib/dashboard-filters";
+import { formatSourceHost } from "@/lib/source-helpers";
 import { Badge } from "@/components/ui/badge";
 import { StatusPill } from "@/components/ui/status-pill";
 
@@ -13,6 +15,18 @@ function getOrgMonogram(org: string): string {
   if (words.length === 0) return "OP";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
+}
+
+function formatCollectedWhen(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const diff = Date.now() - t;
+  const day = 24 * 60 * 60 * 1000;
+  if (diff < day) return "Added today";
+  if (diff < 2 * day) return "Added yesterday";
+  if (diff < 7 * day) return `Added ${Math.floor(diff / day)}d ago`;
+  return `Added ${new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }
 
 export function FitRadialGauge({
@@ -95,6 +109,7 @@ export function MatchCard({
   onSave,
   onPrepare,
   onAssess,
+  profileHref,
 }: {
   item: DashboardOpportunityItem;
   selected: boolean;
@@ -109,6 +124,7 @@ export function MatchCard({
   onPrepare?: () => void;
   onAssess?: () => void;
   onOpenOriginal?: () => void;
+  profileHref?: string;
 }) {
   const { token, label } = resolveOpportunityOutcomeToken(item);
   const closingSoon = isClosingSoon(item);
@@ -119,6 +135,12 @@ export function MatchCard({
   const workLocationLabel = item.isRemote
     ? `Remote${item.location && item.location !== "Remote" ? ` (${item.location})` : ""}`
     : item.location || "On-site";
+  const host = item.sourceUrl ? formatSourceHost(item.sourceUrl) : null;
+  const openOriginalLabel = host
+    ? `Open original posting on ${host} in a new tab`
+    : "Open original posting in a new tab";
+  const isNew = isNewlyCollected(item);
+  const collectedLabel = formatCollectedWhen(item.collectedAt);
 
   const allChecks = item.eligibility
     ? [
@@ -170,6 +192,25 @@ export function MatchCard({
             {isAssessing ? "Checking..." : "Check eligibility"}
           </button>
         ) : null}
+
+        {item.sourceUrl ? (
+          <a
+            href={item.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={openOriginalLabel}
+            title={openOriginalLabel}
+            className="inline-flex min-h-[44px] lg:min-h-[36px] items-center gap-1 rounded-[6px] px-2 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Open original
+            <span aria-hidden="true">↗</span>
+            {host ? (
+              <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                {host}
+              </span>
+            ) : null}
+          </a>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-2">
@@ -212,7 +253,7 @@ export function MatchCard({
             onClick={onPrepare}
             className="min-h-[44px] lg:min-h-[36px] rounded-[6px] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
-            {isPreparing ? "Opening..." : "Prepare"}
+            {isPreparing ? "Opening..." : "Prepare application"}
           </button>
         ) : null}
       </div>
@@ -254,7 +295,10 @@ export function MatchCard({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  ★ Top Spotlight Match
+                  <svg className="h-3 w-3 shrink-0" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M8 1.5 9.8 5.2l4.1.6-3 2.9.7 4.1L8 10.9l-3.6 1.9.7-4.1-3-2.9 4.1-.6L8 1.5Z" />
+                  </svg>
+                  Top Spotlight Match
                 </span>
                 <StatusPill token={token} label={label} />
                 {closingSoon && typeof item.daysRemaining === "number" ? (
@@ -271,6 +315,7 @@ export function MatchCard({
                 {item.sourceName ? (
                   <Badge className="uppercase">{item.sourceName}</Badge>
                 ) : null}
+                {isNew ? <Badge tone="accent">New</Badge> : null}
               </div>
 
               <div className="flex items-start gap-3.5">
@@ -296,11 +341,16 @@ export function MatchCard({
                     {" · "}
                     {workLocationLabel}
                   </p>
+                  {collectedLabel ? (
+                    <p className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                      {collectedLabel}
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
               {item.reasoning ? (
-                <p className="border-l-2 border-[var(--accent)] pl-3 text-xs leading-relaxed text-[var(--ink-secondary)] text-pretty wrap-anywhere line-clamp-3">
+                <p className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 px-3 py-2 text-xs leading-relaxed text-[var(--ink-secondary)] text-pretty wrap-anywhere line-clamp-3">
                   {item.reasoning}
                 </p>
               ) : null}
@@ -356,6 +406,15 @@ export function MatchCard({
                   Open requirement inspector to review checklist details.
                 </p>
               )}
+              {item.missingSkills.length > 0 && profileHref ? (
+                <a
+                  href={profileHref}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 rounded-[6px] text-[11px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  Add missing skills to profile →
+                </a>
+              ) : null}
             </div>
           </div>
         </div>
@@ -411,6 +470,11 @@ export function MatchCard({
                 {" · "}
                 {workLocationLabel}
               </p>
+              {collectedLabel ? (
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                  {collectedLabel}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -432,6 +496,7 @@ export function MatchCard({
           {item.sourceName ? (
             <Badge className="uppercase">{item.sourceName}</Badge>
           ) : null}
+          {isNew ? <Badge tone="accent">New</Badge> : null}
           {ruleProofSummary ? (
             <Badge mono tone={missingRulesCount > 0 ? "dashed" : "neutral"}>
               {ruleProofSummary}
@@ -442,7 +507,7 @@ export function MatchCard({
 
         {/* Evidence Quote Verdict */}
         {item.reasoning ? (
-          <p className="border-l-2 border-[var(--border-strong)] group-hover:border-[var(--accent)] pl-3 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)] text-pretty wrap-anywhere transition-colors duration-150">
+          <p className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/60 px-3 py-2 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)] text-pretty wrap-anywhere transition-colors duration-150">
             {item.reasoning}
           </p>
         ) : null}
@@ -461,6 +526,16 @@ export function MatchCard({
               </Badge>
             ))}
           </div>
+        ) : null}
+
+        {item.missingSkills.length > 0 && profileHref ? (
+          <a
+            href={profileHref}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 rounded-[6px] text-[11px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Add missing skills to profile →
+          </a>
         ) : null}
       </div>
 

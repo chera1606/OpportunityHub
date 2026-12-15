@@ -65,6 +65,26 @@ export function isClosingSoon(
   );
 }
 
+const NEW_POSTING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * "New" means recently collected by our pipeline (extracted_at), falling
+ * back to the posting date when no collection timestamp exists.
+ */
+export function isNewlyCollected(
+  item: Pick<DashboardOpportunityItem, "collectedAt" | "publishedAt">
+): boolean {
+  const collected = item.collectedAt ? Date.parse(item.collectedAt) : Number.NaN;
+  if (Number.isFinite(collected)) {
+    return Date.now() - collected < NEW_POSTING_WINDOW_MS;
+  }
+  const published = item.publishedAt ? Date.parse(item.publishedAt) : Number.NaN;
+  return (
+    Number.isFinite(published) &&
+    Date.now() - published < NEW_POSTING_WINDOW_MS
+  );
+}
+
 export function isItemRestricted(
   item: DashboardOpportunityItem,
   activeOverrideIds: ReadonlySet<string>
@@ -85,12 +105,14 @@ export function partitionOpportunities(
   eligibleCount: number;
   confirmCount: number;
   closingSoonCount: number;
+  newCount: number;
 } {
   const visible: DashboardOpportunityItem[] = [];
   const restricted: DashboardOpportunityItem[] = [];
   let eligibleCount = 0;
   let confirmCount = 0;
   let closingSoonCount = 0;
+  let newCount = 0;
 
   for (const item of items) {
     if (isItemRestricted(item, activeOverrideIds)) {
@@ -102,6 +124,7 @@ export function partitionOpportunities(
     if (token === "MATCHED") eligibleCount += 1;
     if (token === "NEEDS_CONFIRMATION") confirmCount += 1;
     if (isClosingSoon(item)) closingSoonCount += 1;
+    if (isNewlyCollected(item)) newCount += 1;
   }
 
   return {
@@ -110,6 +133,7 @@ export function partitionOpportunities(
     eligibleCount,
     confirmCount,
     closingSoonCount,
+    newCount,
   };
 }
 
@@ -185,6 +209,7 @@ export function filterAndSortOpportunities(
       return false;
     }
     if (filters.kpi === "CLOSING_SOON" && !isClosingSoon(item)) return false;
+    if (filters.kpi === "NEW" && !isNewlyCollected(item)) return false;
 
     if (
       filters.eligibilityStatus &&
@@ -306,9 +331,9 @@ export function filterAndSortOpportunities(
     });
   } else if (filters.sort === "newest") {
     sorted.sort((a, b) => {
-      const ta = a.publishedAt ? Date.parse(a.publishedAt) : 0;
-      const tb = b.publishedAt ? Date.parse(b.publishedAt) : 0;
-      return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+      const ta = Date.parse(a.collectedAt ?? a.publishedAt ?? "") || 0;
+      const tb = Date.parse(b.collectedAt ?? b.publishedAt ?? "") || 0;
+      return tb - ta;
     });
   }
 

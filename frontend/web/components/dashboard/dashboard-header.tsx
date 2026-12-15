@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 
 const BANNER_DISMISS_KEY = "oh:profile-banner-dismissed";
 const BANNER_EVENT = "oh:banner-change";
@@ -32,17 +33,11 @@ function readBannerDismissedSnapshot(): boolean {
   }
 }
 
-function getTimeGreeting(hour: number): string {
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
-}
-
 function formatRelativeSync(iso: string | null | undefined, nowMs: number | null): string {
-  if (!iso) return "Never synced";
-  if (nowMs === null) return "Synced";
+  if (!iso) return "Never refreshed";
+  if (nowMs === null) return "Refreshed";
   const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return "Never synced";
+  if (Number.isNaN(parsed)) return "Never refreshed";
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   if (diffSec < 60) return "just now";
   const diffMin = Math.floor(diffSec / 60);
@@ -54,7 +49,6 @@ function formatRelativeSync(iso: string | null | undefined, nowMs: number | null
 }
 
 export function DashboardHeader({
-  profileName,
   readinessPercent,
   readinessHref = "/profile",
   lastRefreshedAt,
@@ -90,10 +84,7 @@ export function DashboardHeader({
   onOpenAnalyze: () => void;
   onOpenShortcuts: () => void;
 }) {
-  const firstName = profileName?.trim().split(/\s+/)[0] || null;
-
-  // Hydration-safe client state for time greeting, relative sync time, and banner dismissal
-  const [greetingPrefix, setGreetingPrefix] = useState("Welcome back");
+  // Hydration-safe client state for relative sync time and banner dismissal
   const [nowMs, setNowMs] = useState<number | null>(null);
   const bannerDismissed = useSyncExternalStore(
     subscribeBanner,
@@ -107,9 +98,7 @@ export function DashboardHeader({
 
   useEffect(() => {
     const syncClock = () => {
-      const now = new Date();
-      setGreetingPrefix(getTimeGreeting(now.getHours()));
-      setNowMs(now.getTime());
+      setNowMs(Date.now());
     };
     const initTimer = window.setTimeout(syncClock, 0);
     const interval = window.setInterval(syncClock, 60_000);
@@ -183,161 +172,124 @@ export function DashboardHeader({
   }
 
   const syncText = lastRefreshedAt
-    ? `last synced ${formatRelativeSync(lastRefreshedAt, nowMs)}`
-    : "Never synced";
+    ? `Last synced ${formatRelativeSync(lastRefreshedAt, nowMs)}`
+    : "Not synced yet";
 
-  const showProfileBanner = readinessPercent < 100 && !bannerDismissed;
+  const showProfileBanner =
+    totalMatchesCount > 0 && readinessPercent < 100 && !bannerDismissed;
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-2 border-b border-[var(--border)]">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)] truncate">
-            {firstName ? `${greetingPrefix}, ${firstName}` : greetingPrefix}
-          </h1>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-secondary)]">
-            <span className="tabular-mono">
-              {totalMatchesCount} {totalMatchesCount === 1 ? "match" : "matches"}
-            </span>
-            <span aria-hidden="true" className="text-[var(--ink-muted)]">
-              ·
-            </span>
-            <span className="tabular-mono text-[var(--ink-muted)]">
-              {syncText}
-            </span>
-            <button
-              type="button"
-              onClick={onCollect}
-              disabled={collecting || profileIncomplete || activeSourcesCount === 0}
-              aria-label="Sync sources"
-              title="Sync sources"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.85}
-                className={`h-3.5 w-3.5 ${collecting ? "animate-spin" : ""}`}
+      <PageHeader
+        title="Discover"
+        description={`Jobs, internships, and scholarships checked against your profile · ${totalMatchesCount} ${totalMatchesCount === 1 ? "match" : "matches"} · ${syncText}`}
+        action={
+          <div className="flex items-center gap-2 shrink-0">
+            {backgroundRunLabel && onOpenBackgroundRun ? (
+              <button
+                type="button"
+                onClick={onOpenBackgroundRun}
+                className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 rounded-[8px] border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-xs font-medium text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182"
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-[6px] bg-[var(--accent)]"
                 />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        {/* Right Actions: Primary CTA + Overflow Menu */}
-        <div className="flex items-center gap-2 shrink-0">
-          {backgroundRunLabel && onOpenBackgroundRun ? (
-            <button
-              type="button"
-              onClick={onOpenBackgroundRun}
-              className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 rounded-[8px] border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-xs font-medium text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-[6px] bg-[var(--accent)]"
-              />
-              <span>{backgroundRunLabel}</span>
-            </button>
-          ) : null}
-
-          <Button
-            variant="primary"
-            size="md"
-            onClick={onDiscover}
-            disabled={discovering || profileIncomplete}
-            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-4"
-          >
-            <span>{discovering ? "Finding matches..." : "Find matches"}</span>
-          </Button>
-
-          <button
-            type="button"
-            onClick={onOpenShortcuts}
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] font-mono text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            ?
-          </button>
-
-          <div className="relative">
-            <button
-              ref={menuTriggerRef}
-              type="button"
-              aria-label="More dashboard actions"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((prev) => !prev)}
-              className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              <span aria-hidden="true" className="font-mono text-base leading-none">
-                ⋯
-              </span>
-            </button>
-
-            {menuOpen ? (
-              <div
-                ref={menuRef}
-                role="menu"
-                aria-label="Dashboard actions"
-                onKeyDown={handleMenuKeyDown}
-                className="absolute right-0 top-12 z-40 w-56 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-md space-y-0.5 text-xs"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={collecting || profileIncomplete || activeSourcesCount === 0}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onCollect();
-                  }}
-                  className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] disabled:opacity-50"
-                >
-                  {collecting ? "Syncing sources..." : "Sync sources"}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenAnalyze();
-                  }}
-                  className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
-                >
-                  Analyze URL / post
-                </button>
-                <Link
-                  href="/sources"
-                  role="menuitem"
-                  onClick={() => setMenuOpen(false)}
-                  className="block w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
-                >
-                  Manage sources ({activeSourcesCount})
-                </Link>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenShortcuts();
-                  }}
-                  className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
-                >
-                  Help &amp; shortcuts
-                </button>
-              </div>
+                <span>{backgroundRunLabel}</span>
+              </button>
             ) : null}
+
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={onOpenAnalyze}
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-4"
+            >
+              Paste a job post
+            </Button>
+
+            <Button
+              variant="primary"
+              size="md"
+              onClick={onDiscover}
+              disabled={discovering || profileIncomplete}
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-4"
+            >
+              <span>{discovering ? "Finding matching jobs..." : "Find matching jobs"}</span>
+            </Button>
+
+            <button
+              type="button"
+              suppressHydrationWarning
+              onClick={onOpenShortcuts}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] font-mono text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              ?
+            </button>
+
+            <div className="relative">
+              <button
+                ref={menuTriggerRef}
+                type="button"
+                suppressHydrationWarning
+                aria-label="More dashboard actions"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <span aria-hidden="true" className="font-mono text-base leading-none">
+                  ⋯
+                </span>
+              </button>
+
+              {menuOpen ? (
+                <div
+                  ref={menuRef}
+                  role="menu"
+                  aria-label="Dashboard actions"
+                  onKeyDown={handleMenuKeyDown}
+                  className="absolute right-0 top-12 z-40 w-56 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-overlay)] space-y-0.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={collecting || profileIncomplete || activeSourcesCount === 0}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onCollect();
+                    }}
+                    className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] disabled:opacity-50"
+                  >
+                    {collecting ? "Refreshing listings..." : "Refresh listings"}
+                  </button>
+                  <Link
+                    href="/sources"
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                    className="block w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                  >
+                    Manage sources ({activeSourcesCount})
+                  </Link>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenShortcuts();
+                    }}
+                    className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                  >
+                    Help &amp; shortcuts
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      </header>
+        }
+      />
 
       {/* Slim Dismissible Profile Verification Banner (only when < 100%) */}
       {showProfileBanner ? (
