@@ -181,10 +181,14 @@ export function FirstRunGuide({
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
-              4 OF 4 COMPLETE
+              3 OF 3 COMPLETE
             </p>
             <p className="text-xs font-semibold text-[var(--ink)]">
               You&apos;re all set — your hub is ready.
+            </p>
+            <p className="text-[11px] leading-snug text-[var(--ink-muted)]">
+              Connect Gmail under Profile → Preferences and employer replies
+              get drafted for your approval.
             </p>
           </div>
           <button
@@ -212,7 +216,7 @@ export function FirstRunGuide({
           </div>
 
           <div
-            className="grid grid-cols-4 gap-1"
+            className="grid grid-cols-3 gap-1"
             aria-hidden="true"
           >
             {ONBOARDING_STEPS.map((s) => (
