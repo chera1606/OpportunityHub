@@ -565,6 +565,10 @@ def prepare_application_pack(
     pasted_form = (request.form_text or "").strip()
     summary_text = (request.description_summary or "").strip()
 
+    if pasted_form and re.match(r"^(?:https?://|mailto:)\S+$", pasted_form, re.I):
+        app_url = pasted_form
+        pasted_form = ""
+
     if pasted_form:
         validate_scraped_text(pasted_form)
     if summary_text:
