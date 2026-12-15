@@ -124,21 +124,27 @@ def plan_collection_for_candidate(
         "and 1-2 best matching Remotive categories (use 'all-others' if outside tech/business)."
     )
 
-    response = generate_content_with_retry(
-        client,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=CollectionPlan,
-            temperature=0.0,
-        ),
-    )
-    plan = CollectionPlan.model_validate_json(response.text)
-    valid_cats = [c for c in plan.remotive_categories if c in REMOTIVE_CATEGORY_SLUGS]
-    return CollectionPlan(
-        search_keywords=[kw.strip().lower() for kw in plan.search_keywords if kw.strip()],
-        remotive_categories=valid_cats or ["all-others"],
-    )
+    try:
+        response = generate_content_with_retry(
+            client,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=CollectionPlan,
+                temperature=0.0,
+            ),
+        )
+        plan = CollectionPlan.model_validate_json(response.text)
+        valid_cats = [c for c in plan.remotive_categories if c in REMOTIVE_CATEGORY_SLUGS]
+        return CollectionPlan(
+            search_keywords=[kw.strip().lower() for kw in plan.search_keywords if kw.strip()],
+            remotive_categories=valid_cats or ["all-others"],
+        )
+    except Exception:
+        return CollectionPlan(
+            search_keywords=build_search_terms(candidate),
+            remotive_categories=infer_remotive_categories(candidate),
+        )
 
 
 def _score_collected_opportunity(
