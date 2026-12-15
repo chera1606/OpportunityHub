@@ -1,4 +1,9 @@
-export type NavKey = "today" | "dashboard" | "pipeline" | "sources" | "chat";
+export type NavKey =
+  | "dashboard"
+  | "pipeline"
+  | "replies"
+  | "sources"
+  | "chat";
 
 export interface NavItem {
   key: NavKey;
@@ -11,19 +16,11 @@ export interface NavItem {
 
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
   {
-    key: "today",
-    href: "/today",
-    label: "Today",
-    shortLabel: "Today",
-    caption: "Daily briefing & next step",
-    shortcut: "G T",
-  },
-  {
     key: "dashboard",
     href: "/dashboard",
     label: "Discover",
     shortLabel: "Discover",
-    caption: "Matched roles & eligibility",
+    caption: "Find matching jobs & proof",
     shortcut: "G D",
   },
   {
@@ -31,8 +28,16 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
     href: "/pipeline",
     label: "Pipeline",
     shortLabel: "Pipeline",
-    caption: "Prep drafts & deadlines",
+    caption: "Saved jobs, drafts & deadlines",
     shortcut: "G P",
+  },
+  {
+    key: "replies",
+    href: "/replies",
+    label: "Replies",
+    shortLabel: "Replies",
+    caption: "Employer mail & next steps",
+    shortcut: "G R",
   },
   {
     key: "sources",
@@ -53,16 +58,18 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
 ];
 
 export const MOBILE_BAR_KEYS: NavKey[] = [
-  "today",
   "dashboard",
   "pipeline",
+  "replies",
+  "sources",
   "chat",
 ];
 
 export const ROUTE_TITLES: Record<string, string> = {
-  "/today": "Today",
+  "/today": "Discover",
   "/dashboard": "Discover",
   "/pipeline": "Pipeline",
+  "/replies": "Replies",
   "/sources": "Sources",
   "/chat": "Advisor",
   "/profile": "Profile",
@@ -70,9 +77,10 @@ export const ROUTE_TITLES: Record<string, string> = {
 };
 
 export const CHORD_SHORTCUTS: Record<string, string> = {
-  t: "/today",
+  t: "/dashboard",
   d: "/dashboard",
   p: "/pipeline",
+  r: "/replies",
   s: "/sources",
   a: "/chat",
   c: "/chat",
