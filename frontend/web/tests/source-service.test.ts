@@ -17,6 +17,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import {
+  DEFAULT_BUILTIN_SOURCES,
   addCustomSourceForUser,
   deleteCustomSourceForUser,
   listSourcesForUser,
@@ -47,7 +48,9 @@ describe("source-service", () => {
 
     const sources = await listSourcesForUser("user_1");
 
-    expect(mockPrisma.jobSource.upsert).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.jobSource.upsert).toHaveBeenCalledTimes(
+      DEFAULT_BUILTIN_SOURCES.length
+    );
     expect(sources).toHaveLength(1);
     expect(sources[0].key).toBe("remotive");
   });

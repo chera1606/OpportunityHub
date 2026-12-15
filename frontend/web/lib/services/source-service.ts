@@ -231,11 +231,39 @@ export async function ensureUserSourcesSeeded(userId: string): Promise<void> {
 
 export const listSourcesForUser = cache(
   async (userId: string): Promise<JobSourceDto[]> => {
-    await ensureUserSourcesSeeded(userId);
-    const rows = await prisma.jobSource.findMany({
+    let rows = await prisma.jobSource.findMany({
       where: { userId },
       orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
     });
+
+    const existingKeys = new Set(rows.map((row) => row.key));
+    const missing = DEFAULT_BUILTIN_SOURCES.filter(
+      (seed) => !existingKeys.has(seed.key)
+    );
+
+    if (missing.length > 0) {
+      await Promise.all(
+        missing.map((seed) =>
+          prisma.jobSource.upsert({
+            where: { userId_key: { userId, key: seed.key } },
+            create: {
+              userId,
+              key: seed.key,
+              name: seed.name,
+              kind: seed.kind,
+              url: seed.url,
+              enabled: true,
+            },
+            update: {},
+          })
+        )
+      );
+      rows = await prisma.jobSource.findMany({
+        where: { userId },
+        orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
+      });
+    }
+
     return rows.map(toDto);
   }
 );
