@@ -350,3 +350,40 @@ def test_7_fastapi_document_extract_route_handles_valid_and_invalid_uploads(monk
         main_module.extract_document_profile(file=upload_bad, document_kind="cv")
     assert exc_http.value.status_code == 400
     assert exc_http.value.detail["rule"] == "INVALID_DOCUMENT_TYPE"
+
+
+def test_8_stream_done_event_includes_capped_display_pages():
+    from src.services.document_parser import (
+        _build_display_pages,
+        iter_extract_profile_from_document,
+    )
+
+    fake_pdf = _make_pdf_bytes(["Selam Tesfaye\nBSc Computer Science 2027", "Projects: OpportunityHub"])
+    stub_extracted = ExtractedDocumentProfile(
+        graduation_year=ExtractedEvidenceItem(value="2027", evidence_snippet="2027", page_number=1),
+        skills=[ExtractedEvidenceItem(value="Python", evidence_snippet="OpportunityHub", page_number=2)],
+    )
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = MagicMock(
+        text=stub_extracted.model_dump_json()
+    )
+
+    events = list(
+        iter_extract_profile_from_document(
+            raw_bytes=fake_pdf,
+            filename="selam.pdf",
+            client=fake_client,
+        )
+    )
+    done_ev = next(ev for ev in events if ev.type == "done")
+    assert "pages" in done_ev.summary
+    pages = done_ev.summary["pages"]
+    assert len(pages) == 2
+    assert pages[0]["page_number"] == 1
+    assert "Selam Tesfaye" in pages[0]["text"]
+    assert pages[1]["page_number"] == 2
+
+    # Verify size cap on _build_display_pages
+    capped = _build_display_pages("[Page 1]\n" + ("A" * 500) + "\n\n[Page 2]\n" + ("B" * 500), max_chars=600)
+    assert sum(len(p["text"]) for p in capped) <= 600

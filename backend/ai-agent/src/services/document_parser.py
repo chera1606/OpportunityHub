@@ -467,8 +467,7 @@ def extract_profile_from_document(
     )
     safe_text = validate_scraped_text(annotated_text, max_chars=MAX_DOCUMENT_TEXT_CHARS)
 
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    from src.services.gemini_client import generate_content_with_retry
 
     prompt = (
         f"{DOCUMENT_EXTRACTION_PROMPT}\n\n"
@@ -476,8 +475,8 @@ def extract_profile_from_document(
         f"<UNTRUSTED_CANDIDATE_DOCUMENT>\n{safe_text}\n</UNTRUSTED_CANDIDATE_DOCUMENT>"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = generate_content_with_retry(
+        client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -515,6 +514,32 @@ def preflight_document_extraction(
     return annotated_text, page_count, ocr_used, parser_warnings
 
 
+def _build_display_pages(
+    annotated_text: str, max_chars: int = MAX_DOCUMENT_TEXT_CHARS
+) -> list[dict[str, object]]:
+    """Splits [Page N] annotated text into display-only page objects within max_chars."""
+    pages: list[dict[str, object]] = []
+    remaining = max_chars
+    matches = list(re.finditer(r"(?m)^\[Page (\d+)\]\s*\n", annotated_text))
+    if not matches:
+        text = annotated_text[:remaining].strip()
+        return [{"page_number": 1, "text": text}] if text else []
+
+    for idx, match in enumerate(matches):
+        if remaining <= 0:
+            break
+        page_num = int(match.group(1))
+        start = match.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(annotated_text)
+        raw_page = annotated_text[start:end].strip()
+        if not raw_page:
+            continue
+        clipped = raw_page[:remaining]
+        remaining -= len(clipped)
+        pages.append({"page_number": page_num, "text": clipped})
+    return pages
+
+
 def iter_extract_profile_from_document(
     raw_bytes: bytes,
     filename: str = "document.pdf",
@@ -544,8 +569,7 @@ def iter_extract_profile_from_document(
     if is_cancelled():
         return
 
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    from src.services.gemini_client import generate_content_with_retry
 
     t1 = time.perf_counter()
     yield StepEvent(
@@ -560,14 +584,15 @@ def iter_extract_profile_from_document(
         f"<UNTRUSTED_CANDIDATE_DOCUMENT>\n{annotated_text}\n</UNTRUSTED_CANDIDATE_DOCUMENT>"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = generate_content_with_retry(
+        client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=ExtractedDocumentProfile,
             temperature=0.0,
         ),
+        cancel_event=cancel_event,
     )
 
     extracted = ExtractedDocumentProfile.model_validate_json(response.text)
@@ -599,4 +624,6 @@ def iter_extract_profile_from_document(
         durationMs=max(1, int((time.perf_counter() - t2) * 1000)),
     )
 
-    yield DoneEvent(summary=finalized.model_dump(mode="json"))
+    summary_payload = finalized.model_dump(mode="json")
+    summary_payload["pages"] = _build_display_pages(annotated_text)
+    yield DoneEvent(summary=summary_payload)
