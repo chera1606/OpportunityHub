@@ -26,17 +26,20 @@ function blockerInfo(item: DashboardOpportunityItem): {
 export function RestrictedTray({
   items,
   overridingId,
+  defaultExpanded = false,
   onShowAnyway,
   onInspect,
 }: {
   items: DashboardOpportunityItem[];
   overridingId: string | null;
+  defaultExpanded?: boolean;
   onShowAnyway: (
     item: DashboardOpportunityItem
   ) => void | Promise<void | boolean>;
   onInspect: (item: DashboardOpportunityItem) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
+  const expanded = userExpanded ?? defaultExpanded;
   const [confirmItem, setConfirmItem] =
     useState<DashboardOpportunityItem | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -86,7 +89,7 @@ export function RestrictedTray({
           variant="ghost"
           size="sm"
           aria-expanded={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
+          onClick={() => setUserExpanded(!expanded)}
           className="min-h-[44px] lg:min-h-[36px]"
         >
           {expanded ? "Hide list" : "Review hidden"}

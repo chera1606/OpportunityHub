@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import { useEventStream } from "@/hooks/use-event-stream";
@@ -45,11 +46,23 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineStatus } from "@/components/ui/inline-status";
+import { SummaryStrip } from "@/components/ui/summary-strip";
 import { Tabs } from "@/components/ui/tabs";
 import { Toast } from "@/components/ui/toast";
 import { AnalyzePanel } from "@/components/dashboard/analyze-panel";
+import { BriefingStrip } from "@/components/dashboard/briefing-strip";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { EmptyOnboarding } from "@/components/dashboard/empty-onboarding";
+import { GuidedCoachmark } from "@/components/onboarding/guided-coachmark";
+import { WelcomeAnimatic } from "@/components/onboarding/welcome-animatic";
+import { isSampleOpportunity, SAMPLE_OPPORTUNITIES } from "@/lib/sample-opportunities";
+import {
+  DEFAULT_ONBOARDING_STATE,
+  ONBOARDING_REPLAY_EVENT,
+  readOnboardingState,
+  subscribeOnboarding,
+  updateOnboardingState,
+} from "@/lib/onboarding-store";
 import { FilterBar } from "@/components/dashboard/filter-bar";
 import { KpiStrip } from "@/components/dashboard/kpi-strip";
 import { LiveRunPanel } from "@/components/dashboard/live-run-panel";
@@ -67,6 +80,8 @@ import type {
 const PAGE_SIZE = 7;
 
 export function DiscoveryWorkspace({
+  userId = "",
+  onboardingCompletedAt = null,
   profile,
   initialSavedByKey,
   sources,
@@ -76,6 +91,8 @@ export function DiscoveryWorkspace({
   pendingCvSuggestions = 0,
   initialCatalogMeta,
 }: {
+  userId?: string;
+  onboardingCompletedAt?: string | null;
   profile: CandidateProfileDto;
   initialSavedByKey: Record<string, string>;
   sources: JobSourceDto[];
@@ -159,6 +176,21 @@ export function DiscoveryWorkspace({
     }
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [sampleMode, setSampleMode] = useState(false);
+  const [animaticReplayed, setAnimaticReplayed] = useState(false);
+  const [localProfileReady, setLocalProfileReady] = useState(false);
+  const onboardingState = useSyncExternalStore(
+    subscribeOnboarding,
+    () => readOnboardingState(userId),
+    () => DEFAULT_ONBOARDING_STATE
+  );
+  useEffect(() => {
+    function onReplay() {
+      setAnimaticReplayed(true);
+    }
+    window.addEventListener(ONBOARDING_REPLAY_EVENT, onReplay);
+    return () => window.removeEventListener(ONBOARDING_REPLAY_EVENT, onReplay);
+  }, []);
   const [errorInfo, setErrorInfo] = useState<{
     message: string;
     onRetry?: () => void;
@@ -172,6 +204,7 @@ export function DiscoveryWorkspace({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const matchListRef = useRef<HTMLDivElement | null>(null);
+  const autoLaunchRef = useRef(false);
 
   const mode: DiscoveryMode = filters.mode ?? "for_me";
   const activeSources = sources.filter((s) => s.enabled);
@@ -183,8 +216,48 @@ export function DiscoveryWorkspace({
     [filters, selectedId]
   );
   useEffect(() => {
-    window.history.replaceState(null, "", `/dashboard${currentQuery}`);
+    const params = new URLSearchParams(window.location.search);
+    const hasLaunchParam =
+      params.get("autosearch") === "1" ||
+      Boolean(params.get("analyzeUrl")) ||
+      Boolean(params.get("analyzeText"));
+    if (hasLaunchParam && !autoLaunchRef.current) {
+      return;
+    }
+    const nextUrl = `/dashboard${currentQuery}`;
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
   }, [currentQuery]);
+
+  useEffect(() => {
+    if (autoLaunchRef.current) return;
+    const autoSearch = searchParams.get("autosearch") === "1";
+    const urlParam = searchParams.get("analyzeUrl") ?? "";
+    const textParam = searchParams.get("analyzeText") ?? "";
+    if (!autoSearch && !urlParam && !textParam) return;
+
+    const t = window.setTimeout(() => {
+      if (autoLaunchRef.current) return;
+      autoLaunchRef.current = true;
+      window.history.replaceState(null, "", `/dashboard${currentQuery}`);
+      if (urlParam || textParam) {
+        setAnalyzeUrl(urlParam);
+        setAnalyzeText(textParam);
+        setAnalyzeDrawerOpen(true);
+        return;
+      }
+      if (autoSearch) {
+        if (!catalogMeta.last_refreshed_at) {
+          void handleCollect({ thenDiscover: !profileIncomplete });
+        } else if (!profileIncomplete) {
+          void handleDiscover();
+        }
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, profileIncomplete]);
 
   useEffect(() => {
     if (!toast) return;
@@ -236,11 +309,15 @@ export function DiscoveryWorkspace({
     [catalogMergedItems, sources]
   );
 
+  const sampleActive = sampleMode && forMeItems.length === 0 && mode === "for_me";
+
   const activeBaseItems = useMemo(() => {
-    if (mode === "for_me") return forMeItems;
+    if (mode === "for_me") {
+      return sampleActive ? SAMPLE_OPPORTUNITIES : forMeItems;
+    }
     if (mode === "explore_all") return catalogMergedItems;
     return mySourcesItems;
-  }, [mode, forMeItems, catalogMergedItems, mySourcesItems]);
+  }, [mode, sampleActive, forMeItems, catalogMergedItems, mySourcesItems]);
 
   const partitioned = useMemo(
     () => partitionOpportunities(activeBaseItems, overrideIds),
@@ -415,7 +492,7 @@ export function DiscoveryWorkspace({
     });
   }
 
-  async function handleCollect() {
+  async function handleCollect(options?: { thenDiscover?: boolean }) {
     setErrorInfo(null);
     setLiveMode("collect");
     setLivePanelOpen(true);
@@ -457,6 +534,10 @@ export function DiscoveryWorkspace({
               return [...mapped.filter((m) => !existingIds.has(m.id)), ...prev];
             });
           }
+        }
+        if (options?.thenDiscover && !profileIncomplete) {
+          void handleDiscover();
+          return;
         }
         const fetched = summary?.fetched_count ?? streamedCount;
         const indexed = summary?.indexed_count ?? streamedCount;
@@ -621,6 +702,12 @@ export function DiscoveryWorkspace({
   }
 
   async function handleToggleSave(item: DashboardOpportunityItem) {
+    if (isSampleOpportunity(item)) {
+      setToast({
+        message: "Example jobs cannot be saved. Click Find matching jobs for real postings.",
+      });
+      return;
+    }
     const key = makeOpportunityKey(item.title, item.organization);
     const existingSavedId = savedByKey[key];
     if (existingSavedId) {
@@ -650,6 +737,12 @@ export function DiscoveryWorkspace({
   }
 
   async function handlePrepareApplication(item: DashboardOpportunityItem) {
+    if (isSampleOpportunity(item)) {
+      setToast({
+        message: "Example jobs cannot be saved. Click Find matching jobs for real postings.",
+      });
+      return;
+    }
     const key = makeOpportunityKey(item.title, item.organization);
     setPreparingId(item.id);
     try {
@@ -725,42 +818,137 @@ export function DiscoveryWorkspace({
     (item) => item.eligibilityOutcome !== null
   );
 
+  const showThreeScreenFirstRun =
+    Boolean(userId) &&
+    (animaticReplayed ||
+      (!onboardingState.welcomeSkipped &&
+        !onboardingState.optedOutPermanently &&
+        !onboardingCompletedAt &&
+        Object.keys(savedByKey).length === 0));
+
+  if (showThreeScreenFirstRun) {
+    return (
+      <WelcomeAnimatic
+        userId={userId}
+        profile={profile}
+        sources={sources}
+        onboardingCompletedAt={onboardingCompletedAt}
+        savedCount={Object.keys(savedByKey).length}
+        onDone={() => setAnimaticReplayed(false)}
+        onProfileSaved={() => setLocalProfileReady(true)}
+        onStartDiscover={(q) => {
+          if (q) {
+            setFilters((f) => ({ ...f, search: q }));
+          }
+          void handleDiscover();
+        }}
+        onCheckJob={(payload) => {
+          setAnalyzeUrl(payload.url);
+          setAnalyzeText(payload.rawText);
+          setAnalyzeDrawerOpen(true);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4 lg:space-y-6">
-      <DashboardHeader
-        profileName={profile.name}
-        targetRole={profile.targetRole}
-        graduationYear={profile.graduationYear}
-        readinessPercent={readiness.percent}
-        readinessHint={readiness.hint}
-        readinessHref={`/profile?returnTo=${encodeURIComponent(`/dashboard${currentQuery}`)}`}
-        lastRefreshedAt={catalogMeta.last_refreshed_at}
-        activeSourcesCount={activeSources.length}
-        totalMatchesCount={forMeItems.length}
-        discovering={discovering}
-        collecting={collecting}
-        profileIncomplete={profileIncomplete}
-        backgroundRunLabel={
-          agentStream.isStreaming && !livePanelOpen
-            ? agentStream.progress
-              ? `${liveMode === "discover" ? "Matching" : "Collecting"} ${agentStream.progress.done}/${agentStream.progress.total}`
-              : liveMode === "discover"
-                ? "Agent matching…"
-                : "Refreshing feeds…"
-            : null
-        }
-        onOpenBackgroundRun={() => setLivePanelOpen(true)}
-        onDiscover={() => void handleDiscover()}
-        onCollect={() => void handleCollect()}
-        onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
+      <div className="relative">
+        <DashboardHeader
+          profileName={profile.name}
+          targetRole={profile.targetRole}
+          graduationYear={profile.graduationYear}
+          readinessPercent={readiness.percent}
+          readinessHint={readiness.hint}
+          readinessHref={`/profile?returnTo=${encodeURIComponent(`/dashboard${currentQuery}`)}`}
+          lastRefreshedAt={catalogMeta.last_refreshed_at}
+          activeSourcesCount={activeSources.length}
+          totalMatchesCount={forMeItems.length}
+          discovering={discovering}
+          collecting={collecting}
+          profileIncomplete={profileIncomplete}
+          backgroundRunLabel={
+            agentStream.isStreaming && !livePanelOpen
+              ? agentStream.progress
+                ? `${liveMode === "discover" ? "Matching" : "Collecting"} ${agentStream.progress.done}/${agentStream.progress.total}`
+                : liveMode === "discover"
+                  ? "Agent matching…"
+                  : "Refreshing feeds…"
+              : null
+          }
+          onOpenBackgroundRun={() => setLivePanelOpen(true)}
+          onDiscover={() => void handleDiscover()}
+          onCollect={() => void handleCollect()}
+          onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+        />
+        <GuidedCoachmark
+          id="discover-scan"
+          userId={userId}
+          title="Tip · Scan for matches"
+          message="Click Find matching jobs to check your active boards and see honest eligibility proof."
+          onboardingCompletedAt={onboardingCompletedAt}
+          savedCount={Object.keys(savedByKey).length}
+          eligible={!profileIncomplete && forMeItems.length === 0 && !sampleActive}
+          align="right"
+        />
+      </div>
+
+      <SummaryStrip
+        label="Discover summary"
+        items={[
+          {
+            label: "Profile ready",
+            value: `${readiness.percent}%`,
+            tone: readiness.percent === 100 ? "matched" : "default",
+          },
+          {
+            label: "Active sources",
+            value: activeSources.length,
+          },
+          {
+            label: "Matches found",
+            value: forMeItems.length,
+            tone: forMeItems.length > 0 ? "matched" : "default",
+          },
+          {
+            label: "In pipeline",
+            value: savedSummary.discovered + savedSummary.ready + savedSummary.submitted,
+            tone: savedSummary.urgentDeadlines > 0 ? "closing" : "default",
+            hint:
+              savedSummary.urgentDeadlines > 0
+                ? `${savedSummary.urgentDeadlines} closing soon`
+                : undefined,
+          },
+        ]}
       />
+
+      {!sampleActive && forMeItems.length > 0 ? (
+        <BriefingStrip
+          urgentDeadlines={savedSummary.urgentDeadlines}
+          pendingCvSuggestions={pendingCvSuggestions}
+        />
+      ) : null}
+
+      {sampleActive ? (
+        <InlineStatus
+          variant="warning"
+          title="Previewing example jobs"
+          message="These 3 postings are from fictional organizations so you can see how proof quotes work. They are not saved to your account."
+          actionLabel="Clear examples"
+          onAction={() => {
+            setSampleMode(false);
+            setSelectedId(null);
+          }}
+        />
+      ) : null}
 
       <LiveRunPanel
         mode={liveMode}
         status={agentStream.status}
         steps={agentStream.steps}
         sources={agentStream.sources}
+        expectedSources={activeSources.map((s) => s.name)}
         progress={agentStream.progress}
         results={agentStream.results}
         error={agentStream.error}
@@ -829,63 +1017,81 @@ export function DiscoveryWorkspace({
           ]}
         />
 
-        <FilterBar
-          filters={filters}
-          onChange={(next) => {
-            setFilters(next);
-            setVisibleLimit(PAGE_SIZE);
-          }}
-          onReset={() => {
-            setFilters({ ...DEFAULT_FILTER_STATE, mode });
-            setVisibleLimit(PAGE_SIZE);
-          }}
-          availableTypes={availableTypes}
-          availableRegions={availableRegions}
-          availableSources={availableSources}
-          availableEducationLevels={availableEducationLevels}
-          availableSkills={availableSkills}
-          searchInputRef={searchInputRef}
-          mobileDrawerOpen={mobileFiltersOpen}
-          onMobileDrawerChange={setMobileFiltersOpen}
-          filteredCount={isLoadingList ? null : filteredVisible.length}
-          chipsRow={
-            <KpiStrip
-              activeKpi={filters.kpi}
-              onSelectKpi={(kpi) => {
-                setFilters((f) => ({ ...f, kpi }));
-                setVisibleLimit(PAGE_SIZE);
-              }}
-              hasItems={activeBaseItems.length > 0}
-              eligibilityComputed={eligibilityComputed}
-              onCheckEligibility={() => void handleDiscover()}
-              checkingEligibility={discovering}
-              totalVisibleCount={
-                activeBaseItems.length > 0 ? filterSourceList.length : null
-              }
-              eligibleCount={
-                activeBaseItems.length > 0 ? partitioned.eligibleCount : null
-              }
-              confirmCount={
-                activeBaseItems.length > 0 ? partitioned.confirmCount : null
-              }
-              closingSoonCount={
-                activeBaseItems.length > 0
-                  ? partitioned.closingSoonCount
-                  : savedSummary.urgentDeadlines
-              }
-              sort={filters.sort}
-              onSortChange={(sort) => {
-                setFilters((f) => ({ ...f, sort }));
-                setVisibleLimit(PAGE_SIZE);
-              }}
-            />
-          }
-        />
+        {activeBaseItems.length > 0 || sampleActive || isLoadingList ? (
+          <FilterBar
+            filters={filters}
+            onChange={(next) => {
+              setFilters(next);
+              setVisibleLimit(PAGE_SIZE);
+            }}
+            onReset={() => {
+              setFilters({ ...DEFAULT_FILTER_STATE, mode });
+              setVisibleLimit(PAGE_SIZE);
+            }}
+            availableTypes={availableTypes}
+            availableRegions={availableRegions}
+            availableSources={availableSources}
+            availableEducationLevels={availableEducationLevels}
+            availableSkills={availableSkills}
+            searchInputRef={searchInputRef}
+            mobileDrawerOpen={mobileFiltersOpen}
+            onMobileDrawerChange={setMobileFiltersOpen}
+            filteredCount={isLoadingList ? null : filteredVisible.length}
+            chipsRow={
+              <KpiStrip
+                activeKpi={filters.kpi}
+                onSelectKpi={(kpi) => {
+                  setFilters((f) => ({ ...f, kpi }));
+                  setVisibleLimit(PAGE_SIZE);
+                }}
+                hasItems={activeBaseItems.length > 0}
+                eligibilityComputed={eligibilityComputed}
+                onCheckEligibility={() => void handleDiscover()}
+                checkingEligibility={discovering}
+                totalVisibleCount={
+                  activeBaseItems.length > 0 ? filterSourceList.length : null
+                }
+                eligibleCount={
+                  activeBaseItems.length > 0 ? partitioned.eligibleCount : null
+                }
+                confirmCount={
+                  activeBaseItems.length > 0 ? partitioned.confirmCount : null
+                }
+                closingSoonCount={
+                  activeBaseItems.length > 0
+                    ? partitioned.closingSoonCount
+                    : savedSummary.urgentDeadlines
+                }
+                sort={filters.sort}
+                onSortChange={(sort) => {
+                  setFilters((f) => ({ ...f, sort }));
+                  setVisibleLimit(PAGE_SIZE);
+                }}
+              />
+            }
+          />
+        ) : null}
       </div>
 
       {/* 58 / 42 Split Workspace on Desktop; Stream + Drawer on Tablet/Mobile */}
-      <div className="lg:grid lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:gap-6 lg:items-start">
-        <div ref={matchListRef} className="space-y-4 min-w-0">
+      <div
+        className={
+          activeBaseItems.length > 0 || sampleActive || isLoadingList
+            ? "lg:grid lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:gap-6 lg:items-start"
+            : "lg:grid lg:grid-cols-1"
+        }
+      >
+        <div ref={matchListRef} className="relative space-y-4 min-w-0">
+          <GuidedCoachmark
+            id="fit-proof"
+            userId={userId}
+            title="Tip · Inspect proof"
+            message="Open any job to see the exact sentence from the posting that qualifies you."
+            onboardingCompletedAt={onboardingCompletedAt}
+            savedCount={Object.keys(savedByKey).length}
+            eligible={forMeItems.length > 0 && !sampleActive}
+            align="left"
+          />
           {!isLoadingList && pagedVisible.length > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]">
               <p>
@@ -956,24 +1162,46 @@ export function DiscoveryWorkspace({
                 secondaryActionLabel="Analyze URL / post"
                 onSecondaryAction={() => setAnalyzeDrawerOpen(true)}
               />
+            ) : discovering || collecting ? (
+              <SkeletonCards count={3} />
             ) : (
               <EmptyOnboarding
-                profileReady={!profileIncomplete}
-                activeSourcesCount={activeSources.length}
+                profileReady={!profileIncomplete || localProfileReady}
                 discovering={discovering}
                 collecting={collecting}
                 onDiscover={() => void handleDiscover()}
                 onCollect={() => void handleCollect()}
                 onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
+                onPreviewSamples={() => {
+                  setSampleMode(true);
+                  setSelectedId(SAMPLE_OPPORTUNITIES[0]?.id ?? null);
+                }}
               />
             )
           ) : pagedVisible.length === 0 ? (
-            <EmptyState
-              title="No opportunities match your filters"
-              description="Clear one or more search/filter criteria or switch discovery modes."
-              actionLabel="Reset filters"
-              onAction={() => setFilters({ ...DEFAULT_FILTER_STATE, mode })}
-            />
+            mode === "for_me" &&
+            partitioned.restricted.length > 0 &&
+            partitioned.visible.length === 0 ? (
+              <EmptyState
+                title={`Found ${partitioned.restricted.length} ${partitioned.restricted.length === 1 ? "role" : "roles"}, each with a requirement blocker`}
+                description="Review the exact blocking reasons below, click Show anyway on any role you still want to track, or browse all synced jobs."
+                actionLabel="Browse all synced jobs"
+                onAction={() =>
+                  setFilters((f) => ({
+                    ...f,
+                    mode: "explore_all",
+                    kpi: "ALL",
+                  }))
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No opportunities match your filters"
+                description="Clear one or more search/filter criteria or switch discovery modes."
+                actionLabel="Reset filters"
+                onAction={() => setFilters({ ...DEFAULT_FILTER_STATE, mode })}
+              />
+            )
           ) : (
             <>
               <div
@@ -1002,6 +1230,9 @@ export function DiscoveryWorkspace({
                       isOverridden={overrideIds.has(item.id)}
                       onSelect={() => {
                         setSelectedId(item.id);
+                        if (userId && !isSampleOpportunity(item)) {
+                          updateOnboardingState(userId, { inspectedFit: true });
+                        }
                         openInspectorIfCompact();
                       }}
                       onSave={() => void handleToggleSave(item)}
@@ -1045,6 +1276,7 @@ export function DiscoveryWorkspace({
             <RestrictedTray
               items={partitioned.restricted}
               overridingId={overridingId}
+              defaultExpanded={pagedVisible.length === 0}
               onShowAnyway={handleShowAnyway}
               onInspect={(item) => {
                 setSelectedId(item.id);
@@ -1055,48 +1287,50 @@ export function DiscoveryWorkspace({
         </div>
 
         {/* Desktop 42% Sticky Independent-Scroll Inspector */}
-        <aside
-          aria-label="Opportunity requirement inspector"
-          className="hidden lg:block min-w-0 sticky top-[calc(56px+16px)] max-h-[calc(100dvh-56px-32px)] overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5"
-        >
-          <OpportunityInspector
-            item={selectedItem}
-            isSaved={
-              selectedItem
-                ? Boolean(
-                  savedByKey[
-                  makeOpportunityKey(
-                    selectedItem.title,
-                    selectedItem.organization
-                  )
-                  ]
-                )
-                : false
-            }
-            isSaving={
-              selectedItem
-                ? savingKey ===
-                makeOpportunityKey(
-                  selectedItem.title,
-                  selectedItem.organization
-                )
-                : false
-            }
-            isPreparing={selectedItem ? preparingId === selectedItem.id : false}
-            isAssessing={selectedItem ? assessingId === selectedItem.id : false}
-            onSave={() => selectedItem && void handleToggleSave(selectedItem)}
-            onPrepare={() =>
-              selectedItem && void handlePrepareApplication(selectedItem)
-            }
-            onAssess={
-              selectedItem?.rawSchema
-                ? () => void handleAssessItem(selectedItem)
-                : undefined
-            }
-            profileReturnTo={`/dashboard${currentQuery}`}
-            onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
-          />
-        </aside>
+        {activeBaseItems.length > 0 || sampleActive || isLoadingList ? (
+          <aside
+            aria-label="Opportunity requirement inspector"
+            className="hidden lg:block min-w-0 sticky top-[calc(56px+16px)] max-h-[calc(100dvh-56px-32px)] overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5"
+          >
+            <OpportunityInspector
+              item={selectedItem}
+              isSaved={
+                selectedItem
+                  ? Boolean(
+                      savedByKey[
+                        makeOpportunityKey(
+                          selectedItem.title,
+                          selectedItem.organization
+                        )
+                      ]
+                    )
+                  : false
+              }
+              isSaving={
+                selectedItem
+                  ? savingKey ===
+                    makeOpportunityKey(
+                      selectedItem.title,
+                      selectedItem.organization
+                    )
+                  : false
+              }
+              isPreparing={selectedItem ? preparingId === selectedItem.id : false}
+              isAssessing={selectedItem ? assessingId === selectedItem.id : false}
+              onSave={() => selectedItem && void handleToggleSave(selectedItem)}
+              onPrepare={() =>
+                selectedItem && void handlePrepareApplication(selectedItem)
+              }
+              onAssess={
+                selectedItem?.rawSchema
+                  ? () => void handleAssessItem(selectedItem)
+                  : undefined
+              }
+              profileReturnTo={`/dashboard${currentQuery}`}
+              onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
+            />
+          </aside>
+        ) : null}
       </div>
 
       <Drawer
