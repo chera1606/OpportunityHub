@@ -19,6 +19,23 @@ function parseTips(raw: string | null | undefined): string[] {
   }
 }
 
+const ONBOARDING_COOKIE = "oh_onboarding_done";
+
+function withOnboardingCookie(res: NextResponse, completed: boolean): NextResponse {
+  if (completed) {
+    res.cookies.set(ONBOARDING_COOKIE, "1", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  } else {
+    res.cookies.delete(ONBOARDING_COOKIE);
+  }
+  return res;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const session = await requireAuth(request);
@@ -27,31 +44,48 @@ export async function POST(request: NextRequest) {
 
     try {
       if (action === "reset") {
-        await prisma.$executeRaw`UPDATE "User" SET "onboardingCompletedAt" = NULL WHERE "id" = ${session.user.id}`;
-        return NextResponse.json({ ok: true, onboardingCompletedAt: null });
+        await prisma.user.update({
+          where: { id: session.user.id },
+          data: { onboardingCompletedAt: null },
+        });
+        return withOnboardingCookie(
+          NextResponse.json({ ok: true, onboardingCompletedAt: null }),
+          false
+        );
       }
 
       if (action === "mark_tip_seen" && body.tipId?.trim()) {
         const tipId = body.tipId.trim().slice(0, 64);
-        const rows = await prisma.$queryRaw<
-          Array<{ seenFeatureTips: string | null }>
-        >`SELECT "seenFeatureTips" FROM "User" WHERE "id" = ${session.user.id} LIMIT 1`;
-        const tips = parseTips(rows[0]?.seenFeatureTips);
+        const userRow = await prisma.user.findUnique({
+          where: { id: session.user.id },
+          select: { seenFeatureTips: true },
+        });
+        const tips = parseTips(userRow?.seenFeatureTips);
         if (!tips.includes(tipId)) {
           tips.push(tipId);
-          const serialized = JSON.stringify(tips);
-          await prisma.$executeRaw`UPDATE "User" SET "seenFeatureTips" = ${serialized} WHERE "id" = ${session.user.id}`;
+          await prisma.user.update({
+            where: { id: session.user.id },
+            data: { seenFeatureTips: JSON.stringify(tips) },
+          });
         }
         return NextResponse.json({ ok: true, seenFeatureTips: tips });
       }
 
-      const nowIso = new Date().toISOString();
-      await prisma.$executeRaw`UPDATE "User" SET "onboardingCompletedAt" = ${nowIso} WHERE "id" = ${session.user.id}`;
-      return NextResponse.json({ ok: true, onboardingCompletedAt: nowIso });
+      const now = new Date();
+      await prisma.user.update({
+        where: { id: session.user.id },
+        data: { onboardingCompletedAt: now },
+      });
+      return withOnboardingCookie(
+        NextResponse.json({ ok: true, onboardingCompletedAt: now.toISOString() }),
+        true
+      );
     } catch {
-      // Migration may not yet be applied if dev server held SQLite lock;
-      // client still persists state in localStorage.
-      return NextResponse.json({ ok: true, persistedLocallyOnly: true });
+      // Migration or SQLite lock fallback: persist completion in response cookie too.
+      return withOnboardingCookie(
+        NextResponse.json({ ok: true, persistedLocallyOnly: true }),
+        action !== "reset"
+      );
     }
   } catch (err) {
     const status =

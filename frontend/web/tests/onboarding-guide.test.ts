@@ -18,7 +18,6 @@ describe("onboarding-guide", () => {
     expect(
       resolveActiveOnboardingStep({
         profileReady: false,
-        hasActiveSource: false,
         hasMatches: false,
         hasSaved: false,
       })?.id
@@ -27,16 +26,6 @@ describe("onboarding-guide", () => {
     expect(
       resolveActiveOnboardingStep({
         profileReady: true,
-        hasActiveSource: false,
-        hasMatches: false,
-        hasSaved: false,
-      })?.id
-    ).toBe("sources");
-
-    expect(
-      resolveActiveOnboardingStep({
-        profileReady: true,
-        hasActiveSource: true,
         hasMatches: false,
         hasSaved: false,
       })?.id
@@ -45,16 +34,14 @@ describe("onboarding-guide", () => {
     expect(
       resolveActiveOnboardingStep({
         profileReady: true,
-        hasActiveSource: true,
         hasMatches: true,
         hasSaved: false,
       })?.id
-    ).toBe("pipeline");
+    ).toBe("track");
 
     expect(
       resolveActiveOnboardingStep({
         profileReady: true,
-        hasActiveSource: true,
         hasMatches: true,
         hasSaved: true,
       })
@@ -65,7 +52,6 @@ describe("onboarding-guide", () => {
     expect(
       countCompletedOnboardingSteps({
         profileReady: true,
-        hasActiveSource: false,
         hasMatches: true,
         hasSaved: false,
       })
