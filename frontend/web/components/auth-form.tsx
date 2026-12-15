@@ -9,8 +9,8 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
+import { clearCrossUserClientState } from "@/lib/auth/client-isolation";
 import {
   getPasswordStrength,
   mapAuthServerError,
@@ -83,7 +83,6 @@ export function AuthForm({
   sessionExpired?: boolean;
   socialProviders?: SocialProviderConfig[];
 }) {
-  const router = useRouter();
   const prefersReducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     readReducedMotion,
@@ -165,11 +164,12 @@ export function AuthForm({
   }
 
   function finishAndRedirect(destination: string) {
+    clearCrossUserClientState();
     setLiveStatus("Signed in. Redirecting to your workspace.");
     if (!prefersReducedMotion) {
       setShowSuccess(true);
     }
-    router.push(destination);
+    window.location.assign(destination);
   }
 
   async function submitCredentials() {
@@ -253,6 +253,7 @@ export function AuthForm({
       payload.graduationYear = parsedYear;
     }
 
+    const registerTarget = safeReturnTo === "/dashboard" ? "/welcome" : safeReturnTo;
     try {
       if (Object.keys(payload).length > 0) {
         await apiFetch("/api/profile", {
@@ -260,9 +261,9 @@ export function AuthForm({
           body: JSON.stringify(payload),
         });
       }
-      finishAndRedirect(safeReturnTo);
+      finishAndRedirect(registerTarget);
     } catch {
-      finishAndRedirect(safeReturnTo);
+      finishAndRedirect(registerTarget);
     } finally {
       setSubmitting(false);
     }
