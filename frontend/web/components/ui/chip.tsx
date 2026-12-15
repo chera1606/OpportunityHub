@@ -27,6 +27,7 @@ export function Chip({
     return (
       <button
         type="button"
+        suppressHydrationWarning
         aria-pressed={selected}
         onClick={onClick}
         className={`min-h-[44px] sm:min-h-[28px] cursor-pointer hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${baseCls} ${stateCls} ${className}`}
@@ -44,6 +45,7 @@ export function Chip({
       {onRemove ? (
         <button
           type="button"
+          suppressHydrationWarning
           onClick={onRemove}
           aria-label={`Remove ${label}`}
           className="ml-0.5 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"

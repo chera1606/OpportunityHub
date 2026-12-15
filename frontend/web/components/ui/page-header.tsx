@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 export function PageHeader({
   title,
   description,
-  eyebrow,
   action,
   backHref,
   backLabel,
@@ -22,7 +21,7 @@ export function PageHeader({
 }) {
   return (
     <header className="space-y-4 border-b border-[var(--border)] pb-5">
-      {backHref || breadcrumb || eyebrow ? (
+      {backHref || breadcrumb ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           {backHref ? (
             <Link
@@ -31,10 +30,6 @@ export function PageHeader({
             >
               ← {backLabel || "Back"}
             </Link>
-          ) : eyebrow ? (
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
-              {eyebrow}
-            </span>
           ) : (
             <span className="tabular-mono text-[var(--ink-muted)]">
               {breadcrumb}
