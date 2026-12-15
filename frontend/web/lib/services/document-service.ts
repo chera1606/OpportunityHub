@@ -808,7 +808,7 @@ async function persistExtractedDocumentForUser(params: {
     }
 
     return [null, docUpdate, createdRows];
-  });
+  }, { timeout: 30000 });
 
   return {
     document: toDocumentDto(updatedDoc),

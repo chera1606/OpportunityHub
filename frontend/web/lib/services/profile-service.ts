@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/http";
 import type {
@@ -322,7 +323,7 @@ function mapProfileRowToDto(
   };
 }
 
-export async function getProfileForUser(
+export const getProfileForUser = cache(async function getProfileForUser(
   userId: string
 ): Promise<CandidateProfileDto> {
   const user = await prisma.user.findUnique({
@@ -346,7 +347,7 @@ export async function getProfileForUser(
     }));
 
   return mapProfileRowToDto(user, profile);
-}
+});
 
 export async function updateProfileForUser(
   userId: string,

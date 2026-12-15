@@ -28,6 +28,9 @@ if (
 ) {
     globalForPrisma.sqlitePragmasApplied = true;
     void prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL;").catch(() => {});
+    void prisma.$queryRawUnsafe("PRAGMA synchronous = NORMAL;").catch(() => {});
+    void prisma.$queryRawUnsafe("PRAGMA temp_store = MEMORY;").catch(() => {});
+    void prisma.$queryRawUnsafe("PRAGMA cache_size = -16000;").catch(() => {});
     void prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;").catch(() => {});
 }
 
