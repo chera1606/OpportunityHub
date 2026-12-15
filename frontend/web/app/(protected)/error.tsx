@@ -21,7 +21,11 @@ export default function ProtectedErrorBoundary({
       <InlineStatus
         variant="error"
         title="Something went wrong loading this page"
-        message="This temporary issue shouldn't affect your saved opportunities or profile. Try loading again or return to Discover."
+        message={
+          process.env.NODE_ENV === "development" && error?.message
+            ? `This temporary issue shouldn't affect your saved opportunities or profile. (${error.message})`
+            : "This temporary issue shouldn't affect your saved opportunities or profile. Try loading again or return to Discover."
+        }
         actionLabel="Try again"
         onAction={reset}
       />

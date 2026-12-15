@@ -12,9 +12,11 @@ import { AppNav, type UrgentNavDeadline } from "@/components/app-nav";
 async function readOnboardingCompletedAt(userId: string): Promise<string | null> {
   try {
     const rows = await prisma.$queryRaw<
-      Array<{ onboardingCompletedAt: string | null }>
+      Array<{ onboardingCompletedAt: unknown }>
     >`SELECT "onboardingCompletedAt" FROM "User" WHERE "id" = ${userId} LIMIT 1`;
-    return rows[0]?.onboardingCompletedAt ?? null;
+    const raw = rows[0]?.onboardingCompletedAt;
+    if (raw instanceof Date) return raw.toISOString();
+    return typeof raw === "string" ? raw : null;
   } catch {
     return null;
   }
@@ -57,17 +59,20 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
         "urgent"
       );
     })
-    .map((item) => ({
-      id: item.id,
-      title: item.title,
-      organization: item.organization,
-      deadline: item.deadline ?? "",
-    }));
+    .map((item) => {
+      const summary = getDeadlineSummary(item.deadline, item.status, nowMs);
+      return {
+        id: item.id,
+        title: item.title,
+        organization: item.organization,
+        deadline: item.deadline ?? "",
+        daysLeft: summary.daysLeft,
+      };
+    });
 
   const onboardingProgress: OnboardingProgress = {
     profileReady:
       Boolean(profile.targetRole.trim()) && profile.skills.length > 0,
-    hasActiveSource: activeSourcesCount > 0,
     hasMatches: matchesCount > 0,
     hasSaved: savedItems.length > 0,
   };
@@ -84,6 +89,12 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
         title: item.title,
         organization: item.organization,
         status: item.status,
+      }))}
+      navSources={sources.map((src) => ({
+        id: src.id,
+        name: src.name,
+        kind: src.kind,
+        enabled: src.enabled,
       }))}
       onboardingProgress={onboardingProgress}
       onboardingCompletedAt={onboardingCompletedAt}
