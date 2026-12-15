@@ -54,6 +54,10 @@ opportunityiq-starter-kit/
 .claude/
 .windsurf/
 .gemini/
+.agent/
+.agents/
+.devin/
+.impeccable/
 *.log
 
 # TypeScript & test artifacts
