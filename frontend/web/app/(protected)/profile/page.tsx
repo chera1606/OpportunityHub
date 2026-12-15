@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   title: "Profile · OpportunityHub",
 };
 
-export default async function ProfilePage({
+async function ProfileContent({
   searchParams,
 }: {
   searchParams?: Promise<{
@@ -44,18 +44,33 @@ export default async function ProfilePage({
   ]);
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <ProfileWorkspace
+      initialProfile={profile}
+      initialDocuments={docCenter.documents}
+      initialEvidences={docCenter.evidences}
+      returnTo={returnTo}
+      initialEmailAccounts={emailAccounts}
+      gmailConfigured={isGmailOAuthConfigured()}
+      gmailConnectedEmail={resolvedParams.connected ?? null}
+      gmailOauthError={resolvedParams.oauth_error ?? null}
+      firstRun={!profile.targetRole.trim() || profile.skills.length === 0}
+    />
+  );
+}
+
+export default function ProfilePage({
+  searchParams,
+}: {
+  searchParams?: Promise<{
+    returnTo?: string;
+    connected?: string;
+    oauth_error?: string;
+  }>;
+}) {
+  return (
+    <div className="max-w-6xl mx-auto">
       <Suspense fallback={<SkeletonRow />}>
-        <ProfileWorkspace
-          initialProfile={profile}
-          initialDocuments={docCenter.documents}
-          initialEvidences={docCenter.evidences}
-          returnTo={returnTo}
-          initialEmailAccounts={emailAccounts}
-          gmailConfigured={isGmailOAuthConfigured()}
-          gmailConnectedEmail={resolvedParams.connected ?? null}
-          gmailOauthError={resolvedParams.oauth_error ?? null}
-        />
+        <ProfileContent searchParams={searchParams} />
       </Suspense>
     </div>
   );

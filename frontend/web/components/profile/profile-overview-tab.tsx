@@ -78,108 +78,114 @@ export function ProfileOverviewTab({
         helperText="Used to verify role eligibility and populate application drafts."
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField
-            label="Full name"
-            htmlFor="profile-name"
-            required
-            trailingMeta={formatQuietUpdated(fieldMetadata.name)}
-          >
-            <input
-              id="profile-name"
-              type="text"
+            <FormField
+              label="Full name"
+              htmlFor="profile-name"
               required
-              value={draft.name}
-              onChange={(e) => onChange({ name: e.target.value })}
-              className={UI_INPUT_CLASS}
-            />
-          </FormField>
-
-          <FormField
-            label="Target role"
-            htmlFor="profile-role"
-            trailingMeta={formatQuietUpdated(fieldMetadata.targetRole)}
-          >
-            <input
-              id="profile-role"
-              type="text"
-              value={draft.targetRole}
-              onChange={(e) => onChange({ targetRole: e.target.value })}
-              placeholder="e.g. Software Engineering Intern"
-              className={UI_INPUT_CLASS}
-            />
-          </FormField>
-
-          <FormField
-            label="Current city / country"
-            htmlFor="profile-location"
-            trailingMeta={formatQuietUpdated(fieldMetadata.location)}
-          >
-            <input
-              id="profile-location"
-              type="text"
-              value={draft.location}
-              onChange={(e) => onChange({ location: e.target.value })}
-              placeholder="e.g. Addis Ababa, Ethiopia"
-              className={UI_INPUT_CLASS}
-            />
-          </FormField>
-
-          <FormField
-            label="Graduation year"
-            htmlFor="profile-grad-year"
-            required
-            trailingMeta={formatQuietUpdated(fieldMetadata.graduationYear)}
-          >
-            <input
-              id="profile-grad-year"
-              type="number"
-              required
-              min={2000}
-              max={2040}
-              value={draft.graduationYear}
-              onChange={(e) => onChange({ graduationYear: e.target.value })}
-              className={UI_INPUT_CLASS}
-            />
-          </FormField>
-
-          <FormField
-            label="Education level"
-            htmlFor="profile-edu-level"
-            trailingMeta={formatQuietUpdated(fieldMetadata.educationLevel)}
-          >
-            <select
-              id="profile-edu-level"
-              value={draft.educationLevel}
-              onChange={(e) => onChange({ educationLevel: e.target.value })}
-              className={UI_SELECT_CLASS}
+              trailingMeta={formatQuietUpdated(fieldMetadata.name)}
             >
-              {EDUCATION_LEVELS.map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  {lvl}
-                </option>
-              ))}
-            </select>
-          </FormField>
+              <input
+                id="profile-name"
+                type="text"
+                suppressHydrationWarning
+                required
+                value={draft.name}
+                onChange={(e) => onChange({ name: e.target.value })}
+                className={UI_INPUT_CLASS}
+              />
+            </FormField>
 
-          <FormField
-            label="Formal work experience (years)"
-            htmlFor="profile-exp-years"
-            helperText="Paid jobs or internships only (leave blank if student with projects only)."
-          >
-            <input
-              id="profile-exp-years"
-              type="number"
-              step="0.5"
-              min="0"
-              max="60"
-              value={draft.experienceYears}
-              onChange={(e) => onChange({ experienceYears: e.target.value })}
-              placeholder="0"
-              className={UI_INPUT_CLASS}
-            />
-          </FormField>
-        </div>
-      </Section>
+            <FormField
+              label="Target role"
+              htmlFor="profile-role"
+              trailingMeta={formatQuietUpdated(fieldMetadata.targetRole)}
+            >
+              <input
+                id="profile-role"
+                type="text"
+                suppressHydrationWarning
+                value={draft.targetRole}
+                onChange={(e) => onChange({ targetRole: e.target.value })}
+                placeholder="e.g. Software Engineering Intern"
+                className={UI_INPUT_CLASS}
+              />
+            </FormField>
+
+            <FormField
+              label="Current city / country"
+              htmlFor="profile-location"
+              trailingMeta={formatQuietUpdated(fieldMetadata.location)}
+            >
+              <input
+                id="profile-location"
+                type="text"
+                suppressHydrationWarning
+                value={draft.location}
+                onChange={(e) => onChange({ location: e.target.value })}
+                placeholder="e.g. Addis Ababa, Ethiopia"
+                className={UI_INPUT_CLASS}
+              />
+            </FormField>
+
+            <FormField
+              label="Graduation year"
+              htmlFor="profile-grad-year"
+              required
+              trailingMeta={formatQuietUpdated(fieldMetadata.graduationYear)}
+            >
+              <input
+                id="profile-grad-year"
+                type="number"
+                suppressHydrationWarning
+                required
+                min={2000}
+                max={2040}
+                value={draft.graduationYear}
+                onChange={(e) => onChange({ graduationYear: e.target.value })}
+                className={UI_INPUT_CLASS}
+              />
+            </FormField>
+
+            <FormField
+              label="Education level"
+              htmlFor="profile-edu-level"
+              trailingMeta={formatQuietUpdated(fieldMetadata.educationLevel)}
+            >
+              <select
+                id="profile-edu-level"
+                suppressHydrationWarning
+                value={draft.educationLevel}
+                onChange={(e) => onChange({ educationLevel: e.target.value })}
+                className={UI_SELECT_CLASS}
+              >
+                {EDUCATION_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+
+            <FormField
+              label="Formal work experience (years)"
+              htmlFor="profile-exp-years"
+              helperText="Paid jobs or internships only (leave blank if projects only)."
+            >
+              <input
+                id="profile-exp-years"
+                type="number"
+                suppressHydrationWarning
+                step="0.5"
+                min="0"
+                max="60"
+                value={draft.experienceYears}
+                onChange={(e) => onChange({ experienceYears: e.target.value })}
+                placeholder="0"
+                className={UI_INPUT_CLASS}
+              />
+            </FormField>
+          </div>
+        </Section>
 
       <Section
         title="Skills & portfolio links"
@@ -192,6 +198,7 @@ export function ProfileOverviewTab({
                 <input
                   id="profile-skills-input"
                   type="text"
+                  suppressHydrationWarning
                   value={skillInput}
                   onChange={(e) => setSkillInput(e.target.value)}
                   onKeyDown={handleSkillKeyDown}
@@ -239,6 +246,7 @@ export function ProfileOverviewTab({
               <input
                 id="profile-github"
                 type="url"
+                suppressHydrationWarning
                 value={draft.githubUrl}
                 onChange={(e) => onChange({ githubUrl: e.target.value })}
                 placeholder="https://github.com/username"
@@ -250,6 +258,7 @@ export function ProfileOverviewTab({
               <input
                 id="profile-linkedin"
                 type="url"
+                suppressHydrationWarning
                 value={draft.linkedinUrl}
                 onChange={(e) => onChange({ linkedinUrl: e.target.value })}
                 placeholder="https://linkedin.com/in/username"
@@ -261,6 +270,7 @@ export function ProfileOverviewTab({
               <input
                 id="profile-languages"
                 type="text"
+                suppressHydrationWarning
                 value={draft.languagesText}
                 onChange={(e) => onChange({ languagesText: e.target.value })}
                 className={UI_INPUT_CLASS}
@@ -271,6 +281,7 @@ export function ProfileOverviewTab({
               <input
                 id="profile-certs"
                 type="text"
+                suppressHydrationWarning
                 value={draft.certificationsText}
                 onChange={(e) => onChange({ certificationsText: e.target.value })}
                 className={UI_INPUT_CLASS}

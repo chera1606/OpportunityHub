@@ -68,9 +68,9 @@ export function ChatMessageItem({
   if (role === "user") {
     return (
       <div className="flex justify-end min-w-0">
-        <div className="group max-w-[85%] min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--ink)] wrap-anywhere space-y-2">
+        <div className="group max-w-[85%] min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--ink)] wrap-anywhere">
           <p className="whitespace-pre-wrap leading-[1.6] text-pretty">{content}</p>
-          <div className="flex justify-end text-[10px] tabular-mono text-[var(--ink-muted)]">
+          <div className="mt-2 flex justify-end text-[10px] tabular-mono text-[var(--ink-muted)]">
             {timestamp}
           </div>
         </div>
@@ -85,14 +85,27 @@ export function ChatMessageItem({
     tools && tools.length > 0 ? tools : buildLegacyToolsFromTrace(trace);
   const hasAnswerStarted = content.trim().length > 0;
   const showWorkingShimmer = isStreaming && !hasAnswerStarted && resolvedSteps.length === 0;
+  const toolCount = resolvedTools.length || resolvedSteps.length;
+  const citationCount = citations.length;
+  const showRibbon =
+    hasAnswerStarted || resolvedSteps.length > 0 || resolvedTools.length > 0 || citationCount > 0;
+  const ribbonLabel = isStreaming
+    ? "Streaming"
+    : status === "stopped"
+      ? "Stopped"
+      : status === "error"
+        ? "Partial"
+        : "Ready";
+  const ribbonTone =
+    status === "error" ? "text-[var(--status-missing-fg)]" : "text-[var(--accent)]";
 
   return (
-    <article className="group w-full min-w-0 space-y-2">
+    <article className="group w-full min-w-0 space-y-3">
       {/* Consistent Author / Avatar Rhythm */}
       <div className="flex items-center gap-2 text-xs">
         <span
           aria-hidden="true"
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)] text-[10px] font-bold text-[var(--accent)]"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[var(--status-matched-border)] bg-[var(--accent-soft)] font-serif-display text-[11px] font-semibold text-[var(--accent)]"
         >
           OH
         </span>
@@ -103,6 +116,27 @@ export function ChatMessageItem({
         {status === "stopped" ? <Badge tone="dashed">Stopped</Badge> : null}
         {status === "error" ? <Badge>Partial</Badge> : null}
       </div>
+
+      {showRibbon ? (
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-2 overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2"
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Prompt
+          </span>
+          <span className="h-px flex-1 bg-[var(--border-strong)]" />
+          <span className="tabular-mono text-[10px] text-[var(--ink-secondary)]">
+            {toolCount} tools
+          </span>
+          <span className="h-px flex-1 bg-[var(--border-strong)]" />
+          <span className="tabular-mono text-[10px] text-[var(--ink-secondary)]">
+            {citationCount} citations
+          </span>
+          <span className="h-px flex-1 bg-[var(--border-strong)]" />
+          <span className={`text-[10px] font-bold ${ribbonTone}`}>{ribbonLabel}</span>
+        </div>
+      ) : null}
 
       {/* Live / Collapsible Tool & Agent Steps */}
       {resolvedSteps.length > 0 ? (
@@ -155,7 +189,7 @@ export function ChatMessageItem({
             return (
               <div
                 key={cKey}
-                className="flex flex-col justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-xs min-w-0"
+                className="flex min-w-0 flex-col justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-xs transition-colors duration-150 hover:border-[var(--border-strong)]"
               >
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span
@@ -174,8 +208,13 @@ export function ChatMessageItem({
                       ) : null}
                     </div>
                     {c.organization ? (
-                      <p className="text-[11px] text-[var(--ink-secondary)] truncate">
+                      <p className="truncate text-[11px] text-[var(--ink-secondary)]">
                         {c.organization}
+                      </p>
+                    ) : null}
+                    {c.snippet ? (
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                        {c.snippet}
                       </p>
                     ) : null}
                   </div>
@@ -230,14 +269,14 @@ export function ChatMessageItem({
       {suggestions.length > 0 && !isStreaming && onSelectSuggestion ? (
         <div
           aria-label="Suggested follow-ups"
-          className="flex flex-wrap items-center gap-2 pt-1"
+          className="flex flex-col gap-2 pt-1"
         >
           {suggestions.slice(0, 3).map((prompt) => (
             <button
               key={prompt}
               type="button"
               onClick={() => onSelectSuggestion(prompt)}
-              className="min-h-[44px] sm:min-h-[34px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-left text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)] transition-colors duration-150 wrap-anywhere focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="min-h-[44px] w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-left text-[13px] font-medium leading-snug text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--ink)] wrap-anywhere focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               {prompt}
             </button>

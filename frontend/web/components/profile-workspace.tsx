@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { EmailAccountDto } from "@/lib/email/types";
@@ -17,6 +17,8 @@ import {
 } from "@/components/profile/profile-overview-tab";
 import { ProfilePreferencesTab } from "@/components/profile/profile-preferences-tab";
 import { ConnectedAccountsSection } from "@/components/profile/connected-accounts-section";
+import { LiveProfilePreview } from "@/components/profile/live-profile-preview";
+import { InlineProfileBuilder } from "@/components/onboarding/inline-profile-builder";
 import { Button } from "@/components/ui/button";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { PageHeader } from "@/components/ui/page-header";
@@ -46,9 +48,14 @@ function buildOverviewDraft(p: CandidateProfileDto): ProfileOverviewDraft {
   };
 }
 
-function ProfileReadinessRing({ percent }: { percent: number }) {
-  const size = 56;
-  const stroke = 4.5;
+function ProfileReadinessRing({
+  percent,
+  size = 56,
+}: {
+  percent: number;
+  size?: number;
+}) {
+  const stroke = size >= 64 ? 6 : 4.5;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const offset = c - (percent / 100) * c;
@@ -80,7 +87,7 @@ function ProfileReadinessRing({ percent }: { percent: number }) {
           strokeLinecap="round"
         />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center tabular-mono text-xs font-semibold text-[var(--ink)]">
+      <span className="absolute inset-0 flex items-center justify-center tabular-mono text-sm font-semibold text-[var(--ink)]">
         {percent}%
       </span>
     </div>
@@ -96,6 +103,7 @@ export function ProfileWorkspace({
   gmailConfigured = false,
   gmailConnectedEmail = null,
   gmailOauthError = null,
+  firstRun = false,
 }: {
   initialProfile: CandidateProfileDto;
   initialDocuments: UploadedDocumentDto[];
@@ -105,6 +113,7 @@ export function ProfileWorkspace({
   gmailConfigured?: boolean;
   gmailConnectedEmail?: string | null;
   gmailOauthError?: string | null;
+  firstRun?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -188,12 +197,12 @@ export function ProfileWorkspace({
     window.history.replaceState(null, "", `/profile${q ? `?${q}` : ""}`);
   }
 
-  async function handleSaveProfile() {
+  async function handleSaveProfile(): Promise<boolean> {
     setErrorMsg(null);
     const parsedYear = Number.parseInt(overviewDraft.graduationYear, 10);
     if (!Number.isInteger(parsedYear)) {
       setErrorMsg("Graduation year must be a valid integer.");
-      return;
+      return false;
     }
     const parsedExp =
       overviewDraft.experienceYears.trim() === ""
@@ -204,7 +213,7 @@ export function ProfileWorkspace({
       (Number.isNaN(parsedExp) || parsedExp < 0 || parsedExp > 60)
     ) {
       setErrorMsg("Years of experience must be between 0 and 60.");
-      return;
+      return false;
     }
 
     setSaving(true);
@@ -243,15 +252,26 @@ export function ProfileWorkspace({
       setCvText(data.profile.cvText ?? "");
       setDirty(false);
       setToastMsg("Profile saved. Eligibility checks will use your updates.");
-      router.refresh();
+      startTransition(() => {
+        router.refresh();
+      });
+      return true;
     } catch (err) {
       setErrorMsg(
         err instanceof BrowserApiError
           ? err.message
           : "Could not save your profile right now."
       );
+      return false;
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSaveAndContinue() {
+    const ok = await handleSaveProfile();
+    if (ok) {
+      router.push(returnTo ?? "/dashboard");
     }
   }
 
@@ -282,16 +302,102 @@ export function ProfileWorkspace({
     setToastMsg("Copied profile readiness summary to clipboard.");
   }
 
+  const welcomeMode = firstRun || searchParams.get("welcome") === "1";
+  const classicOverride = searchParams.get("classic") === "1";
+
+  if (welcomeMode && !classicOverride) {
+    return (
+      <InlineProfileBuilder
+        profile={savedProfile}
+        onBackToIntro={() => router.push("/welcome")}
+        onComplete={() => {
+          void apiFetch("/api/onboarding", {
+            method: "POST",
+            body: JSON.stringify({ action: "complete" }),
+          })
+            .catch(() => undefined)
+            .finally(() => {
+              router.push(returnTo ?? "/dashboard");
+              router.refresh();
+            });
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="WHO YOU ARE"
-        title="Profile"
-        description={readiness.nextStep}
-        backHref={returnTo}
-        backLabel="Return to opportunity"
-        action={
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+    <div
+      className={
+        welcomeMode
+          ? "space-y-6 rounded-[12px] p-1 sm:p-2"
+          : "space-y-6"
+      }
+      style={
+        welcomeMode
+          ? {
+              backgroundImage:
+                "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
+              backgroundSize: "48px 48px",
+            }
+          : undefined
+      }
+    >
+      {welcomeMode ? (
+        <header className="space-y-4 border-b border-[var(--border)] pb-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+              Welcome to your hub
+            </span>
+            <ol
+              aria-label="Setup progress"
+              className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em]"
+            >
+              <li className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-1 text-[var(--status-matched-fg)]">
+                1. Signed in ✓
+              </li>
+              <li aria-hidden="true" className="text-[var(--ink-muted)]">→</li>
+              <li className="rounded-[6px] border border-[var(--accent)] bg-[var(--accent-soft)] px-2 py-1 text-[var(--accent)]">
+                2. Build profile
+              </li>
+              <li aria-hidden="true" className="text-[var(--ink-muted)]">→</li>
+              <li className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[var(--ink-muted)]">
+                3. Discover
+              </li>
+            </ol>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-1.5 max-w-2xl">
+              <h1 className="font-serif-display text-3xl sm:text-4xl leading-[1.08] tracking-tight text-[var(--ink)]">
+                Upload your CV, watch your{" "}
+                <em className="italic text-[var(--accent)]">verified profile</em>{" "}
+                build live.
+              </h1>
+              <p className="text-sm text-[var(--ink-secondary)] text-pretty">
+                Upload your CV or fill your details below—your profile assembles side-by-side so you can confirm every field and jump straight to your matches.
+              </p>
+            </div>
+            {Boolean(overviewDraft.targetRole.trim()) &&
+            overviewDraft.skills.length > 0 ? (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={saving}
+                onClick={() => void handleSaveAndContinue()}
+                className="min-h-[44px] sm:min-h-[38px] shrink-0"
+              >
+                {saving ? "Saving..." : "Search My Matches in Discover →"}
+              </Button>
+            ) : null}
+          </div>
+        </header>
+      ) : (
+        <PageHeader
+          eyebrow="CANDIDATE PROFILE"
+          title="Profile"
+          description={readiness.nextStep}
+          backHref={returnTo}
+          backLabel="Return to Discover"
+          action={
             <Button
               variant="secondary"
               size="sm"
@@ -300,107 +406,220 @@ export function ProfileWorkspace({
             >
               Copy summary
             </Button>
-            <div className="flex items-center gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2">
-              <ProfileReadinessRing percent={readiness.percent} />
-              <div className="text-xs">
-                <p className="font-semibold text-[var(--ink)]">
-                  Verification score
-                </p>
-                <p className="text-[var(--ink-secondary)]">
+          }
+        />
+      )}
+
+      {errorMsg ? <InlineStatus variant="error" message={errorMsg} /> : null}
+
+      <div
+        className={`grid gap-6 ${
+          welcomeMode
+            ? "lg:grid-cols-[minmax(0,1fr)_340px]"
+            : "lg:grid-cols-[300px_minmax(0,1fr)]"
+        }`}
+      >
+        {!welcomeMode ? (
+        <aside className="space-y-4 self-start lg:sticky lg:top-20">
+          <section className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+            <div className="flex items-center gap-4">
+              <ProfileReadinessRing percent={readiness.percent} size={64} />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-[var(--ink)]">
+                  Profile strength
+                </h2>
+                <p className="text-xs text-[var(--ink-secondary)]">
                   Used by eligibility engine
                 </p>
               </div>
             </div>
-          </div>
-        }
-        below={
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
-            {readiness.checkpoints.map((cp) => (
-              <button
-                key={cp.label}
-                type="button"
-                onClick={() => handleTabChange(cp.tab)}
-                className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left text-xs hover:border-[var(--border-strong)] transition-colors"
-              >
-                <span className="truncate font-medium text-[var(--ink)]">
-                  {cp.label}
+
+            <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                Next best action
+              </p>
+              <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink)] text-pretty">
+                {readiness.nextStep}
+              </p>
+            </div>
+
+            <div className="space-y-2" role="group" aria-label="Readiness checkpoints">
+              {readiness.checkpoints.map((cp) => {
+                const isActive = activeTab === cp.tab;
+                return (
+                  <button
+                    key={cp.label}
+                    type="button"
+                    onClick={() => handleTabChange(cp.tab)}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[8px] border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      isActive
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]"
+                    }`}
+                  >
+                    <span className="truncate font-medium text-[var(--ink)]">
+                      {cp.label}
+                    </span>
+                    <StatusPill
+                      token={cp.ok ? "MATCHED" : "NEEDS_CONFIRMATION"}
+                      label={cp.ok ? "Ready" : "Check"}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5">
+            <h2 className="text-sm font-semibold text-[var(--ink)]">
+              Workspace status
+            </h2>
+            <div className="mt-3 divide-y divide-[var(--border)]">
+              <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <span className="text-[var(--ink-secondary)]">Documents</span>
+                <span className="tabular-mono font-semibold text-[var(--ink)]">
+                  {documents.length}
                 </span>
-                <StatusPill
-                  token={cp.ok ? "MATCHED" : "NEEDS_CONFIRMATION"}
-                  label={cp.ok ? "Ready" : "Check"}
-                />
-              </button>
-            ))}
-          </div>
-        }
-      />
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <span className="text-[var(--ink-secondary)]">Pending review</span>
+                <span className="flex items-center gap-2">
+                  <span className="tabular-mono font-semibold text-[var(--ink)]">
+                    {pendingReviewCount}
+                  </span>
+                  {pendingReviewCount > 0 ? (
+                    <StatusPill token="NEEDS_CONFIRMATION" label="Review" />
+                  ) : null}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <span className="text-[var(--ink-secondary)]">Work regions</span>
+                <span className="tabular-mono font-semibold text-[var(--ink)]">
+                  {workAuthorizations.length}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <span className="text-[var(--ink-secondary)]">Gmail accounts</span>
+                <span className="tabular-mono font-semibold text-[var(--ink)]">
+                  {initialEmailAccounts.length}
+                </span>
+              </div>
+            </div>
+          </section>
+        </aside>
+        ) : null}
 
-      {errorMsg ? <InlineStatus variant="error" message={errorMsg} /> : null}
+        <div className="min-w-0 space-y-5">
+          {firstRun ? (
+            <section className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                Step 1 of 2 · Build your profile
+              </p>
+              <h2 className="mt-2 font-serif-display text-2xl leading-tight tracking-tight text-[var(--ink)]">
+                Upload your CV or enter your role &amp; skills
+              </h2>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--ink-secondary)]">
+                Your live profile builds as you upload or type. Once ready, we&apos;ll take you straight to Discover to find matching jobs.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => handleTabChange("documents")}
+                  className="min-h-[44px] sm:min-h-[36px]"
+                >
+                  Upload CV (PDF / DOCX)
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => void handleSaveAndContinue()}
+                  className="min-h-[44px] sm:min-h-[36px]"
+                >
+                  {saving ? "Saving..." : "Save & find matching jobs →"}
+                </Button>
+              </div>
+            </section>
+          ) : null}
 
-      <div className="overflow-x-auto pb-1">
-        <Tabs
-          ariaLabel="Profile sections"
-          variant="segmented"
-          activeTab={activeTab}
-          onChange={handleTabChange}
-          items={[
-            { id: "overview", label: "Overview" },
-            {
-              id: "documents",
-              label: "Documents & evidence",
-              count: pendingReviewCount > 0 ? pendingReviewCount : undefined,
-            },
-            { id: "preferences", label: "Preferences & Auth" },
-          ]}
-        />
-      </div>
-
-      {activeTab === "overview" ? (
-        <ProfileOverviewTab
-          draft={overviewDraft}
-          fieldMetadata={savedProfile.fieldMetadata ?? {}}
-          onChange={(patch) => {
-            setOverviewDraft((prev) => ({ ...prev, ...patch }));
-            setDirty(true);
-          }}
-        />
-      ) : activeTab === "documents" ? (
-        <ProfileDocumentsTab
-          documents={documents}
-          evidences={evidences}
-          onDocumentsChange={setDocuments}
-          onEvidencesChange={setEvidences}
-          onProfileUpdated={(updated) => {
-            setSavedProfile(updated);
-            if (!dirty) {
-              setOverviewDraft(buildOverviewDraft(updated));
-              setWorkAuthorizations(updated.workAuthorizations ?? []);
-              setCvText(updated.cvText ?? "");
-            }
-          }}
-          onNotify={(msg) => setToastMsg(msg)}
-        />
-      ) : (
-        <div className="space-y-6">
-          <ProfilePreferencesTab
-            workAuthorizations={workAuthorizations}
-            cvText={cvText}
-            onWorkAuthChange={(next) => {
-              setWorkAuthorizations(next);
-              setDirty(true);
-            }}
-            onCvTextChange={(next) => {
-              setCvText(next);
-              setDirty(true);
-            }}
-            initialEmailAccounts={initialEmailAccounts}
-            gmailConfigured={gmailConfigured}
-            gmailConnectedEmail={gmailConnectedEmail}
-            gmailOauthError={gmailOauthError}
+          <Tabs
+            ariaLabel="Profile sections"
+            variant="underline"
+            activeTab={activeTab}
+            onChange={handleTabChange}
+            items={[
+              { id: "overview", label: "Overview" },
+              {
+                id: "documents",
+                label: "Documents & evidence",
+                count: pendingReviewCount > 0 ? pendingReviewCount : undefined,
+              },
+              { id: "preferences", label: "Preferences & Auth" },
+            ]}
           />
-          <ConnectedAccountsSection />
+
+          {activeTab === "overview" ? (
+            <ProfileOverviewTab
+              draft={overviewDraft}
+              fieldMetadata={savedProfile.fieldMetadata ?? {}}
+              onChange={(patch) => {
+                setOverviewDraft((prev) => ({ ...prev, ...patch }));
+                setDirty(true);
+              }}
+            />
+          ) : activeTab === "documents" ? (
+            <ProfileDocumentsTab
+              documents={documents}
+              evidences={evidences}
+              onDocumentsChange={setDocuments}
+              onEvidencesChange={setEvidences}
+              onProfileUpdated={(updated) => {
+                setSavedProfile(updated);
+                if (!dirty) {
+                  setOverviewDraft(buildOverviewDraft(updated));
+                  setWorkAuthorizations(updated.workAuthorizations ?? []);
+                  setCvText(updated.cvText ?? "");
+                }
+              }}
+              onNotify={(msg) => setToastMsg(msg)}
+            />
+          ) : (
+            <div className="space-y-6">
+              <ProfilePreferencesTab
+                workAuthorizations={workAuthorizations}
+                cvText={cvText}
+                onWorkAuthChange={(next) => {
+                  setWorkAuthorizations(next);
+                  setDirty(true);
+                }}
+                onCvTextChange={(next) => {
+                  setCvText(next);
+                  setDirty(true);
+                }}
+                initialEmailAccounts={initialEmailAccounts}
+                gmailConfigured={gmailConfigured}
+                gmailConnectedEmail={gmailConnectedEmail}
+                gmailOauthError={gmailOauthError}
+              />
+              <ConnectedAccountsSection />
+            </div>
+          )}
         </div>
-      )}
+
+        {welcomeMode ? (
+          <LiveProfilePreview
+            draft={overviewDraft}
+            savedProfile={savedProfile}
+            documents={documents}
+            evidences={evidences}
+            readinessPercent={readiness.percent}
+            showHandoff={welcomeMode}
+            saving={saving}
+            onFindMatches={() => void handleSaveAndContinue()}
+          />
+        ) : null}
+      </div>
 
       <SaveBar
         dirty={dirty}

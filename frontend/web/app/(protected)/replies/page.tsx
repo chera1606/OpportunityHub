@@ -25,7 +25,7 @@ export default async function RepliesPage() {
         </div>
       }
     >
-      <RepliesWorkspace />
+      <RepliesWorkspace userId={session.user.id} />
     </Suspense>
   );
 }

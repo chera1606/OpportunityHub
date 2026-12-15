@@ -5,14 +5,20 @@ import {
   getSocialProviders,
   type SocialProviderId,
 } from "@/lib/auth/social-providers";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Section } from "@/components/ui/section";
+import { StatusPill } from "@/components/ui/status-pill";
 
 export interface ConnectedAccountStatus {
   id: SocialProviderId;
   connected: boolean;
   handle?: string;
+}
+
+function providerGlyph(id: SocialProviderId): string {
+  return id === "github" ? "GH" : "G";
 }
 
 export function ConnectedAccountsSection({
@@ -43,34 +49,43 @@ export function ConnectedAccountsSection({
           return (
             <div
               key={provider.id}
-              className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-[var(--ink)]">
-                    {provider.providerName}
-                  </span>
-                  {!provider.enabled ? (
-                    <span className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)]">
-                      Coming soon
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] font-mono text-[11px] font-semibold text-[var(--ink-secondary)]"
+                >
+                  {providerGlyph(provider.id)}
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[var(--ink)]">
+                      {provider.providerName}
                     </span>
-                  ) : isConnected ? (
-                    <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-matched-fg)]">
-                      Connected
-                    </span>
-                  ) : null}
+                    {!provider.enabled ? (
+                      <Badge tone="dashed">Coming soon</Badge>
+                    ) : isConnected ? (
+                      <StatusPill token="MATCHED" label="Connected" />
+                    ) : (
+                      <Badge tone="neutral">Not connected</Badge>
+                    )}
+                  </div>
+                  <p className="truncate text-xs text-[var(--ink-muted)]">
+                    {isConnected
+                      ? account?.handle || "Linked to your account"
+                      : provider.enabled
+                        ? "Available as a sign-in method"
+                        : "OAuth provider is not enabled yet"}
+                  </p>
                 </div>
-                <p className="text-xs text-[var(--ink-muted)]">
-                  {isConnected
-                    ? account?.handle || "Linked to your account"
-                    : "Not connected"}
-                </p>
               </div>
 
               {isConnected ? (
                 <Button
                   variant="secondary"
                   size="sm"
+                  className="min-h-[44px] sm:min-h-[36px]"
                   onClick={() => setDisconnectTarget(provider.id)}
                 >
                   Disconnect
@@ -79,6 +94,7 @@ export function ConnectedAccountsSection({
                 <Button
                   variant="secondary"
                   size="sm"
+                  className="min-h-[44px] sm:min-h-[36px]"
                   onClick={() => {
                     setFeedback(
                       `Use the ${provider.providerName} button on sign-in to link your account.`

@@ -58,24 +58,31 @@ describe("employer replies UX helpers", () => {
     expect(interview?.status).toBe("current");
   });
 
-  it("parses stored state and seeds samples only after setup", () => {
+  it("parses stored state without seeding mock replies after setup", () => {
     const parsed = parseRepliesState({
       setup: { completed: true, forwardAddress: "a@b.c" },
-      replies: [{ id: "keep-me" }],
+      replies: [{ id: "keep-me" }, { id: "demo-old" }],
     });
     expect(parsed.setup.completed).toBe(true);
     expect(parsed.setup.pasteEnabled).toBe(true);
     expect(parsed.replies).toHaveLength(1);
+    expect(parsed.replies[0]?.id).toBe("keep-me");
 
-    const seeded = completeSetup(emptyState(), { forwardEnabled: true });
-    expect(seeded.setup.completed).toBe(true);
-    expect(seeded.replies.length).toBeGreaterThan(0);
+    const completed = completeSetup(emptyState(), { forwardEnabled: true });
+    expect(completed.setup.completed).toBe(true);
+    expect(completed.replies).toHaveLength(0);
+    expect(completed.applications).toHaveLength(0);
   });
 
   it("flags quiet applications after the silence threshold", () => {
-    const seeded = completeSetup(emptyState(), {});
+    const state = {
+      ...emptyState(),
+      setup: { ...emptyState().setup, completed: true },
+      applications: DEMO_APPLICATIONS,
+      replies: buildDemoReplies(),
+    };
     const now = Date.parse("2026-12-11T12:00:00.000Z");
-    const quiet = quietApplications(seeded, now);
+    const quiet = quietApplications(state, now);
     expect(quiet.some((row) => row.application.id === "demo-app-awash")).toBe(
       true
     );

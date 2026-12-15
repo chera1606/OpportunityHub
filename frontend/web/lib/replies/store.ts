@@ -9,8 +9,6 @@ import {
   type SavedApplicationOption,
 } from "@/lib/replies/types";
 import {
-  DEMO_APPLICATIONS,
-  buildDemoReplies,
   defaultForwardAddress,
 } from "@/lib/replies/demo-data";
 
@@ -61,9 +59,11 @@ export function parseRepliesState(raw: unknown): RepliesState {
   return {
     setup,
     applications: Array.isArray(raw.applications)
-      ? (raw.applications as SavedApplicationOption[])
+      ? (raw.applications as SavedApplicationOption[]).filter((a) => !a.demo)
       : [],
-    replies: Array.isArray(raw.replies) ? (raw.replies as EmployerReply[]) : [],
+    replies: Array.isArray(raw.replies)
+      ? (raw.replies as EmployerReply[]).filter((r) => !r.id?.startsWith("demo-"))
+      : [],
     reminders: Array.isArray(raw.reminders)
       ? (raw.reminders as ApprovedReminder[])
       : [],
@@ -116,14 +116,13 @@ export function completeSetup(
     ...patch,
     completed: true,
     pasteEnabled: true,
+    samplesDismissed: true,
   };
-  const shouldSeed =
-    current.replies.length === 0 && current.applications.length === 0;
   return {
     ...current,
     setup,
-    applications: shouldSeed ? DEMO_APPLICATIONS : current.applications,
-    replies: shouldSeed ? buildDemoReplies() : current.replies,
+    applications: current.applications.filter((a) => !a.demo),
+    replies: current.replies.filter((r) => !r.id.startsWith("demo-")),
   };
 }
 

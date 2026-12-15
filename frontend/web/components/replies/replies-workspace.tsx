@@ -8,9 +8,6 @@ import { classifyEmployerEmail, buildFollowUpDraft } from "@/lib/replies/classif
 import type { ClassifyResult } from "@/lib/replies/classify";
 import type { EmailReplyDto } from "@/lib/services/email-reply-service";
 import {
-  DEMO_APPLICATIONS,
-} from "@/lib/replies/demo-data";
-import {
   addReply,
   applyApprovedActions,
   completeSetup,
@@ -35,8 +32,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardSection } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { InlineStatus } from "@/components/ui/inline-status";
 import { PageHeader } from "@/components/ui/page-header";
+import { WhatsNewTip } from "@/components/onboarding/whats-new-tip";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Tabs } from "@/components/ui/tabs";
 import { Toast } from "@/components/ui/toast";
@@ -54,7 +51,7 @@ function formatRelative(iso: string, nowMs: number): string {
   return `${days}d ago`;
 }
 
-export function RepliesWorkspace() {
+export function RepliesWorkspace({ userId = "" }: { userId?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const snapshot = useSyncExternalStore(
@@ -119,17 +116,13 @@ export function RepliesWorkspace() {
   }, []);
 
   const applications = useMemo(() => {
-    const demo = snapshot.setup.samplesDismissed
-      ? snapshot.applications.filter((a) => !a.demo)
-      : snapshot.applications.length > 0
-        ? snapshot.applications
-        : DEMO_APPLICATIONS;
+    const localApps = snapshot.applications.filter((a) => !a.demo);
     const merged = [...savedApps];
-    for (const app of demo) {
+    for (const app of localApps) {
       if (!merged.some((m) => m.id === app.id)) merged.push(app);
     }
     return merged;
-  }, [savedApps, snapshot.applications, snapshot.setup.samplesDismissed]);
+  }, [savedApps, snapshot.applications]);
 
   const visibleReplies = useMemo(() => {
     const merged = [...serverReplies];
@@ -139,14 +132,10 @@ export function RepliesWorkspace() {
       }
     }
     return merged.filter((r) => {
-      if (snapshot.setup.samplesDismissed) {
-        const app = snapshot.applications.find((a) => a.id === r.matchedApplicationId);
-        if (app?.demo) return false;
-        if (r.id.startsWith("demo-")) return false;
-      }
+      if (r.id.startsWith("demo-")) return false;
       return r.reviewStatus !== "dismissed";
     });
-  }, [serverReplies, snapshot, snapshot.setup.samplesDismissed]);
+  }, [serverReplies, snapshot]);
 
   const filtered = useMemo(() => {
     if (tab === "watch") {
@@ -173,7 +162,7 @@ export function RepliesWorkspace() {
   useEffect(() => {
     if (!selected || selected.notificationSeen) return;
     writeRepliesState(markReplySeen(readRepliesState(), selected.id));
-  }, [selected?.id, selected?.notificationSeen]);
+  }, [selected]);
 
   function setQuery(updates: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -381,22 +370,12 @@ export function RepliesWorkspace() {
         }
       />
 
-      {!snapshot.setup.samplesDismissed &&
-      visibleReplies.some((r) => r.id.startsWith("demo-")) ? (
-        <InlineStatus
-          variant="info"
-          title="Sample replies so you can try the flow"
-          message="They are labeled in the list. Remove them when you start pasting your own mail."
-          actionLabel="Remove samples"
-          onAction={() => {
-            const current = readRepliesState();
-            writeRepliesState({
-              ...current,
-              setup: { ...current.setup, samplesDismissed: true },
-            });
-          }}
-        />
-      ) : null}
+      <WhatsNewTip
+        userId={userId}
+        tipId="replies-inbox-v1"
+        title="Employer Replies Inbox"
+        message="Paste or forward employer emails here to match them to your pipeline and draft grounded replies for your approval."
+      />
 
       <Tabs<InboxTab>
         ariaLabel="Reply inbox"
