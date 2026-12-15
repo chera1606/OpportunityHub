@@ -22,6 +22,26 @@ import { InlineStatus } from "@/components/ui/inline-status";
 import { LiveSteps } from "@/components/ui/live-steps";
 import { StatusPill } from "@/components/ui/status-pill";
 
+function MailIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      className="h-[18px] w-[18px]"
+      aria-hidden="true"
+    >
+      <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+      <path
+        d="m2.5 4.5 5.5 4 5.5-4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function PipelinePrepSteps({
   item,
   busy = false,
@@ -56,6 +76,20 @@ export function PipelinePrepSteps({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const prep = prepDraft ?? item.prepPack;
+  const isEmailDraft = Boolean(
+    prep && (prep.detected_channel === "email" || prep.email_subject !== null)
+  );
+  const draftNoun = !prep
+    ? "Written draft"
+    : isEmailDraft
+      ? "Email reply"
+      : prep.draft_kind === "cover_letter"
+        ? "Cover letter"
+        : prep.draft_kind === "form_answers"
+          ? "Form answers"
+          : prep.draft_kind === "essay_outline"
+            ? "Essay outline"
+            : "Written draft";
   const outcome = resolvePipelineOutcomeToken(item);
   const missingInputs = prep?.missing_student_inputs ?? [];
   const hasProfileMissing = missingInputs.some(
@@ -266,16 +300,16 @@ export function PipelinePrepSteps({
         ) : null}
 
         <FormField
-          label="Optional: paste application form questions"
+          label="Optional: paste application form link, questions, or email"
           htmlFor={`form-q-${item.id}`}
-          helperText="Helps draft copy-paste answers matched to each prompt."
+          helperText="Paste a form URL (we'll extract its prompts) or paste questions / email instructions directly."
         >
           <textarea
             id={`form-q-${item.id}`}
             rows={2}
             value={formText}
             onChange={(e) => setFormText(e.target.value)}
-            placeholder="Paste questions or email instructions..."
+            placeholder="Paste application form link (https://...), questions, or email instructions..."
             className={UI_TEXTAREA_CLASS}
           />
         </FormField>
@@ -387,52 +421,96 @@ export function PipelinePrepSteps({
             />
           ) : null}
 
-          <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--ink)]">
-                Step 3 · Review & edit draft
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  void copyText(
-                    "draft",
-                    prep.email_subject
-                      ? `Subject: ${prep.email_subject}\n\n${prep.draft_text}`
-                      : prep.draft_text
-                  )
-                }
-              >
-                {copiedKey === "draft" ? "Copied" : "Copy draft"}
-              </Button>
+          <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)]"
+                >
+                  <MailIcon />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[var(--ink)]">
+                    Step 3 · Review &amp; edit draft
+                  </p>
+                  <p className="text-[11px] text-[var(--ink-muted)]">
+                    {draftNoun} · Edit freely — nothing sends automatically
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {isEmailDraft ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!prep.email_subject}
+                      onClick={() =>
+                        void copyText("subject", prep.email_subject ?? "")
+                      }
+                    >
+                      {copiedKey === "subject" ? "Copied" : "Copy subject"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void copyText("body", prep.draft_text)}
+                    >
+                      {copiedKey === "body" ? "Copied" : "Copy message"}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void copyText("draft", prep.draft_text)}
+                  >
+                    {copiedKey === "draft" ? "Copied" : "Copy draft"}
+                  </Button>
+                )}
+              </div>
             </div>
 
-            {prep.email_subject !== null || prep.detected_channel === "email" ? (
-              <FormField label="Email subject" htmlFor={`subj-${item.id}`}>
-                <input
-                  id={`subj-${item.id}`}
-                  type="text"
-                  value={prep.email_subject ?? ""}
+            <div className="space-y-4 p-4">
+              {isEmailDraft ? (
+                <FormField
+                  label="Subject"
+                  htmlFor={`subj-${item.id}`}
+                  helperText="Becomes the subject line when you paste this into your email client."
+                >
+                  <input
+                    id={`subj-${item.id}`}
+                    type="text"
+                    value={prep.email_subject ?? ""}
+                    onChange={(e) =>
+                      setPrepDraft({ ...prep, email_subject: e.target.value })
+                    }
+                    className={`${UI_INPUT_CLASS} font-medium`}
+                  />
+                </FormField>
+              ) : null}
+
+              <FormField
+                label={isEmailDraft ? "Message" : draftNoun}
+                htmlFor={`body-${item.id}`}
+                helperText={
+                  isEmailDraft
+                    ? "Plain-text body. Check tone, links, and details before sending."
+                    : undefined
+                }
+              >
+                <textarea
+                  id={`body-${item.id}`}
+                  rows={isEmailDraft ? 9 : 7}
+                  value={prep.draft_text}
                   onChange={(e) =>
-                    setPrepDraft({ ...prep, email_subject: e.target.value })
+                    setPrepDraft({ ...prep, draft_text: e.target.value })
                   }
-                  className={UI_INPUT_CLASS}
+                  className={UI_TEXTAREA_CLASS}
                 />
               </FormField>
-            ) : null}
-
-            <FormField label="Draft body" htmlFor={`body-${item.id}`}>
-              <textarea
-                id={`body-${item.id}`}
-                rows={7}
-                value={prep.draft_text}
-                onChange={(e) =>
-                  setPrepDraft({ ...prep, draft_text: e.target.value })
-                }
-                className={UI_TEXTAREA_CLASS}
-              />
-            </FormField>
+            </div>
           </div>
 
           {prep.form_qa.length > 0 ? (

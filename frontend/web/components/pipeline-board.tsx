@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import { formatDateDisplay, getDeadlineSummary } from "@/lib/deadline-utils";
@@ -25,6 +25,7 @@ import {
 } from "@/components/pipeline/pipeline-helpers";
 import { PipelineKpiStrip } from "@/components/pipeline/pipeline-kpi-strip";
 import { PipelinePrepSteps } from "@/components/pipeline/pipeline-prep-steps";
+import { PipelineRepliesPanel } from "@/components/pipeline/pipeline-replies-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -37,6 +38,10 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Tabs } from "@/components/ui/tabs";
 import { Toast, type ToastAction } from "@/components/ui/toast";
+import {
+  readRepliesState,
+  subscribeReplies,
+} from "@/lib/replies/store";
 
 const STAGE_LABEL: Record<PipelineStatus, string> = {
   Discovered: "Discovered",
@@ -47,9 +52,11 @@ const STAGE_LABEL: Record<PipelineStatus, string> = {
 export function PipelineBoard({
   initialItems,
   serverNowMs,
+  onboardingStepLabel = null,
 }: {
   initialItems: SavedOpportunityItem[];
   serverNowMs: number;
+  onboardingStepLabel?: string | null;
 }) {
   const searchParams = useSearchParams();
 
@@ -63,7 +70,9 @@ export function PipelineBoard({
     null
   );
   const [showOutcomes, setShowOutcomes] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<"prep" | "checklist">("prep");
+  const [drawerTab, setDrawerTab] = useState<"prep" | "checklist" | "replies">(
+    "prep"
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     message: string;
@@ -192,6 +201,14 @@ export function PipelineBoard({
 
   const discoveredCount = items.filter((it) => it.status === "Discovered").length;
   const readyCount = items.filter((it) => it.status === "Ready").length;
+  const repliesState = useSyncExternalStore(
+    subscribeReplies,
+    readRepliesState,
+    readRepliesState
+  );
+  const showReplyNudge =
+    items.some((it) => it.status === "Submitted") &&
+    !repliesState.setup.completed;
   const submittedCount = items.filter((it) => it.status === "Submitted").length;
   const closingSoonCount = items.filter(
     (it) =>
@@ -347,15 +364,32 @@ export function PipelineBoard({
         />
       ) : null}
 
-      {items.length === 0 ? (
-        <EmptyState
-          title="Nothing in your launchpad yet"
-          description="Save matches from Discover or add an opportunity manually to build checklists and tailored application drafts."
-          actionLabel="Explore matches on Discover"
-          actionHref="/dashboard"
-          secondaryActionLabel="Add manually"
-          onSecondaryAction={() => setShowAddDrawer(true)}
+      {showReplyNudge ? (
+        <InlineStatus
+          variant="info"
+          title="Track employer replies"
+          message="You've submitted applications. Set up reply tracking and OpportunityHub watches for employer replies, then drafts responses for your approval — nothing sends without you."
+          actionLabel="Set up replies"
+          actionHref="/replies"
         />
+      ) : null}
+
+      {items.length === 0 ? (
+        <div className="space-y-3">
+          {onboardingStepLabel ? (
+            <p className="text-center font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+              {onboardingStepLabel}
+            </p>
+          ) : null}
+          <EmptyState
+            title="Nothing tracked yet"
+            description="Save a match from Discover and it lands here with a prep checklist, deadline countdown, and a place for your application draft and employer replies."
+            actionLabel="Back to Discover"
+            actionHref="/dashboard"
+            secondaryActionLabel="Add manually"
+            onSecondaryAction={() => setShowAddDrawer(true)}
+          />
+        </div>
       ) : (
         <>
           {/* Unified Controls: Mode Switcher + Search + Filter Pills */}
@@ -709,7 +743,7 @@ export function PipelineBoard({
               ) : null}
             </div>
 
-            <Tabs<"prep" | "checklist">
+            <Tabs<"prep" | "checklist" | "replies">
               ariaLabel="Application Studio sections"
               variant="underline"
               activeTab={drawerTab}
@@ -721,6 +755,7 @@ export function PipelineBoard({
                   label: "Checklist & Notes",
                   count: activeItem.checklist.length,
                 },
+                { id: "replies", label: "Replies & timeline" },
               ]}
             />
 
@@ -737,12 +772,20 @@ export function PipelineBoard({
                 onPatch={patchOpportunity}
                 onNotify={showToast}
               />
-            ) : (
+            ) : drawerTab === "checklist" ? (
               <PipelineChecklistNotes
                 key={activeItem.id}
                 item={activeItem}
                 busy={busyId === activeItem.id}
                 onPatch={patchOpportunity}
+              />
+            ) : (
+              <PipelineRepliesPanel
+                opportunityId={activeItem.id}
+                title={activeItem.title}
+                organization={activeItem.organization}
+                outcomeStage={activeItem.outcomeStage}
+                appliedAt={activeItem.submittedAt ?? activeItem.createdAt}
               />
             )}
           </div>
