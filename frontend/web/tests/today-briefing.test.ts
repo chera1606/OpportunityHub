@@ -85,13 +85,13 @@ describe("today-briefing", () => {
     expect(action.href).toBe("/pipeline?kpi=ready");
   });
 
-  it("builds 4 setup journey steps reflecting completion state", () => {
+  it("builds 3 setup journey steps reflecting completion state", () => {
     const steps = buildSetupJourneySteps({
       ...BASE_INPUT,
       matchesCount: 0,
       savedCount: 0,
     });
-    expect(steps).toHaveLength(4);
-    expect(steps.map((s) => s.done)).toEqual([true, true, false, false]);
+    expect(steps).toHaveLength(3);
+    expect(steps.map((s) => s.done)).toEqual([true, false, false]);
   });
 });

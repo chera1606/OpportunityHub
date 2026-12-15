@@ -35,7 +35,7 @@ export interface NextBestAction {
 }
 
 export interface SetupJourneyStep {
-  id: "profile" | "sources" | "discover" | "pipeline";
+  id: "profile" | "discover" | "track";
   chapter: string;
   title: string;
   description: string;
@@ -149,20 +149,11 @@ export function buildSetupJourneySteps(
       description: "Give the eligibility engine your real background.",
       done: input.hasCoreProfile && (input.hasCvOrExperience || input.pendingCvCount === 0),
       href: "/profile",
-      ctaLabel: "Edit profile",
-    },
-    {
-      id: "sources",
-      chapter: "2. Sources",
-      title: "Enable boards or Telegram",
-      description: "Choose where OpportunityHub watches for postings.",
-      done: input.activeSourcesCount > 0,
-      href: "/sources",
-      ctaLabel: "Open sources",
+      ctaLabel: input.hasCoreProfile ? "Review profile" : "Complete profile",
     },
     {
       id: "discover",
-      chapter: "3. Discover",
+      chapter: "2. Discover",
       title: "Find & verify matches",
       description: "See exact sentence proof behind every verdict.",
       done: input.matchesCount > 0,
@@ -170,8 +161,8 @@ export function buildSetupJourneySteps(
       ctaLabel: "Find matches",
     },
     {
-      id: "pipeline",
-      chapter: "4. Track",
+      id: "track",
+      chapter: "3. Track",
       title: "Save one to Pipeline",
       description: "Build a checklist, tailored draft, and deadline tracker.",
       done: input.savedCount > 0,
