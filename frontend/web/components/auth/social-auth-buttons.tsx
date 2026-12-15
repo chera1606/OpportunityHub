@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { clearCrossUserClientState } from "@/lib/auth/client-isolation";
 import {
   buildSocialStartUrl,
   getSocialProviders,
@@ -77,6 +78,7 @@ export function SocialAuthButtons({
 
     setFeedbackId(null);
     setLoadingId(provider.id);
+    clearCrossUserClientState();
     window.location.assign(buildSocialStartUrl(provider, returnTo));
   }
 

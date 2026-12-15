@@ -11,7 +11,6 @@ vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 import {
   completeSocialOAuthCallback,
   createSocialAuthorizationSession,
-  OAuthFlowError,
 } from "@/lib/auth/oauth-service";
 
 describe("Social OAuth sign-in/sign-up service", () => {
@@ -72,7 +71,7 @@ describe("Social OAuth sign-in/sign-up service", () => {
       encodedStateCookie: cookieValue,
     });
 
-    expect(result.returnTo).toBe("/dashboard");
+    expect(result.returnTo).toBe("/welcome");
     expect(result.token).toHaveLength(64);
     expect(mockPrisma.user.create).toHaveBeenCalledWith(
       expect.objectContaining({

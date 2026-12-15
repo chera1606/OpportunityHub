@@ -303,6 +303,7 @@ export async function completeSocialOAuthCallback(params: {
   });
 
   let userId: string;
+  const isNewUser = !existingUser;
   if (existingUser) {
     if (!existingUser.passwordHash.startsWith("oauth:")) {
       throw new OAuthFlowError("account_exists_link");
@@ -343,9 +344,10 @@ export async function completeSocialOAuthCallback(params: {
   }
 
   const session = await createAuthSession(userId, "web");
+  const safeTarget = sanitizeReturnTo(parsedState.returnTo);
   return {
     token: session.token,
     expiresAt: session.expiresAt,
-    returnTo: sanitizeReturnTo(parsedState.returnTo),
+    returnTo: isNewUser && safeTarget === "/dashboard" ? "/welcome" : safeTarget,
   };
 }
