@@ -19,16 +19,25 @@ export interface CommandPaletteOpportunity {
   status: string;
 }
 
+export interface CommandPaletteSource {
+  id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+}
+
 export function CommandPalette({
   open,
   onClose,
   onToggleTheme,
   savedOpportunities = [],
+  sources = [],
 }: {
   open: boolean;
   onClose: () => void;
   onToggleTheme: () => void;
   savedOpportunities?: CommandPaletteOpportunity[];
+  sources?: CommandPaletteSource[];
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -61,10 +70,16 @@ export function CommandPalette({
         href: "/pipeline",
       },
       {
+        id: "replies",
+        label: "Employer replies inbox",
+        hint: "/replies",
+        href: "/replies",
+      },
+      {
         id: "gmail-settings",
-        label: "Email & Gmail Settings",
-        hint: "/profile?tab=preferences",
-        href: "/profile?tab=preferences",
+        label: "Email intake setup",
+        hint: "/replies?view=setup",
+        href: "/replies?view=setup",
       },
       {
         id: "chat",
@@ -90,8 +105,14 @@ export function CommandPalette({
         hint: `Pipeline · ${opp.status}`,
         href: `/pipeline?open=${encodeURIComponent(opp.id)}`,
       })),
+      ...sources.slice(0, 6).map((src) => ({
+        id: `src-${src.id}`,
+        label: `Source: ${src.name}`,
+        hint: `${src.kind.toUpperCase()} · ${src.enabled ? "Active" : "Paused"}`,
+        href: "/sources",
+      })),
     ],
-    [onToggleTheme, savedOpportunities]
+    [onToggleTheme, savedOpportunities, sources]
   );
 
   const filtered = useMemo(() => {
