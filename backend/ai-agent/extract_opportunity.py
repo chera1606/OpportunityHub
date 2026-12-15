@@ -122,8 +122,10 @@ Tools: Proficiency in Google Workspace, professional email communication, and ad
 print("Sending messy text to Gemini with strict Pydantic Schema...\n")
 
 # 3. Request structured output from Gemini
+from src.services.gemini_client import get_primary_model
+
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model=get_primary_model(),
     contents=f"Extract the opportunity details from this text:\n\n{messy_announcement}",
     config=types.GenerateContentConfig(
         response_mime_type="application/json",

@@ -3,13 +3,14 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from src.tools.deadline_checker import verify_deadline
+from src.services.gemini_client import get_primary_model
 
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 # 1. Create a stateful Chat agent equipped with our tool
 chat = client.chats.create(
-    model="gemini-2.5-flash",
+    model=get_primary_model(),
     config=types.GenerateContentConfig(
         tools=[verify_deadline],
         temperature=0.0,

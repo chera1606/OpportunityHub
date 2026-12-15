@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 from google import genai
+from src.services.gemini_client import get_primary_model
 
 # 1. Load the secret API key from .env
 load_dotenv()
@@ -16,7 +17,7 @@ print("Connecting to Gemini...")
 
 # 3. Call the model
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model=get_primary_model(),
     contents="Hello! Confirm that you are ready to power the OpportunityHub AI agent in one sentence.",
 )
 

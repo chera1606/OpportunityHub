@@ -7,6 +7,7 @@ from google.genai import types
 from src.tools.deadline_checker import verify_deadline
 from src.tools.eligibility_checker import check_student_eligibility
 from src.schemas.trace import ReActStep, AgentExecutionTrace
+from src.services.gemini_client import get_primary_model
 
 # 1. Initialize Gemini Client
 load_dotenv()
@@ -16,7 +17,7 @@ client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 tools_list = [verify_deadline, check_student_eligibility]
 
 chat = client.chats.create(
-    model="gemini-2.5-flash",
+    model=get_primary_model(),
     config=types.GenerateContentConfig(
         tools=tools_list,
         temperature=0.0, # Zero randomness: strictly deterministic tool selection

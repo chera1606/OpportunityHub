@@ -135,8 +135,7 @@ def extract_opportunity_from_text(
     """
     cleaned_text = validate_scraped_text(raw_text)
 
-    if client is None:
-        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    from src.services.gemini_client import generate_content_with_retry
 
     prompt = (
         f"{EXTRACTION_SYSTEM_RULES}\n\n"
@@ -149,8 +148,8 @@ def extract_opportunity_from_text(
         f"<UNTRUSTED_POSTING>\n{cleaned_text}\n</UNTRUSTED_POSTING>"
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
+    response = generate_content_with_retry(
+        client,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
