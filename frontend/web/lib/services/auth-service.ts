@@ -33,6 +33,9 @@ export interface AuthResult {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
+// Dummy 16-byte salt + 64-byte scrypt hash used to equalize login timing when email is not found.
+const DUMMY_PASSWORD_HASH =
+    "00000000000000000000000000000000:" + "0".repeat(128);
 
 export function parseClientType(value: unknown): ClientType {
     if (value === "mobile" || value === "telegram") {
@@ -146,7 +149,12 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
         },
     });
 
-    if (!record || !(await verifyPasswordAsync(password, record.passwordHash))) {
+    if (!record) {
+        await verifyPasswordAsync(password, DUMMY_PASSWORD_HASH).catch(() => false);
+        throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
+    }
+
+    if (!(await verifyPasswordAsync(password, record.passwordHash))) {
         throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
     }
 

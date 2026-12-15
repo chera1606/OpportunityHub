@@ -45,10 +45,12 @@ export function buildAuthResponse(
             expires: result.expiresAt,
         });
 
+        response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+        response.headers.set("Pragma", "no-cache");
         return response;
     }
 
-    return NextResponse.json(
+    const mobileResponse = NextResponse.json(
         {
             user: result.user,
             token: result.token,
@@ -56,6 +58,9 @@ export function buildAuthResponse(
         },
         { status }
     );
+    mobileResponse.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    mobileResponse.headers.set("Pragma", "no-cache");
+    return mobileResponse;
 }
 
 export function buildLogoutResponse(request?: Request): NextResponse {
@@ -67,5 +72,7 @@ export function buildLogoutResponse(request?: Request): NextResponse {
         path: "/",
         maxAge: 0,
     });
+    response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    response.headers.set("Pragma", "no-cache");
     return response;
 }
