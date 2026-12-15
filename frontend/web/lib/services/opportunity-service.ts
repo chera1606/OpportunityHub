@@ -87,6 +87,7 @@ export interface SavedOpportunityDto {
 
 export interface PrepareSavedOpportunityInput {
   formText?: string | null;
+  applicationUrl?: string | null;
   appendChecklistSteps?: boolean;
 }
 
@@ -1087,10 +1088,16 @@ async function loadPrepInputsForUser(
 
   const profile = await getProfileForUser(userId);
   const candidate = toFastApiCandidatePayload(profile);
-  const formText =
+  const rawFormText =
     typeof input.formText === "string" && input.formText.trim()
       ? input.formText.trim()
       : null;
+  const pastedIsUrl =
+    rawFormText !== null && /^(?:https?:\/\/|mailto:)\S+$/i.test(rawFormText);
+  const explicitAppUrl = sanitizeOptionalUrl(input.applicationUrl);
+  const effectiveApplicationUrl =
+    explicitAppUrl ?? (pastedIsUrl ? rawFormText : existing.applicationUrl);
+  const formText = pastedIsUrl ? null : rawFormText;
 
   let eligibilityReport: EligibilityReport | null = null;
   if (prisma.eligibilityAssessmentRecord?.findFirst) {
@@ -1126,7 +1133,7 @@ async function loadPrepInputsForUser(
       organization: existing.organization,
       opportunity_type: existing.opportunityType,
       deadline: existing.deadline,
-      application_url: existing.applicationUrl,
+      application_url: effectiveApplicationUrl,
       source_url: existing.sourceUrl,
       description_summary: existing.descriptionSummary,
       form_text: formText,

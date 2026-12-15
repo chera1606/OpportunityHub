@@ -120,7 +120,8 @@ describe("opportunity-service", () => {
       ["https://uni.example.edu/rss", "https://example.com/rss"],
       ["remotive"],
       [],
-      "user_1"
+      "user_1",
+      []
     );
 
     await discoverForUser("user_1", 0);
@@ -141,7 +142,8 @@ describe("opportunity-service", () => {
       [],
       [],
       ["https://t.me/s/freelance_ethio"],
-      "user_1"
+      "user_1",
+      []
     );
   });
 
