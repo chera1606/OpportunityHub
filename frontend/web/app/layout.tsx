@@ -1,0 +1,59 @@
+import type { Metadata } from "next";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import "./globals.css";
+
+const geistSans = Geist({
+  variable: "--font-geist-sans",
+  subsets: ["latin"],
+});
+
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
+
+const instrumentSerif = Instrument_Serif({
+  variable: "--font-instrument-serif",
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: "OpportunityHub — Know if you're eligible before you apply",
+    template: "%s · OpportunityHub",
+  },
+  description:
+    "OpportunityHub gathers scattered internships, scholarships, and graduate roles, checks the fine print against your real profile, and keeps every application in one pipeline.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "OpportunityHub — Know if you're eligible before you apply.",
+    description:
+      "Gather scattered internships, scholarships, and graduate roles. Verify eligibility with exact sentence proof before you apply.",
+    type: "website",
+    locale: "en_US",
+    siteName: "OpportunityHub",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "OpportunityHub — Know if you're eligible before you apply.",
+    description:
+      "Gather scattered internships, scholarships, and graduate roles. Verify eligibility with exact sentence proof before you apply.",
+  },
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} h-full antialiased`}
+    >
+      <body className="min-h-full flex flex-col bg-[var(--canvas)] text-[var(--ink)]">
+        {children}
+      </body>
+    </html>
+  );
+}
