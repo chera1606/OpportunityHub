@@ -509,6 +509,12 @@ export function DiscoveryWorkspace({
             if (!prev) return [mapped];
             return [mapped, ...prev.filter((p) => p.id !== mapped.id)];
           });
+          setForMeItems((prev) => {
+            const next = [mapped, ...prev.filter((p) => p.id !== mapped.id)];
+            next.sort((a, b) => (b.fitScore ?? 0) - (a.fitScore ?? 0));
+            return next;
+          });
+          setSelectedId((prev) => prev ?? mapped.id);
         }
       },
       onDone: (ev) => {
@@ -1164,6 +1170,29 @@ export function DiscoveryWorkspace({
               />
             ) : discovering || collecting ? (
               <SkeletonCards count={3} />
+            ) : catalogMergedItems.length > 0 ? (
+              <EmptyState
+                title={`${catalogMergedItems.length} opportunities collected — ready to rank for your profile`}
+                description={`You already have ${catalogMergedItems.length} jobs synced${mySourcesItems.length > 0 ? ` (${mySourcesItems.length} from your enabled sources)` : ""}. Score them against your CV and skills to see your top matches here, or browse them all directly.`}
+                actionLabel={
+                  profileIncomplete
+                    ? "Complete profile to match"
+                    : `Rank ${catalogMergedItems.length} jobs for me`
+                }
+                onAction={
+                  profileIncomplete
+                    ? () => router.push("/profile")
+                    : () => void handleDiscover()
+                }
+                secondaryActionLabel={`Browse All Jobs (${catalogMergedItems.length})`}
+                onSecondaryAction={() =>
+                  setFilters((f) => ({
+                    ...f,
+                    mode: "explore_all",
+                    kpi: "ALL",
+                  }))
+                }
+              />
             ) : (
               <EmptyOnboarding
                 profileReady={!profileIncomplete || localProfileReady}
