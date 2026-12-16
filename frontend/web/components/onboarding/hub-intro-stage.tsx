@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api-browser";
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
 import type { JobSourceDto } from "@/lib/services/source-service";
 import { updateOnboardingState } from "@/lib/onboarding-store";
+import { WelcomeAnimatic } from "@/components/onboarding/welcome-animatic";
 import { InlineProfileBuilder } from "@/components/onboarding/inline-profile-builder";
 import { LaunchpadStep } from "@/components/onboarding/launchpad-step";
 
@@ -380,6 +381,36 @@ export function HubIntroStage({
     }
     router.push(targetPath);
     router.refresh();
+  }
+
+  if (phase === "intro") {
+    return (
+      <WelcomeAnimatic
+        forceOpen
+        userId={userId}
+        profile={profile}
+        sources={sources}
+        onboardingCompletedAt={null}
+        savedCount={0}
+        onProfileSaved={() => router.refresh()}
+        onDone={() => {
+          void completeOnboardingAndGo("/dashboard", true);
+        }}
+        onStartDiscover={(query) => {
+          const params = new URLSearchParams({ autosearch: "1" });
+          if (query.trim()) {
+            params.set("q", query.trim());
+          }
+          void completeOnboardingAndGo(`/dashboard?${params.toString()}`);
+        }}
+        onCheckJob={({ url, rawText }) => {
+          const params = new URLSearchParams({ analyze: "1" });
+          if (url.trim()) params.set("url", url.trim());
+          if (rawText.trim()) params.set("text", rawText.trim().slice(0, 1500));
+          void completeOnboardingAndGo(`/dashboard?${params.toString()}`);
+        }}
+      />
+    );
   }
 
   function handleBuildProfile() {
