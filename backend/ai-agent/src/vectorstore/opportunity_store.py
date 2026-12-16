@@ -2,11 +2,17 @@ import hashlib
 import json
 import logging
 import math
+import os
 import sqlite3
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
+
+try:
+    import psycopg
+except ImportError:  # pragma: no cover - optional in offline SQLite-only envs
+    psycopg = None  # type: ignore[assignment]
 
 from src.schemas.opportunity import (
     OpportunitySchema,
@@ -56,25 +62,103 @@ def format_opportunity_for_embedding(opp: OpportunitySchema) -> str:
     return base
 
 
+def format_pgvector_literal(vec: list[float]) -> str:
+    """Formats a float list into pgvector text syntax: '[0.1,0.2,...]'."""
+    return "[" + ",".join(f"{float(v):.8g}" for v in vec) + "]"
+
+
 class OpportunityVectorStore:
     """
-    SQLite-backed persistent vector store supporting stable canonical IDs,
-    legacy row promotion, idempotent upserts, per-user visibility isolation,
-    cross-source fingerprint queries, and SQL pre-filtered cosine similarity search.
+    Persistent vector store supporting both PostgreSQL (`pgvector`, for production)
+    and SQLite (for offline local dev/tests), with canonical IDs, idempotent upserts,
+    per-user visibility isolation, fingerprint lookup, and cosine similarity search.
     """
 
-    def __init__(self, db_path: Optional[Path] = None):
+    def __init__(
+        self,
+        db_path: Optional[Path] = None,
+        database_url: Optional[str] = None,
+        connect_fn: Optional[Callable[[str], Any]] = None,
+    ):
+        resolved_url = (
+            database_url
+            if database_url is not None
+            else (
+                os.getenv("OPPORTUNITY_DATABASE_URL")
+                or os.getenv("DIRECT_URL")
+                or os.getenv("DATABASE_URL")
+                or ""
+            ).strip()
+        )
+        self.database_url: Optional[str] = (
+            resolved_url
+            if resolved_url.startswith(("postgresql://", "postgres://"))
+            else None
+        )
+        self.is_postgres = self.database_url is not None
+        self._pg_connect_fn = connect_fn
         self.db_path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.is_postgres:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> Any:
+        if self.is_postgres:
+            assert self.database_url is not None
+            if self._pg_connect_fn is not None:
+                return self._pg_connect_fn(self.database_url)
+            if psycopg is None:
+                raise RuntimeError(
+                    "psycopg is required for PostgreSQL vector storage. Install psycopg[binary]."
+                )
+            return psycopg.connect(self.database_url)
+
         conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA busy_timeout = 5000;")
         return conn
 
     def _init_schema(self) -> None:
+        if self.is_postgres:
+            with self._connect() as conn:
+                conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_opportunities (
+                        id TEXT PRIMARY KEY,
+                        content_hash TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        organization TEXT NOT NULL,
+                        opportunity_type TEXT NOT NULL,
+                        deadline TEXT,
+                        is_remote BOOLEAN NOT NULL,
+                        location TEXT NOT NULL,
+                        opportunity_json TEXT NOT NULL,
+                        embedding vector NOT NULL,
+                        opportunity_id TEXT,
+                        external_id TEXT,
+                        source_name TEXT,
+                        fingerprint_key TEXT,
+                        schema_version INTEGER NOT NULL DEFAULT 1,
+                        owner_user_id TEXT,
+                        embedding_model TEXT
+                    )
+                    """
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_ai_opp_opportunity_id ON ai_opportunities(opportunity_id)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_ai_opp_source_ext ON ai_opportunities(source_name, external_id)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_ai_opp_fingerprint ON ai_opportunities(fingerprint_key)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_ai_opp_owner ON ai_opportunities(owner_user_id)"
+                )
+                conn.commit()
+            return
         with self._connect() as conn:
             conn.execute(
                 """
@@ -164,11 +248,18 @@ class OpportunityVectorStore:
                 )
             conn.commit()
 
-    @staticmethod
-    def _owner_filter_clause(user_id: Optional[str]) -> tuple[str, list[object]]:
+    @property
+    def _table(self) -> str:
+        return "ai_opportunities" if self.is_postgres else "opportunities"
+
+    @property
+    def _ph(self) -> str:
+        return "%s" if self.is_postgres else "?"
+
+    def _owner_filter_clause(self, user_id: Optional[str]) -> tuple[str, list[object]]:
         cleaned = user_id.strip() if isinstance(user_id, str) and user_id.strip() else None
         if cleaned:
-            return "owner_user_id = ?", [cleaned]
+            return f"owner_user_id = {self._ph}", [cleaned]
         return "owner_user_id IS NULL", []
 
     @staticmethod
@@ -198,14 +289,18 @@ class OpportunityVectorStore:
 
     def _find_existing_row(
         self,
-        conn: sqlite3.Connection,
+        conn: Any,
         opp: OpportunitySchema,
         canonical_id: str,
         owner_user_id: Optional[str] = None,
     ) -> Optional[tuple[str, str]]:
+        ph = self._ph
+        table = self._table
+        owner_cmp = f"owner_user_id IS NOT DISTINCT FROM {ph}" if self.is_postgres else f"owner_user_id IS {ph}"
+
         # 1. Exact canonical row ID match (scoped to same owner)
         row = conn.execute(
-            "SELECT id, content_hash FROM opportunities WHERE (id = ? OR opportunity_id = ?) AND owner_user_id IS ?",
+            f"SELECT id, content_hash FROM {table} WHERE (id = {ph} OR opportunity_id = {ph}) AND {owner_cmp}",
             (canonical_id, canonical_id, owner_user_id),
         ).fetchone()
         if row is not None:
@@ -214,7 +309,7 @@ class OpportunityVectorStore:
         # 2. Provider-specific (source_name, external_id) match within same owner scope
         if opp.source_name and opp.external_id:
             row = conn.execute(
-                "SELECT id, content_hash FROM opportunities WHERE source_name = ? AND external_id = ? AND owner_user_id IS ?",
+                f"SELECT id, content_hash FROM {table} WHERE source_name = {ph} AND external_id = {ph} AND {owner_cmp}",
                 (opp.source_name, opp.external_id, owner_user_id),
             ).fetchone()
             if row is not None:
@@ -224,7 +319,7 @@ class OpportunityVectorStore:
         if owner_user_id is None:
             legacy_id = compute_legacy_id(opp.organization, opp.title)
             row = conn.execute(
-                "SELECT id, content_hash, source_name, external_id FROM opportunities WHERE id = ? AND owner_user_id IS NULL",
+                f"SELECT id, content_hash, source_name, external_id FROM {table} WHERE id = {ph} AND owner_user_id IS NULL",
                 (legacy_id,),
             ).fetchone()
             if row is not None:
@@ -273,28 +368,43 @@ class OpportunityVectorStore:
                 return False
 
             vector = embed_fn(text)
+            ph = self._ph
+            table = self._table
+            is_remote_val: Any = (
+                bool(normalized_opp.is_remote)
+                if self.is_postgres
+                else (1 if normalized_opp.is_remote else 0)
+            )
+            vec_col = "embedding" if self.is_postgres else "embedding_json"
+            vec_val = (
+                format_pgvector_literal(vector)
+                if self.is_postgres
+                else json.dumps(vector)
+            )
+            vec_expr = f"{ph}::vector" if self.is_postgres else ph
+
             if existing is not None:
                 existing_pk = existing[0]
                 conn.execute(
-                    """
-                    UPDATE opportunities
-                    SET id = ?,
-                        content_hash = ?,
-                        title = ?,
-                        organization = ?,
-                        opportunity_type = ?,
-                        deadline = ?,
-                        is_remote = ?,
-                        location = ?,
-                        opportunity_json = ?,
-                        embedding_json = ?,
-                        opportunity_id = ?,
-                        external_id = ?,
-                        source_name = ?,
-                        fingerprint_key = ?,
-                        schema_version = ?,
-                        owner_user_id = ?
-                    WHERE id = ?
+                    f"""
+                    UPDATE {table}
+                    SET id = {ph},
+                        content_hash = {ph},
+                        title = {ph},
+                        organization = {ph},
+                        opportunity_type = {ph},
+                        deadline = {ph},
+                        is_remote = {ph},
+                        location = {ph},
+                        opportunity_json = {ph},
+                        {vec_col} = {vec_expr},
+                        opportunity_id = {ph},
+                        external_id = {ph},
+                        source_name = {ph},
+                        fingerprint_key = {ph},
+                        schema_version = {ph},
+                        owner_user_id = {ph}
+                    WHERE id = {ph}
                     """,
                     (
                         canonical_id,
@@ -303,10 +413,10 @@ class OpportunityVectorStore:
                         normalized_opp.organization,
                         normalized_opp.opportunity_type.value,
                         normalized_opp.deadline,
-                        1 if normalized_opp.is_remote else 0,
+                        is_remote_val,
                         normalized_opp.location,
                         normalized_opp.model_dump_json(),
-                        json.dumps(vector),
+                        vec_val,
                         canonical_id,
                         normalized_opp.external_id,
                         normalized_opp.source_name,
@@ -318,13 +428,13 @@ class OpportunityVectorStore:
                 )
             else:
                 conn.execute(
-                    """
-                    INSERT INTO opportunities (
+                    f"""
+                    INSERT INTO {table} (
                         id, content_hash, title, organization, opportunity_type,
-                        deadline, is_remote, location, opportunity_json, embedding_json,
+                        deadline, is_remote, location, opportunity_json, {vec_col},
                         opportunity_id, external_id, source_name, fingerprint_key, schema_version,
                         owner_user_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {vec_expr}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph})
                     """,
                     (
                         canonical_id,
@@ -333,10 +443,10 @@ class OpportunityVectorStore:
                         normalized_opp.organization,
                         normalized_opp.opportunity_type.value,
                         normalized_opp.deadline,
-                        1 if normalized_opp.is_remote else 0,
+                        is_remote_val,
                         normalized_opp.location,
                         normalized_opp.model_dump_json(),
-                        json.dumps(vector),
+                        vec_val,
                         canonical_id,
                         normalized_opp.external_id,
                         normalized_opp.source_name,
@@ -374,26 +484,46 @@ class OpportunityVectorStore:
         user_id: Optional[str] = None,
     ) -> list[tuple[float, OpportunitySchema]]:
         """
-        Performs SQL metadata pre-filtering followed by cosine similarity ranking.
-        Visible rows include public feed items (`owner_user_id IS NULL`) plus items
-        owned by `user_id` when provided.
+        Performs SQL metadata pre-filtering followed by cosine similarity ranking
+        (natively in pgvector when using PostgreSQL, or in-process for SQLite).
         """
+        ph = self._ph
+        table = self._table
         owner_clause, params = self._owner_filter_clause(user_id)
         clauses: list[str] = [owner_clause]
 
         if remote_only:
-            clauses.append("is_remote = 1")
+            clauses.append("is_remote = TRUE" if self.is_postgres else "is_remote = 1")
         if opportunity_type:
-            clauses.append("opportunity_type = ?")
+            clauses.append(f"opportunity_type = {ph}")
             params.append(opportunity_type.strip().lower())
 
         where_sql = f"WHERE {' AND '.join(clauses)}"
-        sql = f"SELECT opportunity_json, embedding_json FROM opportunities {where_sql}"
+
+        if self.is_postgres:
+            query_lit = format_pgvector_literal(query_vector)
+            sql = (
+                f"SELECT opportunity_json, (1 - (embedding <=> {ph}::vector)) AS similarity "
+                f"FROM {table} {where_sql} "
+                f"ORDER BY embedding <=> {ph}::vector ASC LIMIT {ph}"
+            )
+            pg_params = [query_lit, *params, query_lit, max(1, int(top_k) * 3)]
+            with self._connect() as conn:
+                rows = conn.execute(sql, pg_params).fetchall()
+            scored: list[tuple[float, OpportunitySchema]] = []
+            for opp_json, sim in rows:
+                score = float(sim or 0.0)
+                if score >= min_score:
+                    scored.append((score, OpportunitySchema.model_validate_json(opp_json)))
+            scored.sort(key=lambda item: item[0], reverse=True)
+            return scored[:top_k]
+
+        sql = f"SELECT opportunity_json, embedding_json FROM {table} {where_sql}"
 
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
 
-        scored: list[tuple[float, OpportunitySchema]] = []
+        scored = []
         for opp_json, emb_json in rows:
             vector = json.loads(emb_json)
             score = cosine_similarity(query_vector, vector)
@@ -409,7 +539,7 @@ class OpportunityVectorStore:
         owner_clause, params = self._owner_filter_clause(user_id)
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT opportunity_json FROM opportunities WHERE {owner_clause} ORDER BY organization, title",
+                f"SELECT opportunity_json FROM {self._table} WHERE {owner_clause} ORDER BY organization, title",
                 params,
             ).fetchall()
         return [OpportunitySchema.model_validate_json(r[0]) for r in rows]
@@ -423,16 +553,17 @@ class OpportunityVectorStore:
         owner_clause, owner_params = self._owner_filter_clause(user_id)
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT opportunity_json FROM opportunities WHERE fingerprint_key = ? AND {owner_clause}",
+                f"SELECT opportunity_json FROM {self._table} WHERE fingerprint_key = {self._ph} AND {owner_clause}",
                 [fingerprint_key, *owner_params],
             ).fetchall()
         return [OpportunitySchema.model_validate_json(r[0]) for r in rows]
 
     def get_by_opportunity_id(self, opportunity_id: str) -> Optional[OpportunitySchema]:
         """Fetches a single opportunity by canonical opportunity_id or primary id."""
+        ph = self._ph
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT opportunity_json FROM opportunities WHERE opportunity_id = ? OR id = ?",
+                f"SELECT opportunity_json FROM {self._table} WHERE opportunity_id = {ph} OR id = {ph}",
                 (opportunity_id, opportunity_id),
             ).fetchone()
         return OpportunitySchema.model_validate_json(row[0]) if row else None
@@ -442,7 +573,7 @@ class OpportunityVectorStore:
         owner_clause, params = self._owner_filter_clause(user_id)
         with self._connect() as conn:
             row = conn.execute(
-                f"SELECT COUNT(*) FROM opportunities WHERE {owner_clause}",
+                f"SELECT COUNT(*) FROM {self._table} WHERE {owner_clause}",
                 params,
             ).fetchone()
         return int(row[0]) if row else 0
@@ -461,9 +592,11 @@ class OpportunityVectorStore:
             if isinstance(user_id, str) and user_id.strip()
             else None
         )
+        ph = self._ph
+        owner_cmp = f"owner_user_id IS NOT DISTINCT FROM {ph}" if self.is_postgres else f"owner_user_id IS {ph}"
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT 1 FROM opportunities WHERE source_name = ? AND external_id = ? AND owner_user_id IS ? LIMIT 1",
+                f"SELECT 1 FROM {self._table} WHERE source_name = {ph} AND external_id = {ph} AND {owner_cmp} LIMIT 1",
                 (source_name, external_id, cleaned_owner),
             ).fetchone()
         return row is not None
