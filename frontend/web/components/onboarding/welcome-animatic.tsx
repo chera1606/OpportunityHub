@@ -207,6 +207,7 @@ export function WelcomeAnimatic({
   sources,
   onboardingCompletedAt,
   savedCount,
+  forceOpen = false,
   onDone,
   onProfileSaved,
   onStartDiscover,
@@ -217,6 +218,7 @@ export function WelcomeAnimatic({
   sources: JobSourceDto[];
   onboardingCompletedAt: string | null;
   savedCount: number;
+  forceOpen?: boolean;
   onDone?: () => void;
   onProfileSaved?: () => void;
   onStartDiscover?: (query: string) => void;
@@ -238,6 +240,7 @@ export function WelcomeAnimatic({
     !profile.targetRole.trim() || profile.skills.length === 0;
 
   const shouldShow =
+    forceOpen ||
     replayed ||
     (!state.welcomeSkipped &&
       !state.optedOutPermanently &&
@@ -245,7 +248,7 @@ export function WelcomeAnimatic({
       savedCount === 0);
 
   const effectiveStep =
-    !replayed && state.welcomeSeen && step === "intro"
+    !forceOpen && !replayed && state.welcomeSeen && step === "intro"
       ? profileIncomplete
         ? "builder"
         : "launchpad"
