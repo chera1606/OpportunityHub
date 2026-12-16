@@ -88,7 +88,10 @@ class OpportunityVectorStore:
                 or os.getenv("DIRECT_URL")
                 or os.getenv("DATABASE_URL")
                 or ""
-            ).strip()
+            )
+            .strip()
+            .strip('"')
+            .strip("'")
         )
         self.database_url: Optional[str] = (
             resolved_url
@@ -111,7 +114,7 @@ class OpportunityVectorStore:
                 raise RuntimeError(
                     "psycopg is required for PostgreSQL vector storage. Install psycopg[binary]."
                 )
-            return psycopg.connect(self.database_url)
+            return psycopg.connect(self.database_url, prepare_threshold=None)
 
         conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         conn.execute("PRAGMA journal_mode = WAL;")
