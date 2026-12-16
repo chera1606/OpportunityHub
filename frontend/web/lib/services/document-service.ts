@@ -207,8 +207,103 @@ function buildPrivateFilePath(
   return target;
 }
 
+function getSupabaseStorageConfig(): {
+  url: string;
+  serviceRoleKey: string;
+  bucket: string;
+} | null {
+  let url =
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    "";
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
+  if (!url || !serviceRoleKey) {
+    return null;
+  }
+  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    url = url.includes(".") ? `https://${url}` : `https://${url}.supabase.co`;
+  }
+  const bucket =
+    process.env.SUPABASE_STORAGE_BUCKET?.trim() || "candidate-documents";
+  return {
+    url: url.replace(/\/+$/, ""),
+    serviceRoleKey,
+    bucket,
+  };
+}
+
+async function persistStoredDocument(
+  userId: string,
+  docId: string,
+  ext: "pdf" | "docx",
+  buffer: Uint8Array,
+  mimeType: string
+): Promise<string> {
+  const safeUser = sanitizePathSegment(userId, "userId");
+  const safeDoc = sanitizePathSegment(docId, "documentId");
+  const supabase = getSupabaseStorageConfig();
+
+  if (supabase) {
+    const objectKey = `${safeUser}/${safeDoc}.${ext}`;
+    const res = await fetch(
+      `${supabase.url}/storage/v1/object/${encodeURIComponent(supabase.bucket)}/${objectKey}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${supabase.serviceRoleKey}`,
+          apikey: supabase.serviceRoleKey,
+          "Content-Type": mimeType,
+          "x-upsert": "true",
+        },
+        body: new Uint8Array(buffer),
+        signal: AbortSignal.timeout(20_000),
+      }
+    );
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      const detail = errBody.slice(0, 200).trim();
+      throw new ServiceError(
+        502,
+        `Failed to store uploaded document in Supabase Storage (${res.status}${detail ? `: ${detail}` : ""}).`,
+        "STORAGE_UPLOAD_FAILED"
+      );
+    }
+    return `supabase://${supabase.bucket}/${objectKey}`;
+  }
+
+  const storagePath = buildPrivateFilePath(userId, docId, ext);
+  await fs.mkdir(path.dirname(storagePath), { recursive: true });
+  await fs.writeFile(storagePath, buffer);
+  return storagePath;
+}
+
 async function safeDeleteFile(filePath: string | null | undefined): Promise<void> {
   if (!filePath) return;
+  if (filePath.startsWith("supabase://")) {
+    const supabase = getSupabaseStorageConfig();
+    if (!supabase) return;
+    const withoutScheme = filePath.slice("supabase://".length);
+    const slashIdx = withoutScheme.indexOf("/");
+    if (slashIdx <= 0) return;
+    const bucket = withoutScheme.slice(0, slashIdx);
+    const objectKey = withoutScheme.slice(slashIdx + 1);
+    try {
+      await fetch(
+        `${supabase.url}/storage/v1/object/${encodeURIComponent(bucket)}/${objectKey}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${supabase.serviceRoleKey}`,
+            apikey: supabase.serviceRoleKey,
+          },
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+    } catch {
+      // Ignore network/already-deleted cleanup failures cleanly
+    }
+    return;
+  }
   try {
     await fs.unlink(filePath);
   } catch {
@@ -696,9 +791,13 @@ export async function uploadAndExtractDocumentForUser(
   }
 
   const docId = crypto.randomUUID().replace(/-/g, "");
-  const storagePath = buildPrivateFilePath(userId, docId, fileType);
-  await fs.mkdir(path.dirname(storagePath), { recursive: true });
-  await fs.writeFile(storagePath, input.buffer);
+  const storagePath = await persistStoredDocument(
+    userId,
+    docId,
+    fileType,
+    input.buffer,
+    mimeType
+  );
 
   const createdDoc = await prisma.uploadedDocument.create({
     data: {
@@ -892,9 +991,13 @@ export async function prepareDocumentStreamForUser(
   }
 
   const docId = crypto.randomUUID().replace(/-/g, "");
-  const storagePath = buildPrivateFilePath(userId, docId, fileType);
-  await fs.mkdir(path.dirname(storagePath), { recursive: true });
-  await fs.writeFile(storagePath, input.buffer);
+  const storagePath = await persistStoredDocument(
+    userId,
+    docId,
+    fileType,
+    input.buffer,
+    mimeType
+  );
 
   const createdDoc = await prisma.uploadedDocument.create({
     data: {
