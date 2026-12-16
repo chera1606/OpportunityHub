@@ -16,9 +16,24 @@ function isPrismaClientCurrent(client: PrismaClient | undefined): client is Pris
     );
 }
 
+function normalizeDatabaseUrl(rawUrl: string | undefined): string | undefined {
+    if (!rawUrl) return undefined;
+    const cleaned = rawUrl.trim().replace(/^["']|["']$/g, "");
+    if (cleaned.includes(":6543") && !cleaned.includes("pgbouncer=true")) {
+        const sep = cleaned.includes("?") ? "&" : "?";
+        return `${cleaned}${sep}pgbouncer=true`;
+    }
+    return cleaned;
+}
+
+const resolvedDatabaseUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+
 export const prisma = isPrismaClientCurrent(globalForPrisma.prisma)
     ? globalForPrisma.prisma
     : new PrismaClient({
+          ...(resolvedDatabaseUrl
+              ? { datasources: { db: { url: resolvedDatabaseUrl } } }
+              : {}),
           log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
       });
 
