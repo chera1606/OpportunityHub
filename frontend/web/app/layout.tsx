@@ -20,6 +20,10 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+  },
   title: {
     default: "OpportunityHub — Know if you're eligible before you apply",
     template: "%s · OpportunityHub",
