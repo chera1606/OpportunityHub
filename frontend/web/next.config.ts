@@ -23,6 +23,7 @@ export function buildSecurityHeaders(isProduction = process.env.NODE_ENV === "pr
 
 const nextConfig: NextConfig = {
   /* config options here */
+  devIndicators: false,
   allowedDevOrigins: ["*.trycloudflare.com", "10.42.0.182"],
   cacheComponents: true,
   partialPrefetching: true,

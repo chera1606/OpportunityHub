@@ -519,7 +519,7 @@ export function AppNav({
                 <div
                   role="dialog"
                   aria-label="Notifications"
-                  className="absolute right-0 top-12 sm:top-11 z-50 w-72 sm:w-80 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-3 shadow-[var(--shadow-overlay)]"
+                  className="absolute right-0 top-12 sm:top-11 z-50 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-3 shadow-[var(--shadow-overlay)]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--ink)]">
