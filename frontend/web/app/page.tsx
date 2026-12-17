@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { getNavPrimaryAction } from "@/lib/home-demo-data";
 import { HomeThemeToggle } from "@/components/home/theme-toggle";
+import { HomeMobileMenu } from "@/components/home/home-mobile-menu";
 import { HeroVerdictDemo } from "@/components/home/hero-verdict-demo";
 import { ScatterToList } from "@/components/home/scatter-to-list";
 import { StickyStory } from "@/components/home/sticky-story";
@@ -33,20 +34,27 @@ async function checkSignedIn(): Promise<boolean> {
 
 function HeaderActionsFallback() {
   return (
-    <div className="flex items-center gap-3 shrink-0">
-      <HomeThemeToggle />
+    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="hidden sm:inline-flex">
+        <HomeThemeToggle />
+      </div>
       <Link
         href="/login"
-        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center whitespace-nowrap px-2 py-2 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors"
+        className="hidden sm:inline-flex min-h-[36px] items-center whitespace-nowrap px-2 py-2 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors"
       >
         Sign in
       </Link>
       <Link
         href="/login"
-        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
       >
         Get started
       </Link>
+      <HomeMobileMenu
+        isSignedIn={false}
+        primaryHref="/login"
+        primaryLabel="Get started"
+      />
     </div>
   );
 }
@@ -56,22 +64,29 @@ async function HeaderAuthActions() {
   const primary = getNavPrimaryAction(isSignedIn);
 
   return (
-    <div className="flex items-center gap-3 shrink-0">
-      <HomeThemeToggle />
+    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="hidden sm:inline-flex">
+        <HomeThemeToggle />
+      </div>
       {!isSignedIn ? (
         <Link
           href="/login"
-          className="min-h-[44px] sm:min-h-[36px] inline-flex items-center whitespace-nowrap px-2 py-2 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors"
+          className="hidden sm:inline-flex min-h-[36px] items-center whitespace-nowrap px-2 py-2 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors"
         >
           Sign in
         </Link>
       ) : null}
       <Link
         href={primary.href}
-        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
       >
         {primary.label}
       </Link>
+      <HomeMobileMenu
+        isSignedIn={isSignedIn}
+        primaryHref={primary.href}
+        primaryLabel={primary.label}
+      />
     </div>
   );
 }
@@ -118,7 +133,7 @@ export default function HomePage() {
 
       {/* 1. Navigation (64px sticky solid paper bar) */}
       <header className="sticky top-0 z-40 h-16 border-b border-[var(--border)] bg-[var(--canvas)]">
-        <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 h-full flex items-center justify-between gap-6">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 h-full flex items-center justify-between gap-3 sm:gap-6">
           <Link
             href="/"
             className="flex items-center gap-2 text-sm font-semibold tracking-tight text-[var(--ink)] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px]"
@@ -164,7 +179,7 @@ export default function HomePage() {
             }}
           />
 
-          <div className="relative max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] lg:min-h-[calc(100svh-64px)] flex items-center">
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] lg:min-h-[calc(100svh-64px)] flex items-center">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-start w-full">
               {/* Left: Columns 1-5 */}
               <div className="lg:col-span-5 space-y-6 lg:pt-8">
@@ -212,7 +227,7 @@ export default function HomePage() {
 
         {/* 3. Scatter to one list */}
         <section className="border-b border-[var(--border)]">
-          <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] space-y-12">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
             <div className="max-w-[62ch] space-y-4">
               <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
                 THE PROBLEM
@@ -236,7 +251,7 @@ export default function HomePage() {
           id="how-it-works"
           className="scroll-mt-20 border-b border-[var(--border)]"
         >
-          <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] space-y-12">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
             <div className="space-y-4">
               <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
                 HOW IT WORKS
@@ -255,7 +270,7 @@ export default function HomePage() {
           id="features"
           className="scroll-mt-20 border-b border-[var(--border)]"
         >
-          <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] space-y-12">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
             <div className="space-y-4">
               <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
                 FEATURES
@@ -271,7 +286,7 @@ export default function HomePage() {
 
         {/* 6. Honesty comparison */}
         <section className="border-b border-[var(--border)]">
-          <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] space-y-12">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
             <div className="max-w-[62ch] space-y-4">
               <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
                 OUR HONESTY RULE
@@ -291,7 +306,7 @@ export default function HomePage() {
 
         {/* 7. Pipeline moment */}
         <section className="border-b border-[var(--border)]">
-          <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] space-y-12">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
             <div className="max-w-[62ch] space-y-4">
               <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
                 PIPELINE
@@ -313,7 +328,7 @@ export default function HomePage() {
           id="faq"
           className="scroll-mt-20 border-b border-[var(--border)]"
         >
-          <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[72px] md:py-[96px] xl:py-[128px] space-y-12">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
             <div className="space-y-4">
               <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
                 FAQ
@@ -338,7 +353,7 @@ export default function HomePage() {
               backgroundSize: "48px 48px",
             }}
           />
-          <div className="relative max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-[96px] md:py-[128px] xl:py-[144px] text-center space-y-8">
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-16 sm:py-[96px] md:py-[128px] xl:py-[144px] text-center space-y-6 sm:space-y-8">
             <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
               READY WHEN YOU ARE
             </p>
@@ -361,7 +376,7 @@ export default function HomePage() {
 
       {/* Quiet Editorial Footer */}
       <footer className="border-t border-[var(--border)] bg-[var(--surface)]">
-        <div className="max-w-[1200px] mx-auto px-5 md:px-8 xl:px-12 py-12 flex flex-col md:flex-row md:items-end justify-between gap-8">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-10 sm:py-12 flex flex-col md:flex-row md:items-end justify-between gap-8">
           <div className="space-y-2">
             <Link
               href="/"
@@ -382,21 +397,21 @@ export default function HomePage() {
 
           <nav
             aria-label="Footer"
-            className="flex flex-wrap items-center gap-6 text-xs font-medium text-[var(--ink-secondary)]"
+            className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-[var(--ink-secondary)]"
           >
-            <Link href="/dashboard" className="hover:text-[var(--ink)]">
+            <Link href="/dashboard" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
               Discover
             </Link>
-            <Link href="/pipeline" className="hover:text-[var(--ink)]">
+            <Link href="/pipeline" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
               Pipeline
             </Link>
-            <Link href="/sources" className="hover:text-[var(--ink)]">
+            <Link href="/sources" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
               Sources
             </Link>
-            <Link href="/profile" className="hover:text-[var(--ink)]">
+            <Link href="/profile" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
               Profile
             </Link>
-            <Link href="/privacy" className="hover:text-[var(--ink)]">
+            <Link href="/privacy" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
               Privacy
             </Link>
           </nav>

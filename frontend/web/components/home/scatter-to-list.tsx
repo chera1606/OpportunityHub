@@ -127,7 +127,7 @@ export function ScatterToList() {
       className="relative h-[140vh] lg:h-[200vh]"
       aria-label="Scattered job posts organizing into one sorted list"
     >
-      <div className="sticky top-20 min-h-[500px] lg:min-h-[540px] rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)]/50 overflow-hidden p-4 sm:p-6 flex flex-col justify-between">
+      <div className="sticky top-20 min-h-[420px] sm:min-h-[500px] lg:min-h-[540px] rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)]/50 overflow-hidden p-4 sm:p-6 flex flex-col justify-between">
         <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-3">
           <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
             {progress > 0.6
