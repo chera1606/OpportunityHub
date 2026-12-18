@@ -1,6 +1,7 @@
 import logging
+import os
 import time
-from typing import Optional
+from typing import Any, Optional
 import uuid
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -75,16 +76,60 @@ from src.services.url_analyzer import (
 )
 from src.tools.opportunity_search import default_vector_store, get_embedding
 from src.observability.logging_config import configure_logging, request_id_var
-from src.security.service_auth import verify_internal_service_token
+from src.security.service_auth import _is_production_env, verify_internal_service_token
 
 configure_logging()
 logger = logging.getLogger("opportunityhub.api")
 
-app = FastAPI(
-    title="OpportunityHub AI Agent Service",
-    description="Internal agentic microservice for opportunity extraction and candidate assessment.",
-    version="1.0.0"
-)
+
+def build_fastapi_kwargs(is_prod: Optional[bool] = None) -> dict[str, Any]:
+    """Disables interactive OpenAPI/Swagger endpoints in production."""
+    prod = _is_production_env() if is_prod is None else is_prod
+    return {
+        "title": "OpportunityHub AI Agent Service",
+        "description": "Internal agentic microservice for opportunity extraction and candidate assessment.",
+        "version": "1.0.0",
+        "docs_url": None if prod else "/docs",
+        "redoc_url": None if prod else "/redoc",
+        "openapi_url": None if prod else "/openapi.json",
+    }
+
+
+def _internal_error(operation: str, exc: Exception) -> HTTPException:
+    """Logs full traceback with correlation ID and masks raw internals in production."""
+    req_id = request_id_var.get()
+    logger.exception("%s failed (request_id=%s)", operation, req_id, exc_info=exc)
+    if _is_production_env():
+        return HTTPException(
+            status_code=500,
+            detail={
+                "rule": "INTERNAL_ERROR",
+                "message": f"{operation} failed due to an internal error.",
+                "request_id": req_id,
+            },
+        )
+    return HTTPException(status_code=500, detail=f"{operation} failed: {str(exc)}")
+
+
+def check_readiness() -> tuple[int, dict[str, Any]]:
+    """Checks database connectivity and required production configuration."""
+    db_ok = False
+    try:
+        db_ok = default_vector_store.ping()
+    except Exception as exc:
+        logger.warning("Readiness DB ping failed: %s", exc)
+    gemini_ok = bool((os.getenv("GEMINI_API_KEY") or "").strip())
+    is_prod = _is_production_env()
+    ready = db_ok and (gemini_ok or not is_prod)
+    payload = {
+        "status": "ready" if ready else "not_ready",
+        "database": "ok" if db_ok else "error",
+        "gemini_configured": gemini_ok,
+    }
+    return (200 if ready else 503), payload
+
+
+app = FastAPI(**build_fastapi_kwargs())
 
 
 @app.middleware("http")
@@ -217,6 +262,12 @@ def health_check():
     return {"status": "healthy", "service": "ai-agent"}
 
 
+@app.get("/ready")
+def readiness_check():
+    status_code, payload = check_readiness()
+    return JSONResponse(status_code=status_code, content=payload)
+
+
 @api_router.post("/extract", response_model=OpportunitySchema)
 def extract_opportunity(request: ExtractionRequest):
     try:
@@ -226,7 +277,7 @@ def extract_opportunity(request: ExtractionRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Extraction failed: {str(e)}")
+        raise _internal_error("Extraction", e)
 
 
 @api_router.post("/assess", response_model=AssessmentResult)
@@ -240,7 +291,7 @@ def assess_candidate(request: AssessmentRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Assessment failed: {str(e)}")
+        raise _internal_error("Assessment", e)
 
 
 @api_router.post("/discover", response_model=DiscoveryResult)
@@ -255,7 +306,7 @@ def discover_opportunities(request: DiscoveryRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
+        raise _internal_error("Discovery", e)
 
 
 @api_router.post("/discover/stream")
@@ -284,7 +335,7 @@ def chat_with_agent(request: ChatRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Chat turn failed: {str(e)}")
+        raise _internal_error("Chat turn", e)
 
 
 @api_router.post("/chat/stream")
@@ -338,7 +389,7 @@ def ingest_opportunity(request: IngestOpportunityRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
+        raise _internal_error("Ingestion", e)
 
 
 @api_router.get("/sources")
@@ -361,7 +412,7 @@ def analyze_opportunity(request: AnalyzeOpportunityRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise _internal_error("Analysis", e)
 
 
 @api_router.post("/analyze/stream")
@@ -449,7 +500,7 @@ def collect_opportunities(request: CollectOpportunitiesRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Collection failed: {str(e)}")
+        raise _internal_error("Collection", e)
 
 
 @api_router.post("/collect/stream")
@@ -509,9 +560,7 @@ def prepare_application(request: PrepareApplicationRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Application preparation failed: {str(e)}"
-        )
+        raise _internal_error("Application preparation", e)
 
 
 @api_router.post("/prepare/stream")
@@ -565,9 +614,7 @@ def extract_document_profile(
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Document extraction failed: {str(e)}"
-        )
+        raise _internal_error("Document extraction", e)
 
 
 @api_router.post("/documents/extract/stream")
@@ -604,10 +651,10 @@ def analyze_email_reply(request: EmailAnalyzeRequest):
         raise HTTPException(
             status_code=400, detail={"rule": gv.rule, "message": str(gv)}
         )
+    except GeminiUnavailableError:
+        raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Email reply analysis failed: {str(e)}"
-        )
+        raise _internal_error("Email reply analysis", e)
 
 
 @api_router.post("/profiles/analyze-links", response_model=ProfileLinksAnalysisResult)
@@ -621,9 +668,7 @@ def analyze_profile_links(request: ProfileLinksAnalyzeRequest):
     except GeminiUnavailableError:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Profile links analysis failed: {str(e)}"
-        )
+        raise _internal_error("Profile links analysis", e)
 
 
 app.include_router(api_router)

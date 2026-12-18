@@ -109,7 +109,7 @@ export function HeroVerdictDemo() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => selectSample(item.id)}
-                  className={`cursor-pointer min-h-[36px] rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  className={`cursor-pointer min-h-[44px] sm:min-h-[36px] rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                     active
                       ? "bg-[var(--surface)] text-[var(--ink)] border border-[var(--border-strong)]"
                       : "text-[var(--ink-secondary)] hover:text-[var(--ink)] border border-transparent"
@@ -125,7 +125,7 @@ export function HeroVerdictDemo() {
             <button
               type="button"
               onClick={handleReplay}
-              className="cursor-pointer min-h-[36px] font-mono text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] underline underline-offset-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px] px-1"
+              className="cursor-pointer min-h-[44px] sm:min-h-[36px] font-mono text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] underline underline-offset-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px] px-1"
             >
               Replay
             </button>

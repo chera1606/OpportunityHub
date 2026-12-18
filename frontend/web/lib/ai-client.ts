@@ -30,13 +30,20 @@ export class AiServiceError extends Error {
     }
 }
 
+function cleanEnvValue(raw: string | undefined): string {
+    return (raw ?? "").trim().replace(/^["']|["']$/g, "");
+}
+
 function getAiBaseUrl(): string {
-    const baseUrl = process.env.AI_AGENT_URL ?? "http://127.0.0.1:8000";
+    const baseUrl =
+        cleanEnvValue(process.env.AI_AGENT_URL) ||
+        cleanEnvValue(process.env.AI_SERVICE_URL) ||
+        "http://127.0.0.1:8000";
     return baseUrl.replace(/\/+$/, "");
 }
 
 function getInternalServiceHeaders(): Record<string, string> {
-    const token = process.env.AI_INTERNAL_SERVICE_TOKEN?.trim();
+    const token = cleanEnvValue(process.env.AI_INTERNAL_SERVICE_TOKEN);
     const requestId =
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
             ? crypto.randomUUID()
