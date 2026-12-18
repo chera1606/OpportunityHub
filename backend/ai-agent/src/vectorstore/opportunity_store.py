@@ -603,3 +603,9 @@ class OpportunityVectorStore:
                 (source_name, external_id, cleaned_owner),
             ).fetchone()
         return row is not None
+
+    def ping(self) -> bool:
+        """Lightweight database connectivity check for /ready probes."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT 1").fetchone()
+        return row is not None and int(row[0]) == 1
