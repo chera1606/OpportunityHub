@@ -109,6 +109,7 @@ export function MatchCard({
   onSave,
   onPrepare,
   onAssess,
+  onDismiss,
   profileHref,
 }: {
   item: DashboardOpportunityItem;
@@ -123,6 +124,7 @@ export function MatchCard({
   onSave: () => void;
   onPrepare?: () => void;
   onAssess?: () => void;
+  onDismiss?: () => void;
   onOpenOriginal?: () => void;
   profileHref?: string;
 }) {
@@ -254,6 +256,30 @@ export function MatchCard({
             className="min-h-[44px] lg:min-h-[36px] rounded-[6px] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {isPreparing ? "Opening..." : "Prepare application"}
+          </button>
+        ) : null}
+
+        {onDismiss ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss();
+            }}
+            aria-label={`Remove ${item.title} from list`}
+            title="Remove from list"
+            className="min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--status-missing-border)] hover:text-[var(--status-missing-fg)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.75}
+              className="h-3.5 w-3.5"
+            >
+              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
+            </svg>
           </button>
         ) : null}
       </div>

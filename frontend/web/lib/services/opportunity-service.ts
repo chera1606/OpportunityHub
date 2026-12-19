@@ -3,6 +3,7 @@ import {
   analyzeOpportunity,
   assessOpportunity,
   collectOpportunities,
+  deleteOwnedOpportunity,
   discoverOpportunities,
   listIndexedOpportunities,
   prepareApplicationPack,
@@ -131,6 +132,12 @@ export interface AnalyzeOpportunityInput {
   saveToIndex?: boolean;
 }
 
+export type EligibilityOverrideAction =
+  | "OVERRIDE_SHOW"
+  | "REVOKE_OVERRIDE"
+  | "DISMISS"
+  | "RESTORE";
+
 export interface EligibilityOverrideDto {
   id: string;
   userId: string;
@@ -138,7 +145,7 @@ export interface EligibilityOverrideDto {
   title: string;
   organization: string;
   originalOutcome: string;
-  action: "OVERRIDE_SHOW" | "REVOKE_OVERRIDE";
+  action: EligibilityOverrideAction;
   reason: string;
   createdAt: string;
 }
@@ -147,8 +154,8 @@ export interface RecordEligibilityOverrideInput {
   opportunityId: string;
   title?: string;
   organization?: string;
-  originalOutcome: string;
-  action: "OVERRIDE_SHOW" | "REVOKE_OVERRIDE";
+  originalOutcome?: string;
+  action: EligibilityOverrideAction;
   reason?: string;
 }
 
@@ -629,15 +636,28 @@ export async function discoverForUser(
 ): Promise<DiscoveryResult> {
   const candidate = await loadReadyCandidatePayload(userId);
   const clampedTopK = Math.min(Math.max(Math.trunc(topK), 1), 10);
-  const result = await discoverOpportunities(candidate, clampedTopK, userId);
+  const [result, overrides] = await Promise.all([
+    discoverOpportunities(candidate, clampedTopK, userId),
+    listActiveOverrides(userId),
+  ]);
+  const dismissed = new Set(overrides.dismissedOpportunityIds);
+  const filteredRecs =
+    dismissed.size > 0
+      ? result.recommendations.filter(
+          (rec) => !rec.opportunity_id || !dismissed.has(rec.opportunity_id)
+        )
+      : result.recommendations;
 
   await recordAssessmentSnapshots(
     userId,
     candidate,
-    recommendationsToSnapshots(result.recommendations)
+    recommendationsToSnapshots(filteredRecs)
   );
 
-  return result;
+  return {
+    ...result,
+    recommendations: filteredRecs,
+  };
 }
 
 export async function prepareDiscoverStreamForUser(
@@ -839,9 +859,23 @@ export async function assessIndexedOpportunityForUser(
 export async function listIndexedFeed(
   userId?: string
 ): Promise<IndexedOpportunitiesResponse> {
-  const feed = await listIndexedOpportunities(userId);
+  const [feed, overrides] = await Promise.all([
+    listIndexedOpportunities(userId),
+    userId
+      ? listActiveOverrides(userId)
+      : Promise.resolve({ activeOpportunityIds: [], dismissedOpportunityIds: [], events: [] }),
+  ]);
+  const dismissed = new Set(overrides.dismissedOpportunityIds);
+  const visible =
+    dismissed.size > 0
+      ? feed.opportunities.filter(
+          (opp) => !opp.opportunity_id || !dismissed.has(opp.opportunity_id)
+        )
+      : feed.opportunities;
   return {
     ...feed,
+    total: visible.length,
+    opportunities: visible,
     catalog_meta: getCatalogRefreshStatus(),
   };
 }
@@ -1248,6 +1282,13 @@ export async function deleteSavedOpportunity(
   }
 }
 
+const VALID_OVERRIDE_ACTIONS = new Set<EligibilityOverrideAction>([
+  "OVERRIDE_SHOW",
+  "REVOKE_OVERRIDE",
+  "DISMISS",
+  "RESTORE",
+]);
+
 export async function recordEligibilityOverride(
   userId: string,
   input: RecordEligibilityOverrideInput
@@ -1257,15 +1298,20 @@ export async function recordEligibilityOverride(
   if (!opportunityId) {
     throw new ServiceError(400, "opportunityId is required.", "VALIDATION_ERROR");
   }
-  if (input.action !== "OVERRIDE_SHOW" && input.action !== "REVOKE_OVERRIDE") {
+  if (!VALID_OVERRIDE_ACTIONS.has(input.action)) {
     throw new ServiceError(
       400,
-      "action must be OVERRIDE_SHOW or REVOKE_OVERRIDE.",
+      "action must be OVERRIDE_SHOW, REVOKE_OVERRIDE, DISMISS, or RESTORE.",
       "VALIDATION_ERROR"
     );
   }
+  const isDismissFlow = input.action === "DISMISS" || input.action === "RESTORE";
   const originalOutcome =
-    typeof input.originalOutcome === "string" ? input.originalOutcome.trim() : "";
+    typeof input.originalOutcome === "string" && input.originalOutcome.trim()
+      ? input.originalOutcome.trim()
+      : isDismissFlow
+        ? "DISMISSED"
+        : "";
   if (!originalOutcome) {
     throw new ServiceError(400, "originalOutcome is required.", "VALIDATION_ERROR");
   }
@@ -1282,6 +1328,14 @@ export async function recordEligibilityOverride(
     },
   });
 
+  if (input.action === "DISMISS") {
+    try {
+      await deleteOwnedOpportunity(opportunityId, userId);
+    } catch {
+      // Best-effort cleanup of user-owned rows; shared catalog items remain hidden via override event
+    }
+  }
+
   return {
     id: created.id,
     userId: created.userId,
@@ -1289,7 +1343,7 @@ export async function recordEligibilityOverride(
     title: created.title,
     organization: created.organization,
     originalOutcome: created.originalOutcome,
-    action: created.action as "OVERRIDE_SHOW" | "REVOKE_OVERRIDE",
+    action: created.action as EligibilityOverrideAction,
     reason: created.reason,
     createdAt: created.createdAt.toISOString(),
   };
@@ -1297,21 +1351,35 @@ export async function recordEligibilityOverride(
 
 export async function listActiveOverrides(userId: string): Promise<{
   activeOpportunityIds: string[];
+  dismissedOpportunityIds: string[];
   events: EligibilityOverrideDto[];
 }> {
   if (!prisma.eligibilityOverrideEvent?.findMany) {
-    return { activeOpportunityIds: [], events: [] };
+    return { activeOpportunityIds: [], dismissedOpportunityIds: [], events: [] };
   }
   const rows = await prisma.eligibilityOverrideEvent.findMany({
     where: { userId },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: 200,
+    take: 500,
   });
+  if (!Array.isArray(rows)) {
+    return { activeOpportunityIds: [], dismissedOpportunityIds: [], events: [] };
+  }
 
-  const latestByOpp = new Map<string, string>();
+  const latestShowByOpp = new Map<string, string>();
+  const latestDismissByOpp = new Map<string, string>();
   const events: EligibilityOverrideDto[] = rows.map((row) => {
-    if (!latestByOpp.has(row.opportunityId)) {
-      latestByOpp.set(row.opportunityId, row.action);
+    if (
+      (row.action === "OVERRIDE_SHOW" || row.action === "REVOKE_OVERRIDE") &&
+      !latestShowByOpp.has(row.opportunityId)
+    ) {
+      latestShowByOpp.set(row.opportunityId, row.action);
+    }
+    if (
+      (row.action === "DISMISS" || row.action === "RESTORE") &&
+      !latestDismissByOpp.has(row.opportunityId)
+    ) {
+      latestDismissByOpp.set(row.opportunityId, row.action);
     }
     return {
       id: row.id,
@@ -1320,17 +1388,21 @@ export async function listActiveOverrides(userId: string): Promise<{
       title: row.title,
       organization: row.organization,
       originalOutcome: row.originalOutcome,
-      action: row.action as "OVERRIDE_SHOW" | "REVOKE_OVERRIDE",
+      action: row.action as EligibilityOverrideAction,
       reason: row.reason,
       createdAt: row.createdAt.toISOString(),
     };
   });
 
-  const activeOpportunityIds = Array.from(latestByOpp.entries())
+  const activeOpportunityIds = Array.from(latestShowByOpp.entries())
     .filter(([, action]) => action === "OVERRIDE_SHOW")
     .map(([oppId]) => oppId);
 
-  return { activeOpportunityIds, events };
+  const dismissedOpportunityIds = Array.from(latestDismissByOpp.entries())
+    .filter(([, action]) => action === "DISMISS")
+    .map(([oppId]) => oppId);
+
+  return { activeOpportunityIds, dismissedOpportunityIds, events };
 }
 
 export async function listAssessmentHistory(

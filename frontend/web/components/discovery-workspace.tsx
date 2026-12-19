@@ -86,6 +86,7 @@ export function DiscoveryWorkspace({
   initialSavedByKey,
   sources,
   initialOverrideIds = [],
+  initialDismissedIds = [],
   initialItems = [],
   savedSummary = { discovered: 0, ready: 0, submitted: 0, urgentDeadlines: 0 },
   pendingCvSuggestions = 0,
@@ -97,6 +98,7 @@ export function DiscoveryWorkspace({
   initialSavedByKey: Record<string, string>;
   sources: JobSourceDto[];
   initialOverrideIds?: string[];
+  initialDismissedIds?: string[];
   initialItems?: DashboardOpportunityItem[];
   savedSummary?: {
     discovered: number;
@@ -139,6 +141,9 @@ export function DiscoveryWorkspace({
   const [assessingId, setAssessingId] = useState<string | null>(null);
   const [overrideIds, setOverrideIds] = useState<Set<string>>(
     () => new Set(initialOverrideIds)
+  );
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(
+    () => new Set(initialDismissedIds)
   );
   const [overridingId, setOverridingId] = useState<string | null>(null);
 
@@ -311,13 +316,30 @@ export function DiscoveryWorkspace({
 
   const sampleActive = sampleMode && forMeItems.length === 0 && mode === "for_me";
 
+  const isItemDismissed = useCallback(
+    (item: DashboardOpportunityItem) =>
+      dismissedIds.has(item.id) ||
+      (Boolean(item.opportunityId) && dismissedIds.has(item.opportunityId!)),
+    [dismissedIds]
+  );
+
   const activeBaseItems = useMemo(() => {
     if (mode === "for_me") {
-      return sampleActive ? SAMPLE_OPPORTUNITIES : forMeItems;
+      if (sampleActive) return SAMPLE_OPPORTUNITIES;
+      return forMeItems.filter((it) => !isItemDismissed(it));
     }
-    if (mode === "explore_all") return catalogMergedItems;
-    return mySourcesItems;
-  }, [mode, sampleActive, forMeItems, catalogMergedItems, mySourcesItems]);
+    if (mode === "explore_all") {
+      return catalogMergedItems.filter((it) => !isItemDismissed(it));
+    }
+    return mySourcesItems.filter((it) => !isItemDismissed(it));
+  }, [
+    mode,
+    sampleActive,
+    forMeItems,
+    catalogMergedItems,
+    mySourcesItems,
+    isItemDismissed,
+  ]);
 
   const partitioned = useMemo(
     () => partitionOpportunities(activeBaseItems, overrideIds),
@@ -792,6 +814,95 @@ export function DiscoveryWorkspace({
       return false;
     } finally {
       setOverridingId(null);
+    }
+  }
+
+  async function handleRestoreItem(item: DashboardOpportunityItem) {
+    const targetOppId = item.opportunityId ?? item.id;
+    setDismissedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(item.id);
+      if (item.opportunityId) next.delete(item.opportunityId);
+      return next;
+    });
+    try {
+      const data = await apiFetch<{ dismissedOpportunityIds?: string[] }>(
+        "/api/opportunities/overrides",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            opportunityId: targetOppId,
+            title: item.title,
+            organization: item.organization,
+            originalOutcome: item.eligibilityOutcome ?? "DISMISSED",
+            action: "RESTORE",
+            reason: "User restored dismissed opportunity.",
+          }),
+        }
+      );
+      if (Array.isArray(data.dismissedOpportunityIds)) {
+        setDismissedIds(new Set(data.dismissedOpportunityIds));
+      }
+      setToast({ message: `Restored "${item.title}".` });
+    } catch {
+      setDismissedIds((prev) => {
+        const next = new Set(prev);
+        next.add(item.id);
+        if (item.opportunityId) next.add(item.opportunityId);
+        return next;
+      });
+      setToast({ tone: "error", message: "Could not restore opportunity." });
+    }
+  }
+
+  async function handleDismissItem(item: DashboardOpportunityItem) {
+    if (isSampleOpportunity(item)) {
+      setToast({
+        message: "Example jobs disappear automatically once you run Find matching jobs.",
+      });
+      return;
+    }
+    const targetOppId = item.opportunityId ?? item.id;
+    setDismissedIds((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      if (item.opportunityId) next.add(item.opportunityId);
+      return next;
+    });
+    if (selectedId === item.id) {
+      setSelectedId(null);
+    }
+    try {
+      const data = await apiFetch<{ dismissedOpportunityIds?: string[] }>(
+        "/api/opportunities/overrides",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            opportunityId: targetOppId,
+            title: item.title,
+            organization: item.organization,
+            originalOutcome: item.eligibilityOutcome ?? "DISMISSED",
+            action: "DISMISS",
+            reason: "User removed opportunity from list.",
+          }),
+        }
+      );
+      if (Array.isArray(data.dismissedOpportunityIds)) {
+        setDismissedIds(new Set(data.dismissedOpportunityIds));
+      }
+      setToast({
+        message: `Removed "${item.title}" from list.`,
+        actionLabel: "Undo",
+        onAction: () => void handleRestoreItem(item),
+      });
+    } catch {
+      setDismissedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        if (item.opportunityId) next.delete(item.opportunityId);
+        return next;
+      });
+      setToast({ tone: "error", message: "Could not remove opportunity. Try again." });
     }
   }
 
@@ -1271,6 +1382,11 @@ export function DiscoveryWorkspace({
                           ? () => void handleAssessItem(item)
                           : undefined
                       }
+                      onDismiss={
+                        !isSampleOpportunity(item)
+                          ? () => void handleDismissItem(item)
+                          : undefined
+                      }
                       onOpenOriginal={() => {
                         if (item.sourceUrl) {
                           window.open(
@@ -1355,6 +1471,11 @@ export function DiscoveryWorkspace({
                   ? () => void handleAssessItem(selectedItem)
                   : undefined
               }
+              onDismiss={
+                selectedItem && !isSampleOpportunity(selectedItem)
+                  ? () => void handleDismissItem(selectedItem)
+                  : undefined
+              }
               profileReturnTo={`/dashboard${currentQuery}`}
               onOpenAnalyze={() => setAnalyzeDrawerOpen(true)}
             />
@@ -1418,6 +1539,14 @@ export function DiscoveryWorkspace({
           onAssess={
             selectedItem?.rawSchema
               ? () => void handleAssessItem(selectedItem)
+              : undefined
+          }
+          onDismiss={
+            selectedItem && !isSampleOpportunity(selectedItem)
+              ? () => {
+                  void handleDismissItem(selectedItem);
+                  setMobileInspectorOpen(false);
+                }
               : undefined
           }
           profileReturnTo={`/dashboard${currentQuery}`}
