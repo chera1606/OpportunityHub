@@ -70,6 +70,11 @@ BUILTIN_PUBLIC_SOURCES = {
 }
 
 
+_PLAN_CACHE_TTL_SECONDS = 1800.0
+_PLAN_CACHE_LOCK = threading.Lock()
+_PLAN_CACHE: dict[tuple[str, tuple[str, ...], str, str], tuple[float, "CollectionPlan"]] = {}
+
+
 class CollectionPlan(BaseModel):
     """Search keywords and categories tailored to any candidate profession."""
     search_keywords: list[str] = Field(
@@ -102,6 +107,7 @@ def plan_collection_for_candidate(
 ) -> CollectionPlan:
     """
     Generates search keywords and source categories for ANY profession.
+    Caches recent plans per normalized profile for 30 minutes to skip redundant LLM calls.
     Falls back to deterministic term extraction when use_llm_planner is False.
     """
     if not use_llm_planner:
@@ -109,6 +115,18 @@ def plan_collection_for_candidate(
             search_keywords=build_search_terms(candidate),
             remotive_categories=infer_remotive_categories(candidate),
         )
+
+    cache_key = (
+        (candidate.target_role or "").strip().lower(),
+        tuple(sorted(s.strip().lower() for s in candidate.skills if s.strip())),
+        (candidate.education_level or "").strip().lower(),
+        (candidate.location or "").strip().lower(),
+    )
+    now = time.monotonic()
+    with _PLAN_CACHE_LOCK:
+        cached = _PLAN_CACHE.get(cache_key)
+        if cached is not None and (now - cached[0]) < _PLAN_CACHE_TTL_SECONDS:
+            return cached[1]
 
     client = get_gemini_client(client)
 
@@ -136,10 +154,13 @@ def plan_collection_for_candidate(
         )
         plan = CollectionPlan.model_validate_json(response.text)
         valid_cats = [c for c in plan.remotive_categories if c in REMOTIVE_CATEGORY_SLUGS]
-        return CollectionPlan(
+        result = CollectionPlan(
             search_keywords=[kw.strip().lower() for kw in plan.search_keywords if kw.strip()],
             remotive_categories=valid_cats or ["all-others"],
         )
+        with _PLAN_CACHE_LOCK:
+            _PLAN_CACHE[cache_key] = (time.monotonic(), result)
+        return result
     except Exception:
         return CollectionPlan(
             search_keywords=build_search_terms(candidate),
@@ -297,7 +318,7 @@ def iter_collect_opportunities_for_candidate(
                 report.source_errors.append(f"{source.name}: {exc}")
                 yield SourceEvent(name=source.name, fetched=0, error=str(exc))
     else:
-        with ThreadPoolExecutor(max_workers=min(4, len(active_sources))) as pool:
+        with ThreadPoolExecutor(max_workers=min(8, len(active_sources))) as pool:
             future_map = {
                 pool.submit(_fetch_one_source, source): source
                 for source in active_sources
@@ -345,7 +366,9 @@ def iter_collect_opportunities_for_candidate(
         status="running",
     )
 
-    for idx, post in enumerate(raw_posts, start=1):
+    unseen_posts: list[RawOpportunityPost] = []
+    done_count = 0
+    for post in raw_posts:
         if is_cancelled():
             yield StepEvent(
                 id="extract",
@@ -356,55 +379,80 @@ def iter_collect_opportunities_for_candidate(
             )
             yield DoneEvent(summary=report.model_dump(mode="json"))
             return
-
-        yield ProgressEvent(done=idx - 1, total=total_posts, stage="reading")
         if active_store.has_source_external_id(
             post.source_name or "collector",
             post.external_id,
             user_id=owner_user_id,
         ):
             report.skipped_existing += 1
-            yield ProgressEvent(done=idx, total=total_posts, stage="checked")
-            continue
+            done_count += 1
+            yield ProgressEvent(done=done_count, total=total_posts, stage="checked")
+        else:
+            unseen_posts.append(post)
 
-        try:
-            opp = extract_opportunity_from_text(
-                post.raw_text,
-                client=client,
-                source_name=post.source_name or "collector",
-                source_url=post.source_url or None,
-                external_id=post.external_id,
-                published_at=post.published_at,
-            )
-            report.extracted_count += 1
-
-            was_indexed = active_store.upsert(
-                opp,
-                active_embed_fn,
+    def _process_post(post: RawOpportunityPost) -> tuple[OpportunitySchema, bool, Optional[OpportunityRecommendation]]:
+        opp = extract_opportunity_from_text(
+            post.raw_text,
+            client=client,
+            source_name=post.source_name or "collector",
+            source_url=post.source_url or None,
+            external_id=post.external_id,
+            published_at=post.published_at,
+        )
+        was_indexed = active_store.upsert(
+            opp,
+            active_embed_fn,
+            owner_user_id=owner_user_id,
+        )
+        rec = (
+            _score_collected_opportunity(
+                opp=opp,
+                candidate=candidate,
+                store=active_store,
                 owner_user_id=owner_user_id,
             )
-            if was_indexed:
-                report.indexed_count += 1
-            else:
-                report.skipped_existing += 1
-            report.collected_opportunities.append(opp)
+            if emit_recommendations
+            else None
+        )
+        return opp, was_indexed, rec
 
-            if emit_recommendations:
-                rec = _score_collected_opportunity(
-                    opp=opp,
-                    candidate=candidate,
-                    store=active_store,
-                    owner_user_id=owner_user_id,
-                )
-                yield ResultEvent(kind="opportunity", data=rec)
-        except GuardrailViolation as gv:
-            logger.info("Collection blocked post (%s): %s", post.source_url, gv)
-            report.blocked_count += 1
-        except Exception as exc:
-            logger.warning("Collection failed for post (%s): %s", post.source_url, exc, exc_info=True)
-            report.failed_count += 1
+    if unseen_posts:
+        with ThreadPoolExecutor(max_workers=min(4, len(unseen_posts))) as extract_pool:
+            future_map = {
+                extract_pool.submit(_process_post, post): post
+                for post in unseen_posts
+            }
+            for future in as_completed(future_map):
+                post = future_map[future]
+                if is_cancelled():
+                    yield StepEvent(
+                        id="extract",
+                        label="Extraction cancelled",
+                        status="error",
+                        detail=f"{report.extracted_count} of {total_posts} processed",
+                        durationMs=max(1, int((time.perf_counter() - ext_start) * 1000)),
+                    )
+                    yield DoneEvent(summary=report.model_dump(mode="json"))
+                    return
+                done_count += 1
+                try:
+                    opp, was_indexed, rec = future.result()
+                    report.extracted_count += 1
+                    if was_indexed:
+                        report.indexed_count += 1
+                    else:
+                        report.skipped_existing += 1
+                    report.collected_opportunities.append(opp)
+                    if rec is not None:
+                        yield ResultEvent(kind="opportunity", data=rec)
+                except GuardrailViolation as gv:
+                    logger.info("Collection blocked post (%s): %s", post.source_url, gv)
+                    report.blocked_count += 1
+                except Exception as exc:
+                    logger.warning("Collection failed for post (%s): %s", post.source_url, exc, exc_info=True)
+                    report.failed_count += 1
 
-        yield ProgressEvent(done=idx, total=total_posts, stage="checked")
+                yield ProgressEvent(done=done_count, total=total_posts, stage="checked")
 
     yield StepEvent(
         id="extract",
