@@ -52,3 +52,24 @@ def test_plan_collection_for_candidate_caches_by_profile(monkeypatch):
     second = plan_collection_for_candidate(profile, use_llm_planner=True)
     assert calls == 1
     assert first.search_keywords == second.search_keywords == ["python", "backend"]
+
+
+def test_prep_try_fetch_url_caches_page_results(monkeypatch):
+    from src.services import prep_service
+
+    prep_service._PREP_PAGE_CACHE.clear()
+    fetch_calls = 0
+
+    monkeypatch.setattr(prep_service, "validate_public_url", lambda url, resolver=None: url)
+
+    def fake_fetch(url, http_client=None, resolver=None, timeout=6.0):
+        nonlocal fetch_calls
+        fetch_calls += 1
+        return url, "Apply for Software Engineer Intern role. Why do you want to work here?", "Why here?", [],
+
+    monkeypatch.setattr(prep_service, "_fetch_application_page", fake_fetch)
+
+    first = prep_service._try_fetch_url("https://jobs.example.com/apply", None, None, use_cache=True)
+    second = prep_service._try_fetch_url("https://jobs.example.com/apply", None, None, use_cache=True)
+    assert fetch_calls == 1
+    assert first == second
