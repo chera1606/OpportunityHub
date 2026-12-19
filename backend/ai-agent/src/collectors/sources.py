@@ -108,19 +108,37 @@ def normalize_telegram_post_url(url: str) -> tuple[Optional[str], Optional[str]]
     return None, None
 
 
+_STOP_WORDS = frozenset({
+    "and", "for", "the", "with", "from", "into", "role", "work",
+    "team", "level", "entry", "junior", "senior", "mid", "full",
+    "part", "time", "remote", "job", "jobs", "opening", "openings",
+})
+
+
+def _tokenize_search_term(term: str) -> list[str]:
+    return [
+        tok
+        for tok in re.findall(r"[a-z0-9+#.-]{3,}", term.lower())
+        if tok not in _STOP_WORDS
+    ]
+
+
 def build_search_terms(candidate: CandidateProfile) -> list[str]:
     """Builds normalized search keywords from a candidate's target_role and skills."""
     terms: list[str] = []
     if candidate.target_role and candidate.target_role.strip():
         terms.append(candidate.target_role.strip().lower())
-        for word in candidate.target_role.lower().split():
-            if len(word) >= 3 and word not in terms:
+        for word in _tokenize_search_term(candidate.target_role):
+            if word not in terms:
                 terms.append(word)
 
     for skill in candidate.skills:
         cleaned = skill.strip().lower()
         if cleaned and cleaned not in terms:
             terms.append(cleaned)
+        for word in _tokenize_search_term(cleaned):
+            if word not in terms:
+                terms.append(word)
 
     return terms
 
@@ -150,11 +168,24 @@ def infer_remotive_categories(candidate: CandidateProfile) -> list[str]:
 
 
 def score_post_for_terms(raw_text: str, search_terms: list[str]) -> int:
-    """Cheaply counts how many profile keywords appear in a raw posting."""
+    """Scores how well a raw posting matches profile keywords (exact phrases + fallback tokens)."""
     if not search_terms:
         return 1
     lower_text = raw_text.lower()
-    return sum(1 for term in search_terms if term in lower_text)
+    score = 0
+    matched_tokens: set[str] = set()
+    for term in search_terms:
+        normalized = term.strip().lower()
+        if not normalized:
+            continue
+        if normalized in lower_text:
+            score += 3
+            continue
+        for token in _tokenize_search_term(normalized):
+            if token not in matched_tokens and token in lower_text:
+                matched_tokens.add(token)
+                score += 1
+    return score
 
 
 class BaseOpportunitySource(ABC):
@@ -823,17 +854,22 @@ class JobicySource(BaseOpportunitySource):
         categories: Optional[list[str]] = None,
     ) -> list[RawOpportunityPost]:
         params: dict[str, object] = {"count": max(20, limit * 4)}
-        if search_terms:
-            params["tag"] = search_terms[0]
+        if search_terms and " " not in search_terms[0].strip():
+            params["tag"] = search_terms[0].strip()
         with httpx.Client(
             timeout=self.timeout,
             headers={"User-Agent": "OpportunityHub/1.0"},
         ) as client:
             resp = client.get(self.API_URL, params=params)
-            if resp.status_code >= 400 and "tag" in params:
+            data: dict = {}
+            if resp.status_code < 400:
+                data = resp.json()
+            if "tag" in params and (resp.status_code >= 400 or not (isinstance(data, dict) and data.get("jobs"))):
                 resp = client.get(self.API_URL, params={"count": max(20, limit * 4)})
-            resp.raise_for_status()
-            data = resp.json()
+                resp.raise_for_status()
+                data = resp.json()
+            elif resp.status_code >= 400:
+                resp.raise_for_status()
 
         return self.parse_payload(data, limit=limit, search_terms=search_terms)
 

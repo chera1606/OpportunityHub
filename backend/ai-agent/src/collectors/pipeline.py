@@ -72,7 +72,7 @@ BUILTIN_PUBLIC_SOURCES = {
 
 _PLAN_CACHE_TTL_SECONDS = 1800.0
 _PLAN_CACHE_LOCK = threading.Lock()
-_PLAN_CACHE: dict[tuple[str, tuple[str, ...], str, str], tuple[float, "CollectionPlan"]] = {}
+_PLAN_CACHE: dict[tuple[str, tuple[str, ...], str, str, str], tuple[float, "CollectionPlan"]] = {}
 
 
 class CollectionPlan(BaseModel):
@@ -121,6 +121,7 @@ def plan_collection_for_candidate(
         tuple(sorted(s.strip().lower() for s in candidate.skills if s.strip())),
         (candidate.education_level or "").strip().lower(),
         (candidate.location or "").strip().lower(),
+        (candidate.cv_summary or "").strip()[:120].lower(),
     )
     now = time.monotonic()
     with _PLAN_CACHE_LOCK:
@@ -131,12 +132,15 @@ def plan_collection_for_candidate(
     client = get_gemini_client(client)
 
     skills_str = ", ".join(candidate.skills) if candidate.skills else "None listed"
+    cv_excerpt = (candidate.cv_summary or "").strip()[:600]
+    cv_line = f"CV Excerpt: {cv_excerpt}\n" if cv_excerpt else ""
     prompt = (
         "Generate job search keywords and matching category slugs for this person.\n"
         "They can be in ANY profession (engineering, healthcare, finance, trades, creative, teaching, etc.).\n"
         f"Role/Interest: {candidate.target_role or 'Not specified'}\n"
         f"Education Level: {candidate.education_level}\n"
-        f"Skills: {skills_str}\n\n"
+        f"Skills: {skills_str}\n"
+        f"{cv_line}\n"
         f"Valid Remotive categories: {REMOTIVE_CATEGORY_SLUGS}\n"
         "Return 5-8 broad-to-specific lowercase search keywords (including common job title synonyms) "
         "and 1-2 best matching Remotive categories (use 'all-others' if outside tech/business)."
@@ -286,74 +290,108 @@ def iter_collect_opportunities_for_candidate(
     raw_posts: list[RawOpportunityPost] = []
     seen_urls: set[str] = set()
 
-    def _fetch_one_source(source: BaseOpportunitySource):
+    def _fetch_one_source(
+        source: BaseOpportunitySource,
+        terms: list[str],
+        cats: list[str],
+    ):
         return source.fetch_posts(
             limit=limit_per_source,
-            search_terms=plan.search_keywords,
-            categories=plan.remotive_categories,
+            search_terms=terms,
+            categories=cats,
         )
 
-    if len(active_sources) <= 1:
-        for source in active_sources:
-            if is_cancelled():
-                yield StepEvent(
-                    id="sources",
-                    label="Search cancelled",
-                    status="error",
-                    detail=f"{len(raw_posts)} found before cancellation",
-                    durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
-                )
-                yield DoneEvent(summary=report.model_dump(mode="json"))
-                return
-            try:
-                fetched = _fetch_one_source(source)
-                for post in fetched:
-                    if post.source_url and post.source_url in seen_urls:
-                        continue
-                    if post.source_url:
-                        seen_urls.add(post.source_url)
-                    raw_posts.append(post)
-                yield SourceEvent(name=source.name, fetched=len(fetched))
-            except Exception as exc:
-                report.source_errors.append(f"{source.name}: {exc}")
-                yield SourceEvent(name=source.name, fetched=0, error=str(exc))
-    else:
-        with ThreadPoolExecutor(max_workers=min(8, len(active_sources))) as pool:
-            future_map = {
-                pool.submit(_fetch_one_source, source): source
-                for source in active_sources
-            }
-            for future in as_completed(future_map):
-                source = future_map[future]
+    def _run_source_pass(terms: list[str], cats: list[str], emit_source_events: bool):
+        if len(active_sources) <= 1:
+            for source in active_sources:
                 if is_cancelled():
-                    yield StepEvent(
-                        id="sources",
-                        label="Search cancelled",
-                        status="error",
-                        detail=f"{len(raw_posts)} found before cancellation",
-                        durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
-                    )
-                    yield DoneEvent(summary=report.model_dump(mode="json"))
-                    return
+                    return False
                 try:
-                    fetched = future.result()
+                    fetched = _fetch_one_source(source, terms, cats)
                     for post in fetched:
                         if post.source_url and post.source_url in seen_urls:
                             continue
                         if post.source_url:
                             seen_urls.add(post.source_url)
                         raw_posts.append(post)
-                    yield SourceEvent(name=source.name, fetched=len(fetched))
+                    if emit_source_events:
+                        yield SourceEvent(name=source.name, fetched=len(fetched))
                 except Exception as exc:
-                    report.source_errors.append(f"{source.name}: {exc}")
-                    yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+                    if emit_source_events:
+                        report.source_errors.append(f"{source.name}: {exc}")
+                        yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+        else:
+            with ThreadPoolExecutor(max_workers=min(8, len(active_sources))) as pool:
+                future_map = {
+                    pool.submit(_fetch_one_source, source, terms, cats): source
+                    for source in active_sources
+                }
+                for future in as_completed(future_map):
+                    source = future_map[future]
+                    if is_cancelled():
+                        return False
+                    try:
+                        fetched = future.result()
+                        for post in fetched:
+                            if post.source_url and post.source_url in seen_urls:
+                                continue
+                            if post.source_url:
+                                seen_urls.add(post.source_url)
+                            raw_posts.append(post)
+                        if emit_source_events:
+                            yield SourceEvent(name=source.name, fetched=len(fetched))
+                    except Exception as exc:
+                        if emit_source_events:
+                            report.source_errors.append(f"{source.name}: {exc}")
+                            yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+        return True
+
+    completed_pass = yield from _run_source_pass(
+        plan.search_keywords,
+        plan.remotive_categories,
+        emit_source_events=True,
+    )
+    if not completed_pass or is_cancelled():
+        yield StepEvent(
+            id="sources",
+            label="Search cancelled",
+            status="error",
+            detail=f"{len(raw_posts)} found before cancellation",
+            durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
+        )
+        yield DoneEvent(summary=report.model_dump(mode="json"))
+        return
+
+    broadened_fallback = False
+    if not raw_posts and plan.search_keywords:
+        broadened_fallback = True
+        completed_fallback = yield from _run_source_pass(
+            [],
+            [],
+            emit_source_events=True,
+        )
+        if not completed_fallback or is_cancelled():
+            yield StepEvent(
+                id="sources",
+                label="Search cancelled",
+                status="error",
+                detail=f"{len(raw_posts)} found before cancellation",
+                durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
+            )
+            yield DoneEvent(summary=report.model_dump(mode="json"))
+            return
 
     report.fetched_count = len(raw_posts)
+    detail_msg = (
+        f"{len(raw_posts)} recent postings found (broadened from 0 exact keyword matches)"
+        if broadened_fallback and raw_posts
+        else f"{len(raw_posts)} candidate postings found"
+    )
     yield StepEvent(
         id="sources",
         label=f"Searched {len(active_sources)} {'source' if len(active_sources) == 1 else 'sources'}",
         status="done",
-        detail=f"{len(raw_posts)} candidate postings found",
+        detail=detail_msg,
         durationMs=max(1, int((time.perf_counter() - src_start) * 1000)),
     )
 
