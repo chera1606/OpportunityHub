@@ -23,10 +23,12 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash"
+DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash"
 DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
 )
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 
@@ -35,9 +37,12 @@ DEFAULT_RETRY_BASE_SECONDS = 0.75
 DEFAULT_RETRY_MAX_SECONDS = 8.0
 DEFAULT_GEMINI_TIMEOUT_MS = 45_000
 DEFAULT_COOLDOWN_SECONDS = 60.0
+DEFAULT_MAX_CONCURRENCY = 2
 
 _CLIENT_LOCK = threading.Lock()
 _CLIENT_CACHE: dict[tuple[Optional[str], int], genai.Client] = {}
+_SEMAPHORE_LOCK = threading.Lock()
+_SEMAPHORE_CACHE: dict[int, threading.BoundedSemaphore] = {}
 _DEGRADED_LOCK = threading.Lock()
 _DEGRADED_UNTIL: dict[str, float] = {}
 
@@ -270,6 +275,21 @@ def _clear_model_degraded(model_name: str) -> None:
         _DEGRADED_UNTIL.pop(model_name, None)
 
 
+def _get_gemini_semaphore() -> threading.BoundedSemaphore:
+    limit = _parse_int_env(
+        "GEMINI_MAX_CONCURRENCY",
+        DEFAULT_MAX_CONCURRENCY,
+        minimum=1,
+        maximum=16,
+    )
+    with _SEMAPHORE_LOCK:
+        sem = _SEMAPHORE_CACHE.get(limit)
+        if sem is None:
+            sem = threading.BoundedSemaphore(limit)
+            _SEMAPHORE_CACHE[limit] = sem
+        return sem
+
+
 def _execute_with_retry_and_fallback(
     operation: Callable[[str], T],
     *,
@@ -312,7 +332,8 @@ def _execute_with_retry_and_fallback(
 
             total_attempts += 1
             try:
-                result = operation(current_model)
+                with _get_gemini_semaphore():
+                    result = operation(current_model)
                 if use_cooldown:
                     _clear_model_degraded(current_model)
                 return result
