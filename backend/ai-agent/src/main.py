@@ -549,6 +549,18 @@ def list_indexed_opportunities(
     }
 
 
+@api_router.delete("/opportunities/{opportunity_id}")
+def delete_owned_opportunity(
+    opportunity_id: str,
+    user_id: str = Query(..., min_length=1),
+):
+    deleted = default_vector_store.delete_owned(opportunity_id, user_id)
+    return {
+        "deleted": deleted,
+        "opportunity_id": opportunity_id,
+    }
+
+
 @api_router.post("/prepare", response_model=ApplicationPrepPack)
 def prepare_application(request: PrepareApplicationRequest):
     try:
