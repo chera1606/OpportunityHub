@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import type { AuthResult } from "@/lib/services/auth-service";
 
-function shouldUseSecureCookie(request?: Request): boolean {
+export function shouldUseSecureCookie(request?: Request): boolean {
     if (process.env.COOKIE_SECURE === "true") {
         return true;
     }
@@ -20,7 +20,24 @@ function shouldUseSecureCookie(request?: Request): boolean {
             return false;
         }
     }
-    return false;
+    return process.env.NODE_ENV === "production";
+}
+
+export function setSessionCookie(
+    response: NextResponse,
+    token: string,
+    expiresAt: Date,
+    request?: Request
+): void {
+    response.cookies.set(SESSION_COOKIE_NAME, token, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: shouldUseSecureCookie(request),
+        path: "/",
+        expires: expiresAt,
+    });
+    response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    response.headers.set("Pragma", "no-cache");
 }
 
 export function buildAuthResponse(
@@ -37,16 +54,7 @@ export function buildAuthResponse(
             { status }
         );
 
-        response.cookies.set(SESSION_COOKIE_NAME, result.token, {
-            httpOnly: true,
-            sameSite: "lax",
-            secure: shouldUseSecureCookie(request),
-            path: "/",
-            expires: result.expiresAt,
-        });
-
-        response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-        response.headers.set("Pragma", "no-cache");
+        setSessionCookie(response, result.token, result.expiresAt, request);
         return response;
     }
 
