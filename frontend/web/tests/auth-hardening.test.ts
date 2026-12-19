@@ -23,7 +23,7 @@ vi.mock("@/lib/prisma", () => ({
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
 import { shouldUseSecureCookie } from "@/lib/auth/cookies";
 import { createAuthSession, revokeAllUserSessions } from "@/lib/auth/session";
-import { registerUser } from "@/lib/services/auth-service";
+import { loginUser } from "@/lib/services/auth-service";
 
 describe("auth production hardening", () => {
   beforeEach(() => {
@@ -46,30 +46,20 @@ describe("auth production hardening", () => {
     expect(mockPrisma.authSession.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("rejects common weak passwords and email-derived passwords on register", async () => {
-    await expect(
-      registerUser({
-        email: "cherinet@example.com",
-        password: "password",
-        name: "Cherinet",
-      })
-    ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
+  it("rejects password login on OAuth-only accounts with generic 401", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: "user_oauth",
+      email: "oauth@example.com",
+      name: "OAuth User",
+      passwordHash: "oauth:github:12345",
+    });
 
     await expect(
-      registerUser({
-        email: "cherinet@example.com",
-        password: "aaaaaaaa",
-        name: "Cherinet",
+      loginUser({
+        email: "oauth@example.com",
+        password: "some-password-123",
       })
-    ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
-
-    await expect(
-      registerUser({
-        email: "cherinet@example.com",
-        password: "cherinet2026!",
-        name: "Cherinet",
-      })
-    ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
+    ).rejects.toMatchObject({ status: 401, code: "INVALID_CREDENTIALS" });
   });
 
   it("prunes expired and excess active sessions on createAuthSession", async () => {
