@@ -400,6 +400,23 @@ def _execute_with_retry_and_fallback(
     ) from last_transient_exc
 
 
+def _config_for_model(config: Any, target_model: str) -> Any:
+    """Disables unnecessary thinking tokens on Gemini 2.5 Flash JSON extractions."""
+    if config is None or not isinstance(config, types.GenerateContentConfig):
+        return config
+    thinking_cls = getattr(types, "ThinkingConfig", None)
+    if (
+        thinking_cls is not None
+        and getattr(config, "response_mime_type", None) == "application/json"
+        and getattr(config, "thinking_config", None) is None
+        and target_model.startswith("gemini-2.5-flash")
+    ):
+        return config.model_copy(
+            update={"thinking_config": thinking_cls(thinking_budget=0)}
+        )
+    return config
+
+
 def generate_content_with_retry(
     client: Optional[genai.Client],
     *,
@@ -417,7 +434,7 @@ def generate_content_with_retry(
         lambda target_model: active_client.models.generate_content(
             model=target_model,
             contents=contents,
-            config=config,
+            config=_config_for_model(config, target_model),
         ),
         model=model,
         fallback_models=fallback_models,
@@ -448,7 +465,7 @@ def generate_content_stream_with_retry(
         stream: Iterable[Any] = active_client.models.generate_content_stream(
             model=target_model,
             contents=contents,
-            config=config,
+            config=_config_for_model(config, target_model),
         )
         iterator = iter(stream)
         try:
