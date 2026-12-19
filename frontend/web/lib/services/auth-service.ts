@@ -55,7 +55,20 @@ function normalizeEmail(raw: unknown): string {
     return email;
 }
 
-function validatePassword(raw: unknown): string {
+const COMMON_WEAK_PASSWORDS = new Set([
+    "password",
+    "12345678",
+    "123456789",
+    "1234567890",
+    "qwertyui",
+    "qwerty123",
+    "abcdefgh",
+    "letmein1",
+    "welcome1",
+    "admin123",
+]);
+
+function validatePassword(raw: unknown, email?: string): string {
     if (typeof raw !== "string" || raw.length < MIN_PASSWORD_LENGTH) {
         throw new ServiceError(
             400,
@@ -70,12 +83,28 @@ function validatePassword(raw: unknown): string {
             "VALIDATION_ERROR"
         );
     }
+    const lowered = raw.toLowerCase();
+    if (/^(.)\1+$/.test(raw) || COMMON_WEAK_PASSWORDS.has(lowered)) {
+        throw new ServiceError(
+            400,
+            "Choose a stronger password that cannot be easily guessed.",
+            "VALIDATION_ERROR"
+        );
+    }
+    const localPart = email?.split("@")[0]?.trim().toLowerCase();
+    if (localPart && localPart.length >= 4 && lowered.includes(localPart)) {
+        throw new ServiceError(
+            400,
+            "Password cannot contain your email username.",
+            "VALIDATION_ERROR"
+        );
+    }
     return raw;
 }
 
 export async function registerUser(input: RegisterInput): Promise<AuthResult> {
     const email = normalizeEmail(input.email);
-    const password = validatePassword(input.password);
+    const password = validatePassword(input.password, email);
     const name = typeof input.name === "string" ? input.name.trim() : "";
 
     if (!name) {
@@ -150,6 +179,12 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
     });
 
     if (!record) {
+        await verifyPasswordAsync(password, DUMMY_PASSWORD_HASH).catch(() => false);
+        throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
+    }
+
+    const isScryptHash = record.passwordHash.includes(":") && !record.passwordHash.startsWith("oauth:");
+    if (!isScryptHash) {
         await verifyPasswordAsync(password, DUMMY_PASSWORD_HASH).catch(() => false);
         throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
     }
