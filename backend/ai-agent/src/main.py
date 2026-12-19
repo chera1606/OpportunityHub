@@ -626,7 +626,7 @@ async def stream_extract_document_profile(
     raw_bytes = file.file.read()
     filename = file.filename or "document.pdf"
     try:
-        preflight_document_extraction(raw_bytes, filename=filename)
+        preflight_result = preflight_document_extraction(raw_bytes, filename=filename)
     except GuardrailViolation as gv:
         raise HTTPException(
             status_code=400, detail={"rule": gv.rule, "message": str(gv)}
@@ -639,6 +639,7 @@ async def stream_extract_document_profile(
             filename=filename,
             document_kind=document_kind,
             cancel_event=cancel_event,
+            preflight_result=preflight_result,
         ),
     )
 

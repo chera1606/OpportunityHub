@@ -547,6 +547,7 @@ def iter_extract_profile_from_document(
     client: Optional[genai.Client] = None,
     reference_date: Optional[date] = None,
     cancel_event: Optional[threading.Event] = None,
+    preflight_result: Optional[tuple[str, int, bool, list[str]]] = None,
 ) -> Iterator[StreamEvent]:
     """
     Streaming wrapper emitting plain-language CV/document extraction stages
@@ -555,8 +556,10 @@ def iter_extract_profile_from_document(
     is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
     run_id = f"doc_{uuid.uuid4().hex[:12]}"
 
-    annotated_text, page_count, ocr_used, parser_warnings = preflight_document_extraction(
-        raw_bytes, filename
+    annotated_text, page_count, ocr_used, parser_warnings = (
+        preflight_result
+        if preflight_result is not None
+        else preflight_document_extraction(raw_bytes, filename)
     )
 
     yield StartEvent(runId=run_id)
