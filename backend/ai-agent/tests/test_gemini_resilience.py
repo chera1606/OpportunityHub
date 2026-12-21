@@ -10,6 +10,9 @@ from src.services.gemini_client import (
 def test_default_fallback_chain_has_multiple_stable_models(monkeypatch):
     monkeypatch.delenv("GEMINI_PRIMARY_MODEL", raising=False)
     monkeypatch.delenv("GEMINI_FALLBACK_MODELS", raising=False)
+    monkeypatch.delenv("LLM_PRIMARY_MODEL", raising=False)
+    monkeypatch.delenv("LLM_FALLBACK_MODELS", raising=False)
+    monkeypatch.setenv("LLM_AUTO_PROVIDER_FALLBACK", "false")
     policy = RetryPolicy.from_env()
     assert policy.primary_model == "gemini-2.5-flash"
     assert "gemini-2.5-flash-lite" in policy.fallback_models

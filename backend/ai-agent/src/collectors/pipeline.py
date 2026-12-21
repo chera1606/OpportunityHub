@@ -241,6 +241,7 @@ def iter_collect_opportunities_for_candidate(
     is_cancelled = lambda: cancel_event is not None and cancel_event.is_set()
 
     run_id = f"collect_{uuid.uuid4().hex[:12]}"
+    run_started = time.perf_counter()
     yield StartEvent(runId=run_id)
 
     # Step 1: Profile read
@@ -428,7 +429,9 @@ def iter_collect_opportunities_for_candidate(
         else:
             unseen_posts.append(post)
 
-    def _process_post(post: RawOpportunityPost) -> tuple[OpportunitySchema, bool, Optional[OpportunityRecommendation]]:
+    def _process_post(post: RawOpportunityPost) -> Optional[tuple[OpportunitySchema, bool, Optional[OpportunityRecommendation]]]:
+        if is_cancelled() or (time.perf_counter() - run_started) > 40.0:
+            return None
         opp = extract_opportunity_from_text(
             post.raw_text,
             client=client,
@@ -455,9 +458,10 @@ def iter_collect_opportunities_for_candidate(
         return opp, was_indexed, rec
 
     if unseen_posts:
-        # Cap per-run Gemini extractions so live SSE collection finishes well within serverless timeouts
-        unseen_posts = unseen_posts[:12]
-        with ThreadPoolExecutor(max_workers=min(4, len(unseen_posts))) as extract_pool:
+        # Cap per-run extractions so live SSE collection finishes well within serverless timeouts
+        unseen_posts = unseen_posts[:8]
+        extract_pool = ThreadPoolExecutor(max_workers=min(4, len(unseen_posts)))
+        try:
             future_map = {
                 extract_pool.submit(_process_post, post): post
                 for post in unseen_posts
@@ -476,7 +480,10 @@ def iter_collect_opportunities_for_candidate(
                     return
                 done_count += 1
                 try:
-                    opp, was_indexed, rec = future.result()
+                    processed = future.result()
+                    if processed is None:
+                        continue
+                    opp, was_indexed, rec = processed
                     report.extracted_count += 1
                     if was_indexed:
                         report.indexed_count += 1
@@ -493,6 +500,8 @@ def iter_collect_opportunities_for_candidate(
                     report.failed_count += 1
 
                 yield ProgressEvent(done=done_count, total=total_posts, stage="checked")
+        finally:
+            extract_pool.shutdown(wait=False, cancel_futures=True)
 
     yield StepEvent(
         id="extract",
