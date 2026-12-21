@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import { useEventStream } from "@/hooks/use-event-stream";
@@ -57,10 +56,7 @@ import { GuidedCoachmark } from "@/components/onboarding/guided-coachmark";
 import { WelcomeAnimatic } from "@/components/onboarding/welcome-animatic";
 import { isSampleOpportunity, SAMPLE_OPPORTUNITIES } from "@/lib/sample-opportunities";
 import {
-  DEFAULT_ONBOARDING_STATE,
   ONBOARDING_REPLAY_EVENT,
-  readOnboardingState,
-  subscribeOnboarding,
   updateOnboardingState,
 } from "@/lib/onboarding-store";
 import { FilterBar } from "@/components/dashboard/filter-bar";
@@ -184,11 +180,6 @@ export function DiscoveryWorkspace({
   const [sampleMode, setSampleMode] = useState(false);
   const [animaticReplayed, setAnimaticReplayed] = useState(false);
   const [localProfileReady, setLocalProfileReady] = useState(false);
-  const onboardingState = useSyncExternalStore(
-    subscribeOnboarding,
-    () => readOnboardingState(userId),
-    () => DEFAULT_ONBOARDING_STATE
-  );
   useEffect(() => {
     function onReplay() {
       setAnimaticReplayed(true);
@@ -935,13 +926,7 @@ export function DiscoveryWorkspace({
     (item) => item.eligibilityOutcome !== null
   );
 
-  const showThreeScreenFirstRun =
-    Boolean(userId) &&
-    (animaticReplayed ||
-      (!onboardingState.welcomeSkipped &&
-        !onboardingState.optedOutPermanently &&
-        !onboardingCompletedAt &&
-        Object.keys(savedByKey).length === 0));
+  const showThreeScreenFirstRun = Boolean(userId) && animaticReplayed;
 
   if (showThreeScreenFirstRun) {
     return (
