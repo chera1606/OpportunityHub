@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 import type { ProfileFieldMetadata } from "@/lib/types/ai";
 import { ProfileLinksAnalyzerPanel } from "@/components/profile/profile-links-analyzer-panel";
 import {
@@ -8,8 +8,14 @@ import {
   SKILL_SUGGESTIONS,
   formatQuietUpdated,
 } from "@/components/profile/profile-helpers";
+import {
+  LOCATION_SUGGESTIONS,
+  ROLE_SUGGESTIONS,
+  SKILL_SUGGESTIONS as CATALOG_SKILL_SUGGESTIONS,
+} from "@/lib/profile-suggestions";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { SuggestionInput } from "@/components/ui/suggestion-input";
 import {
   FormField,
   UI_INPUT_CLASS,
@@ -60,13 +66,6 @@ export function ProfileOverviewTab({
     setSkillInput("");
   }
 
-  function handleSkillKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      addSkills(skillInput);
-    }
-  }
-
   const unusedSuggestions = SKILL_SUGGESTIONS.filter(
     (s) => !draft.skills.some((existing) => existing.toLowerCase() === s.toLowerCase())
   ).slice(0, 5);
@@ -100,12 +99,12 @@ export function ProfileOverviewTab({
               htmlFor="profile-role"
               trailingMeta={formatQuietUpdated(fieldMetadata.targetRole)}
             >
-              <input
+              <SuggestionInput
                 id="profile-role"
-                type="text"
-                suppressHydrationWarning
                 value={draft.targetRole}
-                onChange={(e) => onChange({ targetRole: e.target.value })}
+                onChange={(next) => onChange({ targetRole: next })}
+                suggestions={ROLE_SUGGESTIONS}
+                showOnEmpty
                 placeholder="e.g. Software Engineering Intern"
                 className={UI_INPUT_CLASS}
               />
@@ -116,12 +115,12 @@ export function ProfileOverviewTab({
               htmlFor="profile-location"
               trailingMeta={formatQuietUpdated(fieldMetadata.location)}
             >
-              <input
+              <SuggestionInput
                 id="profile-location"
-                type="text"
-                suppressHydrationWarning
                 value={draft.location}
-                onChange={(e) => onChange({ location: e.target.value })}
+                onChange={(next) => onChange({ location: next })}
+                suggestions={LOCATION_SUGGESTIONS}
+                showOnEmpty
                 placeholder="e.g. Addis Ababa, Ethiopia"
                 className={UI_INPUT_CLASS}
               />
@@ -195,16 +194,20 @@ export function ProfileOverviewTab({
           <div className="space-y-4">
             <FormField label="Skills & tools" htmlFor="profile-skills-input">
               <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  id="profile-skills-input"
-                  type="text"
-                  suppressHydrationWarning
-                  value={skillInput}
-                  onChange={(e) => setSkillInput(e.target.value)}
-                  onKeyDown={handleSkillKeyDown}
-                  placeholder="Type a skill and press Enter..."
-                  className={`${UI_INPUT_CLASS} min-w-0 flex-1`}
-                />
+                <div className="min-w-0 flex-1">
+                  <SuggestionInput
+                    id="profile-skills-input"
+                    value={skillInput}
+                    onChange={setSkillInput}
+                    onSelectSuggestion={(item) => addSkills(item)}
+                    onSubmitCustom={() => addSkills(skillInput)}
+                    suggestions={CATALOG_SKILL_SUGGESTIONS}
+                    exclude={draft.skills}
+                    showOnEmpty={false}
+                    placeholder="Type a skill and press Enter..."
+                    className={UI_INPUT_CLASS}
+                  />
+                </div>
                 <Button
                   variant="secondary"
                   className="min-h-[44px] sm:min-h-[36px] shrink-0"
