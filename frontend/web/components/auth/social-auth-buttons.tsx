@@ -58,11 +58,13 @@ export function SocialAuthButtons({
   returnTo,
   providersOverride,
   disabled: externalDisabled = false,
+  showDivider = true,
 }: {
   mode: "login" | "register";
   returnTo?: string | null;
   providersOverride?: SocialProviderConfig[];
   disabled?: boolean;
+  showDivider?: boolean;
 }) {
   const providers = providersOverride ?? getSocialProviders();
   const [loadingId, setLoadingId] = useState<SocialProviderId | null>(null);
@@ -85,16 +87,18 @@ export function SocialAuthButtons({
   const activeFeedbackProvider = providers.find((p) => p.id === feedbackId);
 
   return (
-    <div className="space-y-4">
-      <div className="relative flex items-center py-1">
-        <div className="flex-1 border-t border-[var(--border)]" />
-        <span className="px-3 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-          OR
-        </span>
-        <div className="flex-1 border-t border-[var(--border)]" />
-      </div>
+    <div>
+      {showDivider ? (
+        <div className="relative flex items-center py-1 mb-4">
+          <div className="flex-1 border-t border-[var(--border)]" />
+          <span className="px-3 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+            OR
+          </span>
+          <div className="flex-1 border-t border-[var(--border)]" />
+        </div>
+      ) : null}
 
-      <div className="space-y-2.5">
+      <div className="ah-oauth">
         {providers.map((provider) => {
           const isLoading = loadingId === provider.id;
           const isOtherLoading = loadingId !== null && !isLoading;
@@ -115,17 +119,15 @@ export function SocialAuthButtons({
                 onMouseLeave={() => {
                   if (feedbackId === provider.id) setFeedbackId(null);
                 }}
-                className={`cursor-pointer w-full h-12 rounded-[8px] border px-4 flex items-center justify-between gap-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--canvas)] ${
-                  isDisabled
-                    ? "border-[var(--border)] bg-[var(--surface-muted)]/65 text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
-                    : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-muted)] active:translate-y-[1px]"
-                } ${isOtherLoading ? "opacity-50 pointer-events-none" : ""}`}
+                className={`ah-soc w-full ${
+                  isOtherLoading ? "opacity-50 pointer-events-none" : ""
+                } ${isDisabled ? "cursor-not-allowed" : ""}`}
               >
-                <span className="flex items-center gap-3 min-w-0">
+                <span className="flex items-center gap-2.5 min-w-0">
                   {provider.id === "google" ? <GoogleLogo /> : <GitHubLogo />}
                   <span className="truncate">
                     {isLoading
-                      ? `Redirecting to ${provider.providerName}...`
+                      ? `Redirecting…`
                       : provider.label}
                   </span>
                 </span>
@@ -136,8 +138,8 @@ export function SocialAuthButtons({
                     className="h-4 w-4 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin shrink-0"
                   />
                 ) : isDisabled ? (
-                  <span className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink-muted)] shrink-0">
-                    Setup needed
+                  <span className="rounded-[4px] border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[var(--ink-muted)] shrink-0">
+                    Setup
                   </span>
                 ) : null}
               </button>
