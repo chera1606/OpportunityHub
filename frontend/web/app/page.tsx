@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { getNavPrimaryAction } from "@/lib/home-demo-data";
@@ -8,7 +8,6 @@ import { HeroVerdictDemo } from "@/components/home/hero-verdict-demo";
 import { ScatterToList } from "@/components/home/scatter-to-list";
 import { StickyStory } from "@/components/home/sticky-story";
 import { HonestyComparison } from "@/components/home/honesty-comparison";
-import { PipelineTimeline } from "@/components/home/pipeline-timeline";
 import { FaqAccordion } from "@/components/home/faq-accordion";
 import { HowItWorksJourney } from "@/components/home/how-it-works-journey";
 import { ReadingProgressBar } from "@/components/home/page-chrome";
@@ -91,32 +90,80 @@ async function HeaderAuthActions() {
   );
 }
 
-async function AuthAwareProfileCta({ label }: { label: string }) {
+async function AuthAwareProfileCta({
+  label,
+  onDark = false,
+}: {
+  label: string;
+  onDark?: boolean;
+}) {
   const isSignedIn = await checkSignedIn();
   return (
     <Link
-      href={isSignedIn ? "/profile" : "/login"}
-      className="h-[52px] inline-flex items-center justify-center rounded-[8px] bg-[var(--accent)] px-6 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+      href={isSignedIn ? "/dashboard" : "/login"}
+      className={`h-[52px] inline-flex items-center justify-center rounded-[8px] px-7 text-[15px] font-semibold transition-colors ${
+        onDark
+          ? "bg-[var(--ink-panel-fg)] text-[var(--ink-panel)] hover:bg-white"
+          : "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+      }`}
     >
-      {label}
+      {label} →
     </Link>
   );
 }
 
-function StaticProfileCta({ label }: { label: string }) {
+function StaticProfileCta({
+  label,
+  onDark = false,
+}: {
+  label: string;
+  onDark?: boolean;
+}) {
   return (
     <Link
       href="/login"
-      className="h-[52px] inline-flex items-center justify-center rounded-[8px] bg-[var(--accent)] px-6 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+      className={`h-[52px] inline-flex items-center justify-center rounded-[8px] px-7 text-[15px] font-semibold transition-colors ${
+        onDark
+          ? "bg-[var(--ink-panel-fg)] text-[var(--ink-panel)] hover:bg-white"
+          : "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+      }`}
     >
-      {label}
+      {label} →
     </Link>
+  );
+}
+
+function Chapter({ index, label }: { index: string; label: string }) {
+  return (
+    <div className="ohv-chapter">
+      <span className="ch">
+        <b>{index}</b> — {label}
+      </span>
+      <span className="rule" />
+    </div>
+  );
+}
+
+function SectionHead({
+  children,
+  sub,
+  center = false,
+}: {
+  children: ReactNode;
+  sub?: string;
+  center?: boolean;
+}) {
+  return (
+    <div className={`ohv-sec-head${center ? " center" : ""}`}>
+      <h2>{children}</h2>
+      {sub ? <p>{sub}</p> : null}
+    </div>
   );
 }
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip">
+    <div id="top" className="min-h-screen flex flex-col bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
@@ -131,14 +178,14 @@ export default function HomePage() {
         Skip to main content
       </a>
 
-      {/* 1. Navigation (64px sticky solid paper bar) */}
+      {/* Navigation */}
       <header className="sticky top-0 z-40 h-16 border-b border-[var(--border)] bg-[var(--canvas)]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 h-full flex items-center justify-between gap-3 sm:gap-6">
           <Link
             href="/"
             className="flex items-center gap-2 text-sm font-semibold tracking-tight text-[var(--ink)] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px]"
           >
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] bg-[var(--accent)] text-xs font-bold text-[var(--accent-fg)]">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-fg)] font-mono">
               OH
             </span>
             <span>OpportunityHub</span>
@@ -148,13 +195,13 @@ export default function HomePage() {
             aria-label="Primary"
             className="hidden md:flex items-center gap-6 text-sm text-[var(--ink-secondary)]"
           >
-            <a href="#how-it-works" className="hover:text-[var(--ink)]">
+            <a href="#how-it-works" className="hover:text-[var(--ink)] transition-colors">
               How it works
             </a>
-            <a href="#features" className="hover:text-[var(--ink)]">
+            <a href="#features" className="hover:text-[var(--ink)] transition-colors">
               Features
             </a>
-            <a href="#faq" className="hover:text-[var(--ink)]">
+            <a href="#faq" className="hover:text-[var(--ink)] transition-colors">
               FAQ
             </a>
           </nav>
@@ -166,7 +213,7 @@ export default function HomePage() {
       </header>
 
       <main id="main-content" className="flex-1">
-        {/* 2. Hero */}
+        {/* Hero */}
         <section className="relative border-b border-[var(--border)] overflow-hidden">
           {/* Faint rule-line texture in hero background only */}
           <div
@@ -175,246 +222,219 @@ export default function HomePage() {
             style={{
               backgroundImage:
                 "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
-              backgroundSize: "48px 48px",
+              backgroundSize: "44px 44px",
+              maskImage:
+                "radial-gradient(ellipse 85% 100% at 65% 20%, black 15%, transparent 95%)",
+              WebkitMaskImage:
+                "radial-gradient(ellipse 85% 100% at 65% 20%, black 15%, transparent 95%)",
             }}
           />
 
-          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] lg:min-h-[calc(100svh-64px)] flex items-center">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-start w-full">
-              {/* Left: Columns 1-5 */}
-              <div className="lg:col-span-5 space-y-6 lg:pt-8">
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[88px] lg:min-h-[calc(100svh-64px)] flex items-center">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-center w-full">
+              {/* Left: copy */}
+              <div className="lg:col-span-7 space-y-6">
                 <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                  FOR STUDENTS AND RECENT GRADUATES
+                  For every job &amp; opportunity hunt
                 </p>
 
-                <h1 className="max-w-[16ch] font-serif-display text-[clamp(44px,5.4vw,76px)] leading-[0.98] tracking-[-0.03em] text-[var(--ink)] text-balance">
-                  Know if you&apos;re eligible before you apply.
+                <h1 className="max-w-[14ch] font-serif-display text-[clamp(44px,5.4vw,76px)] leading-[0.98] tracking-[-0.03em] text-[var(--ink)] text-balance">
+                  Know if you <span className="ohv-marker">qualify</span>
+                  <br />
+                  before you <em className="italic text-[var(--accent)]">apply</em>.
                 </h1>
 
-                <p className="max-w-[54ch] text-[18px] leading-[28px] md:text-[20px] md:leading-[30px] text-[var(--ink-secondary)]">
-                  OpportunityHub gathers internships, scholarships and
-                  fellowships from job sites, Telegram and email, checks the
-                  fine print against your profile, and shows the exact sentence
-                  behind every answer.
+                <p className="max-w-[48ch] text-[16.5px] leading-[26px] md:text-[17px] md:leading-[28px] text-[var(--ink-secondary)]">
+                  OpportunityHub does the hunting — nine job boards, Telegram
+                  channels, RSS feeds, and any link or description you paste.
+                  Every posting is checked against your profile, with the exact
+                  sentence behind each verdict.
                 </p>
 
-                <div className="flex flex-wrap items-center gap-6 pt-2">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-4 pt-2">
                   <Suspense
                     fallback={<StaticProfileCta label="Build my profile" />}
                   >
                     <AuthAwareProfileCta label="Build my profile" />
                   </Suspense>
                   <a
-                    href="#how-it-works"
-                    className="min-h-[44px] inline-flex items-center text-sm font-medium text-[var(--ink)] underline underline-offset-4 hover:text-[var(--accent)] transition-colors duration-150"
+                    href="#features"
+                    className="inline-flex items-center justify-center h-[52px] px-6 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] text-[15px] font-semibold text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
                   >
-                    See how it works
+                    Explore features
                   </a>
                 </div>
 
-                <p className="font-mono text-[12px] text-[var(--ink-muted)]">
+                <p className="ohv-hero-note">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 8.5l3.2 3L13 4.5" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                   You stay in control. Nothing is sent without you.
                 </p>
               </div>
 
-              {/* Right: Columns 6-12 bleeding 40px past right container edge */}
-              <div className="lg:col-start-6 lg:col-span-7 lg:-mr-10 w-full">
+              {/* Right: lens scene */}
+              <div className="lg:col-span-5 w-full">
                 <HeroVerdictDemo />
               </div>
             </div>
           </div>
         </section>
 
-        {/* 3. Scatter to one list */}
-        <section className="border-b border-[var(--border)]">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
-            <div className="max-w-[62ch] space-y-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                THE PROBLEM
-              </p>
-              <h2 className="max-w-[22ch] font-serif-display text-[clamp(32px,4vw,52px)] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                Good opportunities are scattered. Deadlines are buried.
-              </h2>
-              <p className="text-base leading-[26px] md:text-[18px] md:leading-[28px] text-[var(--ink-secondary)]">
-                A post on Telegram, a link on LinkedIn, an email from a
-                professor, a page on a company site. You are expected to read
-                all of it, remember it and guess whether you qualify.
-              </p>
-            </div>
+        {/* CH.01 — The problem */}
+        <section className="py-16 sm:py-24">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12">
+            <Chapter index="CH. 01" label="The problem" />
+            <SectionHead
+              sub="A post on Telegram, a link on LinkedIn, an email from a professor, a page on a company site. You're expected to read all of it, remember it — and guess whether you qualify."
+            >
+              Good opportunities are <em className="italic text-[var(--accent)]">scattered</em>.
+              <br />
+              Deadlines are <em className="italic text-[var(--accent)]">buried</em>.
+            </SectionHead>
 
             <ScatterToList />
           </div>
         </section>
 
-        {/* 4. How it works (3-column horizontal strip with hairline rule) */}
+        {/* CH.02 — How it works */}
         <section
           id="how-it-works"
-          className="scroll-mt-20 border-b border-[var(--border)]"
+          className="scroll-mt-20 border-t border-[var(--border)] py-16 sm:py-24"
         >
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
-            <div className="space-y-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                HOW IT WORKS
-              </p>
-              <h2 className="max-w-[22ch] font-serif-display text-[clamp(32px,4vw,52px)] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                Three steps from messy post to clear answer.
-              </h2>
-            </div>
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12">
+            <Chapter index="CH. 02" label="How it works" />
+            <SectionHead>
+              Three steps from <em className="italic text-[var(--accent)]">messy posts</em> to clear answers.
+            </SectionHead>
 
             <HowItWorksJourney />
           </div>
         </section>
 
-        {/* 5. Sticky storytelling */}
+        {/* CH.03 — Features */}
         <section
           id="features"
-          className="scroll-mt-20 border-b border-[var(--border)]"
+          className="scroll-mt-20 border-t border-[var(--border)] py-16 sm:py-24"
         >
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
-            <div className="space-y-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                FEATURES
-              </p>
-              <h2 className="max-w-[22ch] font-serif-display text-[clamp(32px,4vw,52px)] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                Built to show proof, not guesses.
-              </h2>
-            </div>
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12">
+            <Chapter index="CH. 03" label="Features" />
+            <SectionHead
+              sub="Nine job boards are built in — plus Telegram channels, RSS feeds, and any link you paste. Paste an application form and every question gets a drafted answer from your verified profile. You review — nothing submits itself."
+            >
+              It searches for you.{" "}
+              <em className="italic text-[var(--accent)]">And keeps you in control.</em>
+            </SectionHead>
+
+            <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--ink-muted)] mb-6">
+              Everything the platform does
+            </p>
 
             <StickyStory />
           </div>
         </section>
 
-        {/* 6. Honesty comparison */}
-        <section className="border-b border-[var(--border)]">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
-            <div className="max-w-[62ch] space-y-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                OUR HONESTY RULE
-              </p>
-              <h2 className="max-w-[22ch] font-serif-display text-[clamp(32px,4vw,52px)] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                We never invent your experience.
-              </h2>
-              <p className="text-base leading-[26px] md:text-[18px] md:leading-[28px] text-[var(--ink-secondary)]">
-                Many AI tools make up skills to fit a job. We only use what you
-                have told us and confirmed. And we never apply for you.
-              </p>
-            </div>
+        {/* CH.04 — The rule */}
+        <section className="border-t border-[var(--border)] py-16 sm:py-24">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12">
+            <Chapter index="CH. 04" label="The rule" />
+            <SectionHead
+              center
+              sub="Lots of AI tools will invent experience to make you look like a match. We only use what you've actually told us and confirmed — and we never apply for you."
+            >
+              We never <em className="italic text-[var(--accent)]">make things up</em>.
+            </SectionHead>
 
             <HonestyComparison />
           </div>
         </section>
 
-        {/* 7. Pipeline moment */}
-        <section className="border-b border-[var(--border)]">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
-            <div className="max-w-[62ch] space-y-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                PIPELINE
-              </p>
-              <h2 className="max-w-[22ch] font-serif-display text-[clamp(32px,4vw,52px)] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                Never wonder where you applied.
-              </h2>
-              <p className="text-base leading-[26px] md:text-[18px] md:leading-[28px] text-[var(--ink-secondary)]">
-                Saved, ready, submitted, interview. Your whole search, in order.
-              </p>
-            </div>
-
-            <PipelineTimeline />
-          </div>
-        </section>
-
-        {/* 8. FAQ */}
+        {/* CH.05 — FAQ (sage tint leading into the green close) */}
         <section
           id="faq"
-          className="scroll-mt-20 border-b border-[var(--border)]"
+          className="scroll-mt-20 border-t border-[var(--border)] py-16 sm:py-24"
+          style={{
+            background:
+              "color-mix(in srgb, var(--surface-muted) 72%, var(--accent-soft))",
+          }}
         >
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-12 sm:py-[72px] md:py-[96px] xl:py-[128px] space-y-10 sm:space-y-12">
-            <div className="space-y-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                FAQ
-              </p>
-              <h2 className="max-w-[22ch] font-serif-display text-[clamp(32px,4vw,52px)] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                Questions and plain answers.
-              </h2>
-            </div>
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12">
+            <Chapter index="CH. 05" label="Questions" />
+            <SectionHead center>
+              Questions and <em className="italic text-[var(--accent)]">plain answers</em>.
+            </SectionHead>
 
             <FaqAccordion />
           </div>
         </section>
 
-        {/* 9. Final CTA (typographic moment echoing hero paper texture) */}
-        <section className="relative overflow-hidden">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
-              backgroundSize: "48px 48px",
-            }}
-          />
-          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-16 sm:py-[96px] md:py-[128px] xl:py-[144px] text-center space-y-6 sm:space-y-8">
-            <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-              READY WHEN YOU ARE
+        {/* CTA — forest panel */}
+        <section className="ohv-ctafull" id="cta">
+          <div className="ohv-ctafull-in">
+            <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-[#9fd4b4] font-semibold">
+              Ready when you are
             </p>
-            <h2 className="mx-auto max-w-[16ch] font-serif-display text-[clamp(40px,5.5vw,72px)] leading-[1.0] tracking-[-0.03em] text-[var(--ink)] text-balance">
-              Start with your profile.
+            <h2>
+              Start with your <em>profile</em>.
             </h2>
-            <div className="pt-2">
+            <div className="cta-row">
               <Suspense
-                fallback={<StaticProfileCta label="Build my profile" />}
+                fallback={
+                  <StaticProfileCta label="Build my profile" onDark />
+                }
               >
-                <AuthAwareProfileCta label="Build my profile" />
+                <AuthAwareProfileCta label="Build my profile" onDark />
               </Suspense>
+              <span className="fine">nothing is sent without you</span>
             </div>
-            <p className="font-mono text-xs text-[var(--ink-muted)]">
-              You stay in control. Nothing is sent without you.
-            </p>
           </div>
         </section>
       </main>
 
-      {/* Quiet Editorial Footer */}
-      <footer className="border-t border-[var(--border)] bg-[var(--surface)]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-5 md:px-8 xl:px-12 py-10 sm:py-12 flex flex-col md:flex-row md:items-end justify-between gap-8">
-          <div className="space-y-2">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-3 text-[var(--ink)]"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] bg-[var(--accent)] text-xs font-bold text-[var(--accent-fg)]">
-                OH
-              </span>
-              <span className="font-serif-display text-2xl sm:text-3xl tracking-tight">
-                OpportunityHub
-              </span>
+      {/* Footer — green panel */}
+      <footer className="ohv-footer">
+        <div className="ohv-foot">
+          <div>
+            <Link href="/" className="ohv-foot-brand">
+              <span className="bmk">OH</span>
+              <span className="nm">OpportunityHub</span>
             </Link>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Field notes for student opportunities · English &amp; Amharic
-              (Ethiopic script supported)
+            <p className="ohv-foot-tag">
+              Field notes for student opportunities — every verdict quoted,
+              every send approved by you.
             </p>
+            <span className="ohv-foot-status">
+              <i />
+              all systems honest
+            </span>
           </div>
 
-          <nav
-            aria-label="Footer"
-            className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-[var(--ink-secondary)]"
-          >
-            <Link href="/dashboard" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
-              Discover
-            </Link>
-            <Link href="/pipeline" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
-              Pipeline
-            </Link>
-            <Link href="/sources" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
-              Sources
-            </Link>
-            <Link href="/profile" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
-              Profile
-            </Link>
-            <Link href="/privacy" className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-[var(--ink)]">
-              Privacy
-            </Link>
-          </nav>
+          <div className="ohv-foot-col">
+            <h5>Product</h5>
+            <a href="#how-it-works">How it works</a>
+            <a href="#features">Features</a>
+            <a href="#faq">FAQ</a>
+          </div>
+
+          <div className="ohv-foot-col">
+            <h5>Account &amp; Legal</h5>
+            <Link href="/login">Sign in</Link>
+            <Link href="/login">Get started</Link>
+            <Link href="/privacy">Privacy policy</Link>
+            <Link href="/terms">Terms of use</Link>
+          </div>
+
+          <div className="ohv-foot-col">
+            <h5>Developer</h5>
+            <a href="mailto:cherinetderbie@gmail.com">
+              cherinetderbie@gmail.com
+            </a>
+          </div>
+        </div>
+        <div className="ohv-foot-bar">
+          <span>© 2026 OpportunityHub</span>
+          <span>English · Amharic — Ethiopic supported</span>
+          <a href="#top">Back to top ↑</a>
         </div>
       </footer>
     </div>
