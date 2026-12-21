@@ -384,6 +384,7 @@ export interface ChatRequestPayload {
     message: string;
     candidate?: CandidateProfilePayload | null;
     pipeline_context?: PipelineChatContextItem[];
+    user_id?: string;
 }
 
 export interface ChatResponsePayload {

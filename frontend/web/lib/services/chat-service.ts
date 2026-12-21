@@ -284,6 +284,7 @@ async function prepareUserChatRequest(
       session_id: externalSessionId,
       message,
       candidate,
+      user_id: userId,
       ...(pipelineContext !== undefined ? { pipeline_context: pipelineContext } : {}),
     },
   };
