@@ -213,6 +213,17 @@ describe("document-service", () => {
             createdEvidences.push(row);
             return row;
           }),
+          createMany: vi.fn(async ({ data }) => {
+            for (const item of data) {
+              createdEvidences.push({
+                id: `ev_${createdEvidences.length + 1}`,
+                ...item,
+                verifiedAt: null,
+              });
+            }
+            return { count: data.length };
+          }),
+          findMany: vi.fn(async () => createdEvidences),
         },
         candidateProfile: {
           update: vi.fn(async () => ({})),
