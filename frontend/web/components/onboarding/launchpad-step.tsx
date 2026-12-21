@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { InlineStatus } from "@/components/ui/inline-status";
 import { Switch } from "@/components/ui/switch";
 import { UI_TEXTAREA_CLASS } from "@/components/ui/form-field";
+import { HomeThemeToggle } from "@/components/home/theme-toggle";
 
 const KIND_LABELS: Record<string, string> = {
   builtin: "Board",
@@ -168,7 +169,7 @@ export function LaunchpadStep({
       className="min-h-[100dvh] flex flex-col justify-center bg-[var(--canvas)] text-[var(--ink)] px-4 sm:px-8 py-8"
       style={{
         backgroundImage:
-          "linear-gradient(to right, rgba(28, 25, 23, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(28, 25, 23, 0.045) 1px, transparent 1px)",
+          "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
         backgroundSize: "32px 32px",
       }}
     >
@@ -201,13 +202,16 @@ export function LaunchpadStep({
               </li>
             </ol>
 
-            <button
-              type="button"
-              onClick={onSkipToHub}
-              className="min-h-[36px] rounded-[6px] px-2 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
-            >
-              Skip to my hub →
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onSkipToHub}
+                className="min-h-[36px] rounded-[6px] px-2 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
+              >
+                Skip to my hub →
+              </button>
+              <HomeThemeToggle />
+            </div>
           </div>
 
           <div className="space-y-1.5 max-w-2xl">

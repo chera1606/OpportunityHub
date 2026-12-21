@@ -19,6 +19,14 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Sequence, TypeVa
 from google import genai
 from google.genai import types
 
+from src.services.llm_providers import (
+    discover_configured_fallback_models,
+    openai_compat_create_and_send_chat,
+    openai_compat_generate_content,
+    openai_compat_generate_content_stream,
+    parse_provider_model,
+)
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
@@ -32,9 +40,9 @@ DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
 )
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 
-DEFAULT_MAX_RETRIES = 3
-DEFAULT_RETRY_BASE_SECONDS = 0.75
-DEFAULT_RETRY_MAX_SECONDS = 8.0
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_RETRY_BASE_SECONDS = 0.35
+DEFAULT_RETRY_MAX_SECONDS = 2.0
 DEFAULT_GEMINI_TIMEOUT_MS = 45_000
 DEFAULT_COOLDOWN_SECONDS = 60.0
 DEFAULT_MAX_CONCURRENCY = 2
@@ -97,17 +105,37 @@ class RetryPolicy:
     max_delay_seconds: float = DEFAULT_RETRY_MAX_SECONDS
 
     @classmethod
-    def from_env(cls) -> "RetryPolicy":
-        primary = os.getenv("GEMINI_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL).strip() or DEFAULT_PRIMARY_MODEL
-        raw_fallbacks = os.getenv("GEMINI_FALLBACK_MODELS")
+    def from_env(cls, *, include_auto_providers: bool = True) -> "RetryPolicy":
+        primary = (
+            os.getenv("LLM_PRIMARY_MODEL")
+            or os.getenv("GEMINI_PRIMARY_MODEL")
+            or DEFAULT_PRIMARY_MODEL
+        ).strip() or DEFAULT_PRIMARY_MODEL
+        raw_fallbacks = os.getenv("LLM_FALLBACK_MODELS")
         if raw_fallbacks is None:
-            fallbacks = tuple(m for m in DEFAULT_FALLBACK_MODELS if m != primary)
+            raw_fallbacks = os.getenv("GEMINI_FALLBACK_MODELS")
+        if raw_fallbacks is None:
+            base_fallbacks = [m for m in DEFAULT_FALLBACK_MODELS if m != primary]
         else:
-            fallbacks = tuple(
+            base_fallbacks = [
                 m.strip()
                 for m in raw_fallbacks.split(",")
                 if m.strip() and m.strip() != primary
-            )
+            ]
+
+        if include_auto_providers:
+            auto_models = [
+                extra
+                for extra in discover_configured_fallback_models()
+                if extra != primary and extra not in base_fallbacks
+            ]
+            if raw_fallbacks is None and auto_models:
+                # Prioritize fast external free providers ahead of slower legacy Gemini fallbacks
+                first_gemini = [m for m in base_fallbacks if m == "gemini-2.5-flash-lite"]
+                other_gemini = [m for m in base_fallbacks if m != "gemini-2.5-flash-lite"]
+                base_fallbacks = [*first_gemini, *auto_models, *other_gemini]
+            else:
+                base_fallbacks.extend(auto_models)
 
         max_retries = _parse_int_env("GEMINI_MAX_RETRIES", DEFAULT_MAX_RETRIES, minimum=1, maximum=8)
         base_delay = _parse_float_env("GEMINI_RETRY_BASE_SECONDS", DEFAULT_RETRY_BASE_SECONDS, minimum=0.0)
@@ -115,7 +143,7 @@ class RetryPolicy:
 
         return cls(
             primary_model=primary,
-            fallback_models=fallbacks,
+            fallback_models=tuple(base_fallbacks),
             max_retries=max_retries,
             base_delay_seconds=base_delay,
             max_delay_seconds=max(base_delay, max_delay),
@@ -153,8 +181,12 @@ def clear_gemini_client_cache() -> None:
 
 
 def get_primary_model() -> str:
-    """Returns the configured primary Gemini model from `.env` (`GEMINI_PRIMARY_MODEL`)."""
-    return os.getenv("GEMINI_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL).strip() or DEFAULT_PRIMARY_MODEL
+    """Returns the configured primary LLM model (`LLM_PRIMARY_MODEL` or `GEMINI_PRIMARY_MODEL`)."""
+    return (
+        os.getenv("LLM_PRIMARY_MODEL")
+        or os.getenv("GEMINI_PRIMARY_MODEL")
+        or DEFAULT_PRIMARY_MODEL
+    ).strip() or DEFAULT_PRIMARY_MODEL
 
 
 def get_embedding_model() -> str:
@@ -417,6 +449,16 @@ def _config_for_model(config: Any, target_model: str) -> Any:
     return config
 
 
+def _get_timeout_seconds() -> float:
+    timeout_ms = _parse_int_env(
+        "GEMINI_TIMEOUT_MS",
+        DEFAULT_GEMINI_TIMEOUT_MS,
+        minimum=1_000,
+        maximum=300_000,
+    )
+    return timeout_ms / 1000.0
+
+
 def generate_content_with_retry(
     client: Optional[genai.Client],
     *,
@@ -428,17 +470,32 @@ def generate_content_with_retry(
     cancel_event: Optional[threading.Event] = None,
     sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
 ) -> Any:
-    """Calls `client.models.generate_content` with retry and model fallback."""
-    active_client = get_gemini_client(client)
-    return _execute_with_retry_and_fallback(
-        lambda target_model: active_client.models.generate_content(
-            model=target_model,
+    """Calls Gemini or an OpenAI-compatible fallback provider with retry and model fallback."""
+    active_policy = policy or RetryPolicy.from_env(include_auto_providers=(client is None))
+    timeout_seconds = _get_timeout_seconds()
+
+    def _run(target_model: str) -> Any:
+        provider, model_id = parse_provider_model(target_model)
+        if provider == "gemini":
+            active_client = get_gemini_client(client)
+            return active_client.models.generate_content(
+                model=model_id,
+                contents=contents,
+                config=_config_for_model(config, model_id),
+            )
+        return openai_compat_generate_content(
+            provider=provider,
+            model_id=model_id,
             contents=contents,
-            config=_config_for_model(config, target_model),
-        ),
+            config=config,
+            timeout_seconds=timeout_seconds,
+        )
+
+    return _execute_with_retry_and_fallback(
+        _run,
         model=model,
         fallback_models=fallback_models,
-        policy=policy,
+        policy=active_policy,
         cancel_event=cancel_event,
         sleep_fn=sleep_fn,
     )
@@ -456,16 +513,28 @@ def generate_content_stream_with_retry(
     sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
 ) -> Iterator[Any]:
     """
-    Calls `client.models.generate_content_stream` with retry and model fallback
+    Calls Gemini or an OpenAI-compatible streaming provider with retry and model fallback
     when establishing the stream (and before yielding the first chunk).
     """
-    active_client = get_gemini_client(client)
+    active_policy = policy or RetryPolicy.from_env(include_auto_providers=(client is None))
+    timeout_seconds = _get_timeout_seconds()
 
     def _open_and_peek(target_model: str) -> Iterator[Any]:
+        provider, model_id = parse_provider_model(target_model)
+        if provider != "gemini":
+            return openai_compat_generate_content_stream(
+                provider=provider,
+                model_id=model_id,
+                contents=contents,
+                config=config,
+                timeout_seconds=timeout_seconds,
+            )
+
+        active_client = get_gemini_client(client)
         stream: Iterable[Any] = active_client.models.generate_content_stream(
-            model=target_model,
+            model=model_id,
             contents=contents,
-            config=_config_for_model(config, target_model),
+            config=_config_for_model(config, model_id),
         )
         iterator = iter(stream)
         try:
@@ -483,7 +552,7 @@ def generate_content_stream_with_retry(
         _open_and_peek,
         model=model,
         fallback_models=fallback_models,
-        policy=policy,
+        policy=active_policy,
         cancel_event=cancel_event,
         sleep_fn=sleep_fn,
     )
@@ -502,13 +571,26 @@ def create_and_send_chat_with_retry(
     sleep_fn: Optional[Callable[[float, Optional[threading.Event]], bool]] = None,
 ) -> tuple[Any, Any]:
     """
-    Creates a Gemini chat session and sends `message` with retry and model fallback.
-    Returns `(chat, response)` so callers can inspect `chat.get_history()`.
+    Creates a chat session (Gemini or OpenAI-compatible provider) and sends `message`
+    with retry and model fallback. Returns `(chat, response)` so callers can inspect `chat.get_history()`.
     """
-    active_client = get_gemini_client(client)
+    active_policy = policy or RetryPolicy.from_env(include_auto_providers=(client is None))
+    timeout_seconds = _get_timeout_seconds()
 
     def _run_chat(target_model: str) -> tuple[Any, Any]:
-        create_kwargs: dict[str, Any] = {"model": target_model, "config": config}
+        provider, model_id = parse_provider_model(target_model)
+        if provider != "gemini":
+            return openai_compat_create_and_send_chat(
+                provider=provider,
+                model_id=model_id,
+                message=message,
+                config=config,
+                history=history,
+                timeout_seconds=timeout_seconds,
+            )
+
+        active_client = get_gemini_client(client)
+        create_kwargs: dict[str, Any] = {"model": model_id, "config": config}
         if history is not None:
             create_kwargs["history"] = history
         chat = active_client.chats.create(**create_kwargs)
@@ -519,7 +601,7 @@ def create_and_send_chat_with_retry(
         _run_chat,
         model=model,
         fallback_models=fallback_models,
-        policy=policy,
+        policy=active_policy,
         cancel_event=cancel_event,
         sleep_fn=sleep_fn,
     )

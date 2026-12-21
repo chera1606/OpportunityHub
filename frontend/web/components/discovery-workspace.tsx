@@ -119,6 +119,7 @@ export function DiscoveryWorkspace({
   const [catalogRawItems, setCatalogRawItems] = useState<
     DashboardOpportunityItem[] | null
   >(null);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [filters, setFilters] = useState(initialParsed.filters);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialParsed.selectedId ?? initialItems[0]?.id ?? null
@@ -147,6 +148,17 @@ export function DiscoveryWorkspace({
   const analyzeStream = useEventStream();
   const [liveMode, setLiveMode] = useState<"discover" | "collect">("discover");
   const [livePanelOpen, setLivePanelOpen] = useState(false);
+  const livePanelRef = useRef<HTMLDivElement>(null);
+  const discoverListRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (livePanelOpen && agentStream.isStreaming) {
+      livePanelRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+  }, [livePanelOpen, agentStream.isStreaming]);
 
   const discovering = agentStream.isStreaming && liveMode === "discover";
   const collecting = agentStream.isStreaming && liveMode === "collect";
@@ -229,11 +241,13 @@ export function DiscoveryWorkspace({
   useEffect(() => {
     if (autoLaunchRef.current) return;
     const autoSearch = searchParams.get("autosearch") === "1";
-    const urlParam = searchParams.get("analyzeUrl") ?? "";
-    const textParam = searchParams.get("analyzeText") ?? "";
+    const urlParam =
+      searchParams.get("analyzeUrl") ?? searchParams.get("url") ?? "";
+    const textParam =
+      searchParams.get("analyzeText") ?? searchParams.get("text") ?? "";
     if (!autoSearch && !urlParam && !textParam) return;
 
-    const t = window.setTimeout(() => {
+    const timer = setTimeout(() => {
       if (autoLaunchRef.current) return;
       autoLaunchRef.current = true;
       window.history.replaceState(null, "", `/dashboard${currentQuery}`);
@@ -244,16 +258,17 @@ export function DiscoveryWorkspace({
         return;
       }
       if (autoSearch) {
-        if (!catalogMeta.last_refreshed_at) {
-          void handleCollect({ thenDiscover: !profileIncomplete });
-        } else if (!profileIncomplete) {
+        if (forMeItems.length === 0 || !catalogMeta.last_refreshed_at) {
+          void handleCollect({ thenDiscover: true });
+        } else {
           void handleDiscover();
         }
       }
-    }, 0);
-    return () => window.clearTimeout(t);
+    }, 60);
+
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, profileIncomplete]);
+  }, [searchParams]);
 
   useEffect(() => {
     if (!toast) return;
@@ -274,7 +289,12 @@ export function DiscoveryWorkspace({
       );
       if (data.catalog_meta) setCatalogMeta(data.catalog_meta);
       const mapped = data.opportunities.map(schemaToDashboardItem);
-      setCatalogRawItems(mapped);
+      setCatalogRawItems((prev) => {
+        if (!prev || prev.length === 0) return mapped;
+        const seen = new Set(mapped.map((m) => m.id));
+        return [...mapped, ...prev.filter((p) => !seen.has(p.id))];
+      });
+      setCatalogLoaded(true);
     } catch (err) {
       setErrorInfo({
         message: formatFriendlyError(err, "Could not load opportunity catalog."),
@@ -288,12 +308,39 @@ export function DiscoveryWorkspace({
   useEffect(() => {
     if (
       (mode === "explore_all" || mode === "my_sources") &&
-      catalogRawItems === null &&
+      !catalogLoaded &&
       !loadingCatalog
     ) {
       void loadCatalog();
     }
-  }, [mode, catalogRawItems, loadingCatalog, loadCatalog]);
+  }, [mode, catalogLoaded, loadingCatalog, loadCatalog]);
+
+  // Background-prefetch catalog and primary routes so tab/page switches feel instant
+  useEffect(() => {
+    router.prefetch("/pipeline");
+    router.prefetch("/profile");
+    if (catalogLoaded) return;
+    const timer = setTimeout(() => {
+      void apiFetch<IndexedOpportunitiesResponse>("/api/opportunities", {
+        method: "GET",
+      })
+        .then((data) => {
+          if (data.catalog_meta) setCatalogMeta(data.catalog_meta);
+          const mapped = data.opportunities.map(schemaToDashboardItem);
+          setCatalogRawItems((prev) => {
+            if (!prev || prev.length === 0) return mapped;
+            const seen = new Set(mapped.map((m) => m.id));
+            return [...mapped, ...prev.filter((p) => !seen.has(p.id))];
+          });
+          setCatalogLoaded(true);
+        })
+        .catch(() => {
+          // Silent background prefetch; explicit tab switch handles errors
+        });
+    }, 800);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const catalogMergedItems = useMemo(() => {
     if (!catalogRawItems) return [];
@@ -447,7 +494,7 @@ export function DiscoveryWorkspace({
     return { percent, hint };
   }, [profile, pendingCvSuggestions]);
 
-  async function handleDiscover() {
+  async function handleDiscover(options?: { allowAutoCollect?: boolean }) {
     setErrorInfo(null);
     setLiveMode("discover");
     setLivePanelOpen(true);
@@ -471,7 +518,11 @@ export function DiscoveryWorkspace({
       },
       onDone: (ev) => {
         const summary = ev.summary as
-          | { recommendations?: DiscoveryResult["recommendations"]; total?: number }
+          | {
+              recommendations?: DiscoveryResult["recommendations"];
+              total?: number;
+              summary?: string;
+            }
           | undefined;
         const recs = Array.isArray(summary?.recommendations)
           ? summary.recommendations
@@ -481,6 +532,15 @@ export function DiscoveryWorkspace({
           : typeof summary?.total === "number"
             ? summary.total
             : streamedCount;
+        if (
+          finalCount === 0 &&
+          options?.allowAutoCollect !== false &&
+          typeof summary?.summary === "string" &&
+          summary.summary.toLowerCase().includes("no collected or analyzed")
+        ) {
+          void handleCollect({ thenDiscover: false });
+          return;
+        }
         if (recs) {
           const mapped = recs.map(recommendationToDashboardItem);
           setForMeItems(mapped);
@@ -554,7 +614,7 @@ export function DiscoveryWorkspace({
             });
           }
         }
-        if (options?.thenDiscover && !profileIncomplete) {
+        if (options?.thenDiscover && !profileIncomplete && streamedCount === 0) {
           void handleDiscover();
           return;
         }
@@ -1045,6 +1105,7 @@ export function DiscoveryWorkspace({
         />
       ) : null}
 
+      <div ref={livePanelRef} className="scroll-mt-20">
       <LiveRunPanel
         mode={liveMode}
         status={agentStream.status}
@@ -1074,11 +1135,29 @@ export function DiscoveryWorkspace({
         onRetrySource={
           liveMode === "collect" ? () => void handleCollect() : undefined
         }
+        onSelectMatch={(match) => {
+          const mapped = recommendationToDashboardItem(match);
+          setFilters((f) => (f.mode === "for_me" ? f : { ...f, mode: "for_me" }));
+          setSelectedId(mapped.id);
+          openInspectorIfCompact();
+          discoverListRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        }}
+        onJumpToList={() => {
+          discoverListRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        }}
+        listTargetRef={discoverListRef}
         onDismiss={() => {
           agentStream.reset();
           setLivePanelOpen(false);
         }}
       />
+      </div>
 
       {errorInfo ? (
         <InlineStatus
@@ -1091,7 +1170,7 @@ export function DiscoveryWorkspace({
       ) : null}
 
       {/* Tabs + Sticky Chips & Search Bar */}
-      <div className="space-y-4">
+      <div ref={discoverListRef} className="scroll-mt-20 space-y-4">
         <Tabs<DiscoveryMode>
           ariaLabel="Discovery modes"
           variant="segmented"

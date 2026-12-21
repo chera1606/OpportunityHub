@@ -604,6 +604,37 @@ class OpportunityVectorStore:
             ).fetchone()
         return row is not None
 
+    def existing_source_external_ids(
+        self,
+        pairs: list[tuple[Optional[str], Optional[str]]],
+        user_id: Optional[str] = None,
+    ) -> set[tuple[str, str]]:
+        """Batch-checks `(source_name, external_id)` pairs in one DB query to avoid N+1 round-trips."""
+        valid = [
+            (s.strip(), e.strip())
+            for s, e in pairs
+            if s and s.strip() and e and e.strip()
+        ]
+        if not valid:
+            return set()
+        cleaned_owner = (
+            user_id.strip()
+            if isinstance(user_id, str) and user_id.strip()
+            else None
+        )
+        ph = self._ph
+        owner_cmp = f"owner_user_id IS NOT DISTINCT FROM {ph}" if self.is_postgres else f"owner_user_id IS {ph}"
+        ext_ids = sorted({e for _, e in valid})
+        placeholders = ", ".join(ph for _ in ext_ids)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT source_name, external_id FROM {self._table} "
+                f"WHERE {owner_cmp} AND external_id IN ({placeholders})",
+                [cleaned_owner, *ext_ids],
+            ).fetchall()
+        found = {(str(r[0]), str(r[1])) for r in rows if r[0] and r[1]}
+        return {pair for pair in valid if pair in found}
+
     def ping(self) -> bool:
         """Lightweight database connectivity check for /ready probes."""
         with self._connect() as conn:

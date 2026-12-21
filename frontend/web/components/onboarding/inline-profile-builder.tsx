@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ChangeEvent } from "react";
-import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type {
   ProfileEvidenceDto,
@@ -11,9 +10,16 @@ import type {
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
 import { Button } from "@/components/ui/button";
 import { InlineStatus } from "@/components/ui/inline-status";
+import { HomeThemeToggle } from "@/components/home/theme-toggle";
+import { SuggestionInput } from "@/components/ui/suggestion-input";
+import {
+  EDUCATION_LEVEL_SUGGESTIONS,
+  LOCATION_SUGGESTIONS,
+  ROLE_SUGGESTIONS,
+  SKILL_SUGGESTIONS,
+} from "@/lib/profile-suggestions";
 import {
   UI_INPUT_CLASS,
-  UI_SELECT_CLASS,
   UI_TEXTAREA_CLASS,
 } from "@/components/ui/form-field";
 
@@ -137,7 +143,7 @@ export function InlineProfileBuilder({
   onBackToIntro: () => void;
 }) {
   const router = useRouter();
-  const docStream = useEventStream();
+  const [extracting, setExtracting] = useState(false);
 
   const [mode, setMode] = useState<"cv" | "paste" | "manual">("cv");
   const [name, setName] = useState(() => formatEvidenceValue(profile.name) || "");
@@ -178,87 +184,99 @@ export function InlineProfileBuilder({
 
   async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || extracting) return;
     setErrorMsg(null);
     setSelectedFileName(file.name);
     setRecordRevealed(true);
+    setExtracting(true);
 
     const formData = new FormData();
     formData.append("file", file);
     formData.append("documentKind", "cv");
 
-    await docStream.start({
-      url: "/api/profile/documents/stream",
-      body: formData,
-      onDone: async () => {
-        try {
-          const [freshDocs, freshProfile] = await Promise.all([
-            apiFetch<DocumentsCenterResponse>("/api/profile/documents", {
-              method: "GET",
-            }),
-            apiFetch<{ profile: CandidateProfileDto }>("/api/profile", {
-              method: "GET",
-            }),
-          ]);
-          const latestDoc = freshDocs.documents[0] ?? null;
-          setUploadedDoc(latestDoc);
-          setEvidences(freshDocs.evidences);
+    try {
+      const uploadRes = await fetch("/api/profile/documents", {
+        method: "POST",
+        body: formData,
+      });
+      const uploadPayload = (await uploadRes.json().catch(() => ({}))) as {
+        error?: { message?: string };
+      };
+      if (!uploadRes.ok) {
+        throw new Error(
+          uploadPayload.error?.message || "Failed to read your CV."
+        );
+      }
 
-          // Auto-fill core fields visibly from profile & extracted evidences
-          const p = freshProfile.profile;
-          let nextName = formatEvidenceValue(p.name) || name;
-          let nextLoc = formatEvidenceValue(p.location) || location;
-          let nextRole = formatEvidenceValue(p.targetRole) || targetRole;
-          let nextLevel = formatEvidenceValue(p.educationLevel) || educationLevel;
-          let nextYear = p.graduationYear ? String(p.graduationYear) : graduationYear;
-          const skillSet = new Set<string>(p.skills);
+      const [freshDocs, freshProfile] = await Promise.all([
+        apiFetch<DocumentsCenterResponse>("/api/profile/documents", {
+          method: "GET",
+        }),
+        apiFetch<{ profile: CandidateProfileDto }>("/api/profile", {
+          method: "GET",
+        }),
+      ]);
+      const latestDoc = freshDocs.documents[0] ?? null;
+      setUploadedDoc(latestDoc);
+      setEvidences(freshDocs.evidences);
 
-          for (const ev of freshDocs.evidences) {
-            if (ev.status === "rejected") continue;
-            const formatted = formatEvidenceValue(ev.value);
-            const k = ev.attributeKey.toLowerCase();
-            if ((k === "name" || k === "full_name") && formatted && !nextName) {
-              nextName = formatted;
-            } else if (k === "location" && formatted && !nextLoc) {
-              nextLoc = formatted;
-            } else if (
-              (k === "target_role" || k === "targetrole") &&
-              formatted &&
-              !nextRole
-            ) {
-              nextRole = formatted;
-            } else if (
-              (k === "education_level" || k === "educationlevel") &&
-              formatted
-            ) {
-              nextLevel = formatted;
-            } else if (
-              (k === "graduation_year" || k === "graduationyear") &&
-              formatted
-            ) {
-              nextYear = formatted;
-            } else if (
-              (ev.category.toLowerCase().includes("skill") ||
-                k.includes("skill")) &&
-              formatted
-            ) {
-              skillSet.add(formatted);
-            }
-          }
+      // Auto-fill core fields visibly from profile & extracted evidences
+      const p = freshProfile.profile;
+      let nextName = formatEvidenceValue(p.name) || name;
+      let nextLoc = formatEvidenceValue(p.location) || location;
+      let nextRole = formatEvidenceValue(p.targetRole) || targetRole;
+      let nextLevel = formatEvidenceValue(p.educationLevel) || educationLevel;
+      let nextYear = p.graduationYear ? String(p.graduationYear) : graduationYear;
+      const skillSet = new Set<string>(p.skills);
 
-          setName(nextName);
-          setLocation(nextLoc);
-          setTargetRole(nextRole);
-          setEducationLevel(nextLevel);
-          setGraduationYear(nextYear);
-          setSkills(Array.from(skillSet));
-          if (p.cvText) setCvText(p.cvText);
-          router.refresh();
-        } catch {
-          // Extraction completed even if secondary refresh fails
+      for (const ev of freshDocs.evidences) {
+        if (ev.status === "rejected") continue;
+        const formatted = formatEvidenceValue(ev.value);
+        const k = ev.attributeKey.toLowerCase();
+        if ((k === "name" || k === "full_name") && formatted && !nextName) {
+          nextName = formatted;
+        } else if (k === "location" && formatted && !nextLoc) {
+          nextLoc = formatted;
+        } else if (
+          (k === "target_role" || k === "targetrole") &&
+          formatted &&
+          !nextRole
+        ) {
+          nextRole = formatted;
+        } else if (
+          (k === "education_level" || k === "educationlevel") &&
+          formatted
+        ) {
+          nextLevel = formatted;
+        } else if (
+          (k === "graduation_year" || k === "graduationyear") &&
+          formatted
+        ) {
+          nextYear = formatted;
+        } else if (
+          (ev.category.toLowerCase().includes("skill") ||
+            k.includes("skill")) &&
+          formatted
+        ) {
+          skillSet.add(formatted);
         }
-      },
-    });
+      }
+
+      setName(nextName);
+      setLocation(nextLoc);
+      setTargetRole(nextRole);
+      setEducationLevel(nextLevel);
+      setGraduationYear(nextYear);
+      setSkills(Array.from(skillSet));
+      if (p.cvText) setCvText(p.cvText);
+      router.refresh();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not extract your CV."
+      );
+    } finally {
+      setExtracting(false);
+    }
   }
 
   const rows = useMemo<RecordRow[]>(() => {
@@ -403,10 +421,14 @@ export function InlineProfileBuilder({
     }
   }
 
-  function addSkill() {
-    const clean = newSkillInput.trim();
+  function addSkill(rawValue?: string) {
+    const clean = (rawValue ?? newSkillInput).trim();
     if (!clean) return;
-    setSkills((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+    setSkills((prev) =>
+      prev.some((item) => item.toLowerCase() === clean.toLowerCase())
+        ? prev
+        : [...prev, clean]
+    );
     setNewSkillInput("");
   }
 
@@ -504,7 +526,7 @@ export function InlineProfileBuilder({
       className="min-h-[100dvh] flex flex-col justify-center bg-[var(--canvas)] text-[var(--ink)] px-4 sm:px-8 py-8"
       style={{
         backgroundImage:
-          "linear-gradient(to right, rgba(28, 25, 23, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(28, 25, 23, 0.045) 1px, transparent 1px)",
+          "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
         backgroundSize: "32px 32px",
       }}
     >
@@ -534,9 +556,12 @@ export function InlineProfileBuilder({
               >
                 ← Back to intro
               </button>
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                Step 2 of 2
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                  Step 2 of 2
+                </span>
+                <HomeThemeToggle />
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -603,11 +628,11 @@ export function InlineProfileBuilder({
                     type="file"
                     accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     onChange={(e) => void handleFileSelect(e)}
-                    disabled={docStream.isStreaming}
+                    disabled={extracting}
                     className="sr-only"
                   />
                   <span className="block text-xs font-semibold text-[var(--ink)]">
-                    {docStream.isStreaming
+                    {extracting
                       ? "Reading your CV..."
                       : "Drop your CV here"}
                   </span>
@@ -615,7 +640,7 @@ export function InlineProfileBuilder({
                     PDF or DOCX · up to 10 MB
                   </span>
                   <span className="inline-flex min-h-[36px] items-center justify-center rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)]">
-                    {docStream.isStreaming ? "Extracting..." : "Choose a file"}
+                    {extracting ? "Extracting..." : "Choose a file"}
                   </span>
                 </label>
 
@@ -645,7 +670,7 @@ export function InlineProfileBuilder({
                   </div>
                 ) : null}
 
-                {docStream.isStreaming ? (
+                {extracting ? (
                   <div className="rounded-[10px] border border-[var(--status-matched-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2.5 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse shrink-0" />
@@ -700,37 +725,47 @@ export function InlineProfileBuilder({
                   />
                 </div>
                 <div>
-                  <label className="block font-medium mb-1">Target role</label>
-                  <input
-                    type="text"
+                  <label htmlFor="manual-target-role" className="block font-medium mb-1">
+                    Target role
+                  </label>
+                  <SuggestionInput
+                    id="manual-target-role"
                     value={targetRole}
-                    onChange={(e) => setTargetRole(e.target.value)}
+                    onChange={setTargetRole}
+                    suggestions={ROLE_SUGGESTIONS}
+                    showOnEmpty
                     placeholder="e.g. Data analyst"
                     className={UI_INPUT_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block font-medium mb-1">Location</label>
-                  <input
-                    type="text"
+                  <label htmlFor="manual-location" className="block font-medium mb-1">
+                    Location
+                  </label>
+                  <SuggestionInput
+                    id="manual-location"
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
+                    onChange={setLocation}
+                    suggestions={LOCATION_SUGGESTIONS}
+                    showOnEmpty
                     placeholder="e.g. Addis Ababa, Ethiopia"
                     className={UI_INPUT_CLASS}
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-medium mb-1">Level</label>
-                    <select
+                    <label htmlFor="manual-education-level" className="block font-medium mb-1">
+                      Level
+                    </label>
+                    <SuggestionInput
+                      id="manual-education-level"
                       value={educationLevel}
-                      onChange={(e) => setEducationLevel(e.target.value)}
-                      className={UI_SELECT_CLASS}
-                    >
-                      <option value="Undergraduate">Undergraduate</option>
-                      <option value="Graduate">Graduate</option>
-                      <option value="Recent Graduate">Recent Graduate</option>
-                    </select>
+                      onChange={setEducationLevel}
+                      suggestions={EDUCATION_LEVEL_SUGGESTIONS}
+                      showOnEmpty
+                      placeholder="e.g. Undergraduate"
+                      className={UI_INPUT_CLASS}
+                    />
                   </div>
                   <div>
                     <label className="block font-medium mb-1">Graduating</label>
@@ -773,11 +808,8 @@ export function InlineProfileBuilder({
         {recordRevealed ? (
         <main className="relative min-w-0 oh-studio-reveal-pulse">
           <div className="lg:absolute lg:inset-0 flex flex-col gap-4">
-            {errorMsg || docStream.error?.message ? (
-              <InlineStatus
-                variant="error"
-                message={errorMsg || docStream.error?.message || ""}
-              />
+            {errorMsg ? (
+              <InlineStatus variant="error" message={errorMsg} />
             ) : null}
 
             <div className="flex-1 min-h-0 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] overflow-hidden shadow-[var(--shadow-overlay)] flex flex-col">
@@ -786,11 +818,11 @@ export function InlineProfileBuilder({
                 <div>
                   <h2 className="text-base font-semibold text-[var(--ink)] flex items-center gap-2">
                     <span>
-                      {docStream.isStreaming
+                      {extracting
                         ? selectedFileName || "Reading your CV"
                         : name.trim() || "Your record"}
                     </span>
-                    {docStream.isStreaming ? (
+                    {extracting ? (
                       <span
                         aria-hidden="true"
                         className="inline-block w-1.5 h-4 bg-[var(--accent)] live-caret"
@@ -798,193 +830,74 @@ export function InlineProfileBuilder({
                     ) : null}
                   </h2>
                   <p className="text-xs text-[var(--ink-secondary)]">
-                    {docStream.isStreaming
-                      ? "Agent is extracting structured fields and page citations from your document."
+                    {extracting
+                      ? "Reading your CV and extracting structured fields. Results will appear here as soon as it finishes."
                       : "Scroll inside this card to review all sections. Click EDIT on any row to change it."}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {!docStream.isStreaming ? (
+                  {!extracting ? (
                     <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--status-matched-fg)]">
                       SCROLLABLE
                     </span>
                   ) : null}
                   <span
                     className={`rounded-[6px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] ${
-                      docStream.isStreaming
+                      extracting
                         ? "border-[var(--status-matched-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
                         : "border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)]"
                     }`}
                   >
-                    {docStream.isStreaming
-                      ? "AGENT READING..."
+                    {extracting
+                      ? "READING CV..."
                       : `${filledRowsCount} FIELDS READ`}
                   </span>
                 </div>
               </div>
 
-              {/* Body: Live Interactive Scanner while streaming, or Sectioned Ledger when ready */}
-              {docStream.isStreaming ? (
-                <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-6 bg-[var(--canvas)]/45">
-                  <div className="grid gap-5 md:grid-cols-[170px_minmax(0,1fr)] items-start">
-                    {/* Miniature Animated Document Specimen */}
-                    <div className="relative mx-auto w-full max-w-[170px] rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] p-3.5 shadow-[var(--shadow-card)] overflow-hidden">
-                      <div className="flex items-center justify-between gap-1.5 pb-2.5 mb-2.5 border-b border-[var(--border)]">
-                        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
-                          PDF / DOCX
-                        </span>
-                        <span className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse" />
+              {/* Body: Live Interactive Scanner while reading, or Sectioned Ledger when ready */}
+              {extracting ? (
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 flex flex-col items-center justify-center gap-5 bg-[var(--canvas)]/45">
+                  <div className="relative w-full max-w-[170px] rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] p-3.5 shadow-[var(--shadow-card)] overflow-hidden">
+                    <div className="flex items-center justify-between gap-1.5 pb-2.5 mb-2.5 border-b border-[var(--border)]">
+                      <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                        PDF / DOCX
+                      </span>
+                      <span className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse" />
+                    </div>
+                    <div className="space-y-2" aria-hidden="true">
+                      <div className="h-2.5 w-3/4 rounded bg-[var(--surface-subtle)]" />
+                      <div className="h-1.5 w-1/2 rounded bg-[var(--surface-muted)]" />
+                      <div className="pt-1.5 space-y-1.5">
+                        <div className="h-1.5 w-full rounded bg-[var(--surface-muted)]" />
+                        <div className="h-1.5 w-11/12 rounded bg-[var(--surface-muted)]" />
+                        <div className="h-1.5 w-4/5 rounded bg-[var(--surface-muted)]" />
                       </div>
-                      <div className="space-y-2" aria-hidden="true">
-                        <div className="h-2.5 w-3/4 rounded bg-[var(--surface-subtle)]" />
-                        <div className="h-1.5 w-1/2 rounded bg-[var(--surface-muted)]" />
-                        <div className="pt-1.5 space-y-1.5">
-                          <div className="h-1.5 w-full rounded bg-[var(--surface-muted)]" />
-                          <div className="h-1.5 w-11/12 rounded bg-[var(--surface-muted)]" />
-                          <div className="h-1.5 w-4/5 rounded bg-[var(--surface-muted)]" />
-                        </div>
-                        <div className="pt-1.5 flex flex-wrap gap-1">
-                          <span className="h-3 w-10 rounded-[4px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)]" />
-                          <span className="h-3 w-12 rounded-[4px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)]" />
-                          <span className="h-3 w-8 rounded-[4px] bg-[var(--surface-muted)]" />
-                        </div>
-                        <div className="pt-1.5 space-y-1.5">
-                          <div className="h-1.5 w-full rounded bg-[var(--surface-muted)]" />
-                          <div className="h-1.5 w-5/6 rounded bg-[var(--surface-muted)]" />
-                        </div>
+                      <div className="pt-1.5 flex flex-wrap gap-1">
+                        <span className="h-3 w-10 rounded-[4px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)]" />
+                        <span className="h-3 w-12 rounded-[4px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)]" />
+                        <span className="h-3 w-8 rounded-[4px] bg-[var(--surface-muted)]" />
                       </div>
-                      {/* Sweeping laser scan bar */}
-                      <div
-                        aria-hidden="true"
-                        className="oh-scan-line pointer-events-none absolute inset-x-0 top-3 bottom-3"
-                      >
-                        <div className="h-0.5 w-full bg-[var(--accent)] shadow-[0_0_12px_2px_var(--marker-sweep)]" />
+                      <div className="pt-1.5 space-y-1.5">
+                        <div className="h-1.5 w-full rounded bg-[var(--surface-muted)]" />
+                        <div className="h-1.5 w-5/6 rounded bg-[var(--surface-muted)]" />
                       </div>
                     </div>
-
-                    {/* Live Agent Steps Timeline */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
-                          Agent Processing Steps
-                        </span>
-                        <span className="font-mono text-[10px] text-[var(--ink-muted)] tabular-nums">
-                          {docStream.steps.filter((s) => s.status === "done").length}/
-                          {Math.max(docStream.steps.length, 1)} done
-                        </span>
-                      </div>
-
-                      <ol className="space-y-2" aria-label="CV extraction steps">
-                        {(docStream.steps.length > 0
-                          ? docStream.steps
-                          : [
-                              {
-                                id: "init",
-                                label: "Uploading and inspecting document pages",
-                                status: "running" as const,
-                              },
-                            ]
-                        ).map((step, idx) => {
-                          const isRunning = step.status === "running";
-                          const isDone = step.status === "done";
-                          const isErr = step.status === "error";
-                          return (
-                            <li
-                              key={step.id}
-                              className={`rounded-[10px] border px-3.5 py-2.5 transition-colors ${
-                                isRunning
-                                  ? "border-[var(--status-matched-border)] bg-[var(--surface)]"
-                                  : isDone
-                                    ? "border-[var(--border)] bg-[var(--surface)]/80"
-                                    : isErr
-                                      ? "border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]"
-                                      : "border-[var(--border)] bg-[var(--surface-muted)]/60"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2.5">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {isRunning ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className="h-4 w-4 shrink-0 rounded-full border-2 border-[var(--status-matched-border)] border-t-[var(--accent)] animate-spin"
-                                    />
-                                  ) : isDone ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--status-matched-bg)] border border-[var(--status-matched-border)] text-[10px] font-bold text-[var(--status-matched-fg)]"
-                                    >
-                                      ✓
-                                    </span>
-                                  ) : (
-                                    <span
-                                      aria-hidden="true"
-                                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--status-missing-bg)] border border-[var(--status-missing-border)] text-[10px] font-bold text-[var(--status-missing-fg)]"
-                                    >
-                                      !
-                                    </span>
-                                  )}
-                                  <span
-                                    className={`text-xs truncate ${
-                                      isRunning
-                                        ? "font-semibold text-[var(--ink)]"
-                                        : "font-medium text-[var(--ink-secondary)]"
-                                    }`}
-                                  >
-                                    {step.label}
-                                  </span>
-                                </div>
-                                <span className="font-mono text-[10px] text-[var(--ink-muted)] tabular-nums shrink-0">
-                                  {"durationMs" in step && step.durationMs
-                                    ? `${(step.durationMs / 1000).toFixed(1)}s`
-                                    : isRunning
-                                      ? `Step ${idx + 1}`
-                                      : "Done"}
-                                </span>
-                              </div>
-                              {"detail" in step && step.detail ? (
-                                <p className="mt-1 pl-6 text-[11px] text-[var(--ink-muted)] leading-snug">
-                                  {step.detail}
-                                </p>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ol>
+                    <div
+                      aria-hidden="true"
+                      className="oh-scan-line pointer-events-none absolute inset-x-0 top-3 bottom-3"
+                    >
+                      <div className="h-0.5 w-full bg-[var(--accent)] shadow-[0_0_12px_2px_var(--marker-sweep)]" />
                     </div>
                   </div>
-
-                  {/* Sections Being Unlocked Preview */}
-                  <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2.5">
-                    <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                      Building verified record sections
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {["Identity", "Education", "Skills", "Experience", "Projects"].map(
-                        (sec, i) => {
-                          const lit = docStream.steps.length > i;
-                          return (
-                            <span
-                              key={sec}
-                              className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] transition-colors ${
-                                lit
-                                  ? "border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
-                                  : "border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-muted)]"
-                              }`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  lit
-                                    ? "bg-[var(--accent)]"
-                                    : "bg-[var(--border-strong)]"
-                                }`}
-                              />
-                              {sec}
-                            </span>
-                          );
-                        }
-                      )}
-                    </div>
+                  <div className="text-center space-y-1">
+                    <p className="text-sm font-semibold text-[var(--ink)]">
+                      Reading {selectedFileName || "your CV"}…
+                    </p>
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Your extracted fields will appear here as soon as scanning completes.
+                    </p>
                   </div>
                 </div>
               ) : (
@@ -1038,25 +951,25 @@ export function InlineProfileBuilder({
                         )}
 
                         <div className="pt-1 flex items-center gap-2">
-                          <input
-                            type="text"
+                          <SuggestionInput
+                            ariaLabel="Add skill"
                             value={newSkillInput}
-                            onChange={(e) => setNewSkillInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                addSkill();
-                              }
-                            }}
+                            onChange={setNewSkillInput}
+                            onSelectSuggestion={(item) => addSkill(item)}
+                            onSubmitCustom={() => addSkill()}
+                            suggestions={SKILL_SUGGESTIONS}
+                            exclude={skills}
+                            showOnEmpty={false}
                             placeholder="+ Add another skill (e.g. Python, SQL)..."
-                            className="flex-1 bg-transparent border-b border-[var(--border)] focus:border-[var(--accent)] py-1 text-xs text-[var(--ink)] focus:outline-none"
+                            className="w-full bg-transparent border-b border-[var(--border)] focus:border-[var(--accent)] py-1 text-xs text-[var(--ink)] focus:outline-none"
                           />
                           {newSkillInput.trim() ? (
                             <Button
                               type="button"
                               variant="secondary"
                               size="sm"
-                              onClick={addSkill}
+                              onClick={() => addSkill()}
+                              className="shrink-0"
                             >
                               Add
                             </Button>
@@ -1100,22 +1013,49 @@ export function InlineProfileBuilder({
 
                               <div className="min-w-0">
                                 {isEditing ? (
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    value={row.value}
-                                    onChange={(e) =>
-                                      updateRowValue(row, e.target.value)
-                                    }
-                                    onBlur={() => setEditingRowId(null)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
+                                  row.coreKey === "targetRole" ||
+                                  row.coreKey === "location" ||
+                                  row.coreKey === "educationLevel" ? (
+                                    <SuggestionInput
+                                      autoFocus
+                                      ariaLabel={`Edit ${row.fieldLabel.toLowerCase()}`}
+                                      value={row.value}
+                                      onChange={(next) => updateRowValue(row, next)}
+                                      onSelectSuggestion={(item) => {
+                                        updateRowValue(row, item);
                                         setEditingRowId(null);
+                                      }}
+                                      onSubmitCustom={() => setEditingRowId(null)}
+                                      onBlur={() => setEditingRowId(null)}
+                                      suggestions={
+                                        row.coreKey === "targetRole"
+                                          ? ROLE_SUGGESTIONS
+                                          : row.coreKey === "location"
+                                            ? LOCATION_SUGGESTIONS
+                                            : EDUCATION_LEVEL_SUGGESTIONS
                                       }
-                                    }}
-                                    placeholder={`Enter ${row.fieldLabel.toLowerCase()}...`}
-                                    className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-sm text-[var(--ink)] focus:outline-none"
-                                  />
+                                      showOnEmpty
+                                      placeholder={`Enter ${row.fieldLabel.toLowerCase()}...`}
+                                      className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-sm text-[var(--ink)] focus:outline-none"
+                                    />
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={row.value}
+                                      onChange={(e) =>
+                                        updateRowValue(row, e.target.value)
+                                      }
+                                      onBlur={() => setEditingRowId(null)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          setEditingRowId(null);
+                                        }
+                                      }}
+                                      placeholder={`Enter ${row.fieldLabel.toLowerCase()}...`}
+                                      className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-sm text-[var(--ink)] focus:outline-none"
+                                    />
+                                  )
                                 ) : (
                                   <span
                                     className={`block truncate text-sm ${
@@ -1147,7 +1087,7 @@ export function InlineProfileBuilder({
             {/* Right-aligned Confirm Bar directly under extracted record */}
             <footer className="shrink-0 pt-1 flex flex-wrap items-center justify-between gap-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-                {docStream.isStreaming
+                {extracting
                   ? "Extracting fields — confirm unlocks when scanning finishes"
                   : hasMinimumInfo
                     ? "Clear a field to leave it out · Edits save on confirm"
@@ -1156,7 +1096,7 @@ export function InlineProfileBuilder({
               <Button
                 variant="primary"
                 size="md"
-                disabled={saving || docStream.isStreaming}
+                disabled={saving || extracting}
                 onClick={() => void handleConfirmAll()}
                 className="min-h-[44px] sm:min-h-[40px] ml-auto"
               >

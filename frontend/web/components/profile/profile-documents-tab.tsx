@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type {
@@ -71,7 +70,6 @@ export function ProfileDocumentsTab({
   onProfileUpdated: (profile: CandidateProfileDto) => void;
   onNotify: (msg: string) => void;
 }) {
-  const router = useRouter();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [documentKind, setDocumentKind] = useState<DocumentKind>("cv");
   const [dragging, setDragging] = useState(false);
@@ -131,7 +129,6 @@ export function ProfileDocumentsTab({
           onEvidencesChange(fresh.evidences);
           setSelectedFile(null);
           onNotify(`Extracted evidence suggestions from ${fileName}.`);
-          router.refresh();
         } catch (err) {
           setErrorMsg(
             err instanceof Error
@@ -163,7 +160,6 @@ export function ProfileDocumentsTab({
       );
       onNotify(`Deleted ${deleteTarget.fileName}.`);
       setDeleteTarget(null);
-      router.refresh();
     } catch (err) {
       setErrorMsg(
         err instanceof BrowserApiError ? err.message : "Could not delete document."
@@ -179,6 +175,15 @@ export function ProfileDocumentsTab({
   ) {
     setReviewingId(ev.id);
     setErrorMsg(null);
+    const previousEvidences = evidences;
+    const optimisticStatus = action === "reject" ? "rejected" : "user_confirmed";
+    onEvidencesChange(
+      evidences.map((item) =>
+        item.id === ev.id ? { ...item, status: optimisticStatus } : item
+      )
+    );
+    setEditingId(null);
+    setEditDraftText("");
     try {
       const payload =
         action === "edit_and_confirm"
@@ -192,18 +197,16 @@ export function ProfileDocumentsTab({
         body: JSON.stringify(payload),
       });
       onEvidencesChange(
-        evidences.map((item) => (item.id === ev.id ? data.evidence : item))
+        previousEvidences.map((item) => (item.id === ev.id ? data.evidence : item))
       );
-      setEditingId(null);
-      setEditDraftText("");
       if (action !== "reject") {
         onProfileUpdated(data.profile);
         onNotify(`Confirmed: ${data.evidence.displayLabel}`);
       } else {
         onNotify(`Rejected: ${ev.displayLabel}`);
       }
-      router.refresh();
     } catch (err) {
+      onEvidencesChange(previousEvidences);
       setErrorMsg(
         err instanceof BrowserApiError
           ? err.message

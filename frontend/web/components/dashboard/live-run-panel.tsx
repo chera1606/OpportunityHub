@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type {
   StreamErrorState,
   StreamRunStatus,
@@ -80,88 +80,11 @@ function useAnimatedNumber(target: number, duration = 500): number {
   return display;
 }
 
-function AnimatedCount({
-  value,
-  className,
-}: {
-  value: number;
-  className?: string;
-}) {
-  const display = useAnimatedNumber(value, 600);
-  return <span className={className}>{display}</span>;
-}
-
 function sourceMonogram(name: string): string {
   const words = name.trim().split(/[\s\-_]+/).filter(Boolean);
   if (words.length === 0) return "SO";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
-}
-
-function SourceDrum({
-  src,
-  index,
-  isLatest,
-}: {
-  src: StreamSourceItem;
-  index: number;
-  isLatest: boolean;
-}) {
-  return (
-    <li className="live-rise" style={{ animationDelay: `${index * 80}ms` }}>
-      <div
-        className={`flex h-full flex-col rounded-[12px] border p-3.5 transition-shadow ${
-          src.error
-            ? "border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]/50"
-            : isLatest
-              ? "border-[var(--status-matched-border)] bg-[var(--surface)] shadow-[0_0_0_1px_var(--status-matched-border)]"
-              : "border-[var(--border)] bg-[var(--surface)]"
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-soft)] font-mono text-[10px] font-semibold text-[var(--accent)]"
-          >
-            {sourceMonogram(src.name)}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold capitalize text-[var(--ink)]">
-              {src.name}
-            </p>
-            <p className="text-[10px] text-[var(--ink-muted)]">
-              {src.error ? "unreachable — skipped" : "haul reported"}
-            </p>
-          </div>
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 shrink-0 rounded-[6px] ${
-              src.error
-                ? "bg-[var(--status-missing-fg)]"
-                : "bg-[var(--status-matched-fg)]"
-            }`}
-          />
-        </div>
-        <div className="mt-3 flex items-baseline gap-1.5">
-          {src.error ? (
-            <span className="font-mono text-2xl font-semibold leading-none text-[var(--status-missing-fg)]">
-              !
-            </span>
-          ) : (
-            <>
-              <AnimatedCount
-                value={src.fetched}
-                className="font-mono text-[28px] font-semibold leading-none tabular-nums text-[var(--ink)]"
-              />
-              <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                postings
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-    </li>
-  );
 }
 
 function truncate(text: string, max = 90): string {
@@ -221,9 +144,11 @@ function FitRing({ pct, size = 38 }: { pct: number | null; size?: number }) {
 function MatchWireRow({
   match,
   highlight = false,
+  onSelect,
 }: {
   match: OpportunityMatch;
   highlight?: boolean;
+  onSelect?: (match: OpportunityMatch) => void;
 }) {
   const outcome = matchOutcomeToken(match);
   const fitPct = matchFitPercent(match);
@@ -241,7 +166,10 @@ function MatchWireRow({
   ].filter(Boolean);
   return (
     <li
+      onClick={onSelect ? () => onSelect(match) : undefined}
       className={`live-rise flex items-center gap-3 rounded-[8px] border bg-[var(--surface)] px-3 py-2.5 transition-colors ${
+        onSelect ? "cursor-pointer hover:border-[var(--accent)]" : ""
+      } ${
         highlight
           ? "border-[var(--status-matched-border)] shadow-[0_0_0_1px_var(--status-matched-border)]"
           : "border-[var(--border)]"
@@ -249,7 +177,18 @@ function MatchWireRow({
     >
       <FitRing pct={fitPct} />
       <div className="min-w-0 flex-1">
-        {match.source_url ? (
+        {onSelect ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(match);
+            }}
+            className="block w-full truncate text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[4px]"
+          >
+            {title}
+          </button>
+        ) : match.source_url ? (
           <a
             href={match.source_url}
             target="_blank"
@@ -361,54 +300,347 @@ function JourneySegments({ steps }: { steps: StreamStepItem[] }) {
   const segments =
     steps.length > 0
       ? steps.slice(-6)
-      : [{ id: "connecting", label: "", status: "running" as const }];
+      : [{ id: "connecting", label: "Connecting", status: "running" as const }];
   return (
-    <div>
-      <div className="flex gap-1">
-        {segments.map((step, i) => {
-          const isLive = step.status === "running";
-          const isDone = step.status === "done";
-          const isError = step.status === "error";
-          return (
-            <div
-              key={`${step.id}-${i}`}
-              className="relative h-1 flex-1 overflow-hidden rounded-[6px] bg-[var(--ink-panel-frame)]"
-            >
-              <div
-                className={`absolute inset-0 origin-left rounded-[6px] transition-transform duration-500 ease-out ${
-                  isError
-                    ? "bg-[var(--ink-panel-danger)]"
-                    : isDone || isLive
-                      ? "bg-[var(--ink-panel-fg)]"
-                      : ""
-                }`}
-                style={{
-                  transform: isDone || isError ? "scaleX(1)" : isLive ? "scaleX(.55)" : "scaleX(0)",
-                }}
-              />
-              {isLive ? (
-                <span className="live-seg-sheen absolute inset-y-0 w-1/4 bg-[var(--ink-panel-matched)]" />
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-      {steps.length > 0 ? (
-        <div className="mt-2 flex justify-between gap-2">
-          {segments.map((step, i) => (
+    <div className="flex items-stretch overflow-hidden rounded-[10px] border border-[var(--ink-panel-frame)]">
+      {segments.map((step, i) => {
+        const isLive = step.status === "running";
+        const isDone = step.status === "done";
+        const isError = step.status === "error";
+        return (
+          <div
+            key={`${step.id}-${i}`}
+            title={step.label}
+            className={`flex min-w-0 flex-1 items-center justify-center gap-2 px-2 py-2.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] transition-colors ${
+              i > 0 ? "border-l border-[var(--ink-panel-frame)]" : ""
+            } ${
+              isError
+                ? "bg-[rgba(243,161,161,.12)] text-[var(--ink-panel-danger)]"
+                : isLive
+                  ? "bg-[rgba(143,214,168,.12)] text-[var(--ink-panel-matched)] shadow-[inset_0_-3px_0_var(--ink-panel-matched)]"
+                  : isDone
+                    ? "text-[var(--ink-panel-matched)]"
+                    : "text-[var(--ink-panel-muted)]"
+            }`}
+          >
             <span
-              key={`lbl-${step.id}-${i}`}
-              className={`truncate font-mono text-[9px] uppercase tracking-[0.08em] ${
-                step.status === "running"
-                  ? "font-semibold text-[var(--ink-panel-fg)]"
-                  : "text-[var(--ink-panel-muted)]"
-              }`}
-            >
-              {truncate(step.label, 22)}
-            </span>
+              aria-hidden="true"
+              className={`h-2.5 w-2.5 shrink-0 rounded-[4px] transition-colors ${
+                isError
+                  ? "bg-[var(--ink-panel-danger)]"
+                  : isDone || isLive
+                    ? "bg-[var(--ink-panel-matched)]"
+                    : "bg-white/25"
+              } ${isLive ? "motion-safe:animate-pulse" : ""}`}
+            />
+            <span className="truncate">{truncate(step.label, 26)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ================= search stage: radar + verify feed ================= */
+
+const RADAR_POSITIONS: { x: number; y: number }[] = [
+  { x: 16, y: 26 },
+  { x: 30, y: 12 },
+  { x: 50, y: 8 },
+  { x: 71, y: 15 },
+  { x: 88, y: 32 },
+  { x: 90, y: 60 },
+  { x: 71, y: 84 },
+  { x: 45, y: 90 },
+  { x: 22, y: 75 },
+  { x: 12, y: 52 },
+];
+
+type RadarNodeState = "wait" | "run" | "hit" | "err";
+
+interface RadarNode {
+  name: string;
+  state: RadarNodeState;
+  count?: number | null;
+}
+
+function RadarNodeDot({ node, index }: { node: RadarNode; index: number }) {
+  const pos = RADAR_POSITIONS[index % RADAR_POSITIONS.length];
+  const lit = node.state === "hit";
+  const errored = node.state === "err";
+  const running = node.state === "run";
+  return (
+    <div
+      className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5"
+      style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
+    >
+      <span
+        className={`relative grid h-9 w-9 place-items-center rounded-[10px] border font-mono text-[9px] font-bold transition-all duration-300 ${
+          errored
+            ? "border-[var(--ink-panel-danger)] text-[var(--ink-panel-danger)]"
+            : lit
+              ? "border-[var(--ink-panel-matched)] bg-[var(--ink-panel-matched)] text-[var(--ink-panel)] shadow-[0_0_18px_rgba(143,214,168,.5)]"
+              : "border-[var(--ink-panel-frame)] bg-white/5 text-[var(--ink-panel-muted)]"
+        } ${running ? "motion-safe:animate-pulse" : ""}`}
+      >
+        {node.count != null && node.count > 0 ? (
+          <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-[4px] bg-[var(--ink-panel-matched)] px-0.5 font-mono text-[8px] font-bold text-[var(--ink-panel)]">
+            +{node.count}
+          </span>
+        ) : null}
+        {sourceMonogram(node.name)}
+      </span>
+      <span
+        className={`max-w-[72px] truncate font-mono text-[8.5px] ${
+          errored
+            ? "text-[var(--ink-panel-danger)]"
+            : lit
+              ? "text-[var(--ink-panel-fg)]"
+              : "text-[var(--ink-panel-muted)]"
+        }`}
+      >
+        {node.name.split(" ")[0].slice(0, 10)}
+      </span>
+    </div>
+  );
+}
+
+function RadarField({
+  nodes,
+  centerCount,
+  centerLabel,
+  spinning = true,
+}: {
+  nodes: RadarNode[];
+  centerCount: number;
+  centerLabel: string;
+  spinning?: boolean;
+}) {
+  return (
+    <div className="relative h-full min-h-[250px] w-full overflow-hidden rounded-[18px] border border-[var(--ink-panel-frame)] bg-[rgba(9,39,21,0.55)] shadow-[inset_0_0_40px_rgba(15,66,35,0.6)]">
+      {/* Subtle radar crosshairs */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <span className="absolute left-1/2 top-0 bottom-0 w-px bg-white/[0.06]" />
+        <span className="absolute top-1/2 left-0 right-0 h-px bg-white/[0.06]" />
+      </div>
+
+      {/* Centered true-circle radar rings + spinning sweep needle */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
+      >
+        <div className="relative aspect-square h-[88%] max-w-[88%]">
+          {[14, 34, 54].map((inset) => (
+            <span
+              key={inset}
+              className="absolute rounded-full border border-white/10"
+              style={{ inset: `${inset / 2}%` }}
+            />
           ))}
+          {spinning ? (
+            <>
+              <span className="lr-ping absolute inset-0 rounded-full border-[1.5px] border-[var(--ink-panel-matched)]/35" />
+              <span className="lr-ping lr-ping-2 absolute inset-0 rounded-full border-[1.5px] border-[var(--ink-panel-matched)]/35" />
+              <span
+                className="lr-sweep absolute inset-0 rounded-full"
+                style={{
+                  background:
+                    "conic-gradient(from 0deg, rgba(143,214,168,.46) 0deg, rgba(143,214,168,.14) 36deg, transparent 74deg, transparent)",
+                }}
+              >
+                <span
+                  className="absolute left-1/2 top-0 h-1/2 w-[2px] -translate-x-1/2 rounded-full"
+                  style={{
+                    background: "linear-gradient(to top, #8fd6a8, #ffffff)",
+                    boxShadow: "0 0 12px 2px rgba(143, 214, 168, 0.75)",
+                  }}
+                />
+              </span>
+            </>
+          ) : null}
         </div>
+      </div>
+
+      <div className="absolute left-1/2 top-1/2 z-10 flex h-[72px] w-[72px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-[18px] bg-[var(--ink-panel-matched)] text-center font-mono text-[var(--ink-panel)] shadow-[0_0_50px_rgba(143,214,168,.45)]">
+        <span className="text-[20px] font-bold leading-none tabular-nums">
+          {centerCount}
+        </span>
+        <span className="mt-1 text-[8px] font-bold uppercase tracking-[0.1em]">
+          {centerLabel}
+        </span>
+      </div>
+      {nodes.map((n, i) => (
+        <RadarNodeDot key={n.name} node={n} index={i} />
+      ))}
+    </div>
+  );
+}
+
+function matchEvidenceNote(match: OpportunityMatch): string | null {
+  const blocker = match.eligibility?.blocking_reasons?.[0];
+  if (blocker) return blocker;
+  const prompt = match.eligibility?.confirmation_prompts?.[0];
+  if (prompt) return prompt;
+  if (match.reasoning) return match.reasoning;
+  return null;
+}
+
+function VerifyFeedRow({
+  match,
+  onSelect,
+}: {
+  match: OpportunityMatch;
+  onSelect?: (match: OpportunityMatch) => void;
+}) {
+  const outcome = matchOutcomeToken(match);
+  const fitPct = matchFitPercent(match);
+  const dim = outcome.token === "MISSING";
+  const eligible = outcome.token === "MATCHED";
+  const evidenceNote = matchEvidenceNote(match);
+  const metaParts = [
+    match.organization,
+    match.source_name,
+    match.days_remaining != null && match.days_remaining > 0
+      ? `closes in ${match.days_remaining}d`
+      : null,
+  ].filter(Boolean);
+  return (
+    <li
+      className={`live-rise rounded-[10px] border border-[var(--ink-panel-frame)] bg-[rgba(250,248,245,.07)] transition-all ${
+        onSelect
+          ? "hover:border-[var(--ink-panel-matched)] hover:bg-[rgba(250,248,245,.12)]"
+          : ""
+      } ${
+        dim
+          ? "opacity-50 saturate-50"
+          : eligible
+            ? "border-[var(--ink-panel-matched)]/40 shadow-[0_0_0_1px_var(--ink-panel-matched)]/30"
+            : ""
+      }`}
+    >
+      <button
+        type="button"
+        disabled={!onSelect}
+        onClick={() => onSelect?.(match)}
+        className={`flex w-full items-center gap-3 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-matched)] rounded-[10px] ${
+          onSelect ? "cursor-pointer" : "cursor-default"
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-[var(--ink-panel-frame)] bg-white/5 font-mono text-[9px] font-bold text-[var(--ink-panel-muted)]"
+        >
+          {sourceMonogram(match.organization ?? match.source_name ?? "OP")}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-semibold text-[var(--ink-panel-fg)]">
+            {match.title}
+          </p>
+          <p className="truncate font-mono text-[9.5px] text-[var(--ink-panel-muted)]">
+            {metaParts.join(" · ")}
+            {eligible ? (
+              <span className="ml-2 font-bold uppercase tracking-[0.08em] text-[var(--ink-panel-matched)]">
+                · ↓ added to list
+              </span>
+            ) : null}
+          </p>
+          {evidenceNote ? (
+            <p className="mt-0.5 truncate text-[11px] text-[var(--ink-panel-fg)]/80">
+              {truncate(evidenceNote, 96)}
+            </p>
+          ) : null}
+        </div>
+        <FitRing pct={fitPct} size={30} />
+        <StatusPill
+          token={outcome.token}
+          label={outcome.label}
+          className="shrink-0"
+        />
+        {onSelect ? (
+          <span
+            aria-hidden="true"
+            className="hidden sm:inline font-mono text-[10px] font-semibold text-[var(--ink-panel-matched)] shrink-0"
+          >
+            Inspect →
+          </span>
+        ) : null}
+      </button>
+    </li>
+  );
+}
+
+function VerifyFeed({
+  results,
+  running,
+  runningStep,
+  onSelectMatch,
+}: {
+  results: OpportunityMatch[];
+  running: boolean;
+  runningStep?: StreamStepItem | null;
+  onSelectMatch?: (match: OpportunityMatch) => void;
+}) {
+  const rows = [...results].reverse().slice(0, 7);
+  const latest = rows[0] ?? null;
+  const latestEvidence = latest ? matchEvidenceNote(latest) : null;
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-[720px] flex-1 flex-col gap-2.5">
+      {running && latest ? (
+        <button
+          type="button"
+          onClick={() => onSelectMatch?.(latest)}
+          className={`w-full text-left rounded-[10px] border border-[var(--ink-panel-matched)]/35 bg-[rgba(9,39,21,0.72)] px-3.5 py-2.5 transition-colors ${
+            onSelectMatch
+              ? "cursor-pointer hover:border-[var(--ink-panel-matched)]"
+              : "cursor-default"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] text-[var(--ink-panel-matched)]">
+              Agent checking · {runningStep?.label || "Verifying requirements"}
+            </span>
+            <span className="font-mono text-[9.5px] text-[var(--ink-panel-muted)]">
+              {onSelectMatch ? "Click to inspect →" : `${results.length} checked`}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-xs font-semibold text-[var(--ink-panel-fg)]">
+            {latest.title} — {latest.organization}
+          </p>
+          {latestEvidence ? (
+            <p className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--ink-panel-muted)]">
+              “{truncate(latestEvidence, 100)}”
+            </p>
+          ) : null}
+        </button>
       ) : null}
+
+      <div className="flex items-baseline justify-between px-1">
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-panel-muted)]">
+          Verifying against your profile
+        </p>
+        <p className="font-mono text-[9.5px] tracking-[0.06em] text-[var(--ink-panel-muted)]">
+          {results.length} checked · click any row to inspect ↓
+        </p>
+      </div>
+      {rows.length > 0 ? (
+        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+          {rows.map((m) => (
+            <VerifyFeedRow
+              key={m.opportunity_id ?? `${m.title}-${m.organization}`}
+              match={m}
+              onSelect={onSelectMatch}
+            />
+          ))}
+        </ul>
+      ) : (
+        <div className="flex flex-1 items-center justify-center rounded-[12px] border border-dashed border-[var(--ink-panel-frame)]">
+          <p className="px-4 text-center font-mono text-[11px] text-[var(--ink-panel-muted)]">
+            {running
+              ? "Matches land here the moment each posting passes verification."
+              : "No postings were verified before the run ended."}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -428,6 +660,9 @@ export function LiveRunPanel({
   onCancel,
   onRetry,
   onRetrySource,
+  onSelectMatch,
+  onJumpToList,
+  listTargetRef,
   onDismiss,
 }: {
   mode: "discover" | "collect";
@@ -444,40 +679,115 @@ export function LiveRunPanel({
   onCancel: () => void;
   onRetry: () => void;
   onRetrySource?: (sourceName: string) => void;
+  onSelectMatch?: (match: OpportunityMatch) => void;
+  onJumpToList?: () => void;
+  listTargetRef?: RefObject<HTMLDivElement | null>;
   onDismiss: () => void;
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const verifyAreaRef = useRef<HTMLDivElement>(null);
+  const flownKeysRef = useRef<Set<string>>(new Set());
 
   const runActive = status === "connecting" || status === "streaming";
 
-  const [prevRunActive, setPrevRunActive] = useState(runActive);
-  if (prevRunActive !== runActive) {
-    setPrevRunActive(runActive);
-    if (!runActive) setElapsedSec(0);
-  }
-
   useEffect(() => {
     if (!runActive) return;
+    flownKeysRef.current.clear();
+    const resetId = window.setTimeout(() => setElapsedSec(0), 0);
     const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearTimeout(resetId);
+      window.clearInterval(id);
+    };
   }, [runActive]);
 
-  const animatedReadCount = useAnimatedNumber(
-    progress?.done ?? results.length,
-    450
-  );
+  // Throw newly verified matches down into the Discover list below
+  useEffect(() => {
+    if (!runActive || !open) return;
+    if (
+      typeof window === "undefined" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      document.documentElement.getAttribute("data-low-data") === "true"
+    ) {
+      return;
+    }
+    const fromEl = verifyAreaRef.current;
+    const toEl = listTargetRef?.current;
+    if (!fromEl || !toEl) return;
+
+    const newlyVerified = results.filter((m) => {
+      const outcome = matchOutcomeToken(m);
+      if (outcome.token !== "MATCHED" && outcome.token !== "NEEDS_CONFIRMATION") {
+        return false;
+      }
+      const key = m.opportunity_id ?? `${m.title}-${m.organization}`;
+      if (flownKeysRef.current.has(key)) return false;
+      flownKeysRef.current.add(key);
+      return true;
+    });
+    if (newlyVerified.length === 0) return;
+
+    const latest = newlyVerified[newlyVerified.length - 1];
+    const srcRect = fromEl.getBoundingClientRect();
+    const dstRect = toEl.getBoundingClientRect();
+    const startX = srcRect.left + srcRect.width * 0.5 - 115;
+    const startY = srcRect.top + Math.min(120, srcRect.height * 0.35);
+    const endX = dstRect.left + Math.min(140, dstRect.width * 0.2);
+    const endY = Math.min(window.innerHeight - 60, Math.max(startY + 120, dstRect.top + 36));
+
+    const flyer = document.createElement("div");
+    flyer.setAttribute("aria-hidden", "true");
+    flyer.className =
+      "pointer-events-none fixed z-50 w-[230px] rounded-[11px] border border-[var(--status-matched-border)] bg-[var(--surface)] px-3 py-2.5 text-[var(--ink)] shadow-[0_18px_44px_-14px_rgba(0,0,0,0.35)]";
+    flyer.style.left = `${startX}px`;
+    flyer.style.top = `${startY}px`;
+
+    const titleEl = document.createElement("b");
+    titleEl.className = "block truncate text-[11.5px] font-semibold";
+    titleEl.textContent = latest.title;
+
+    const metaEl = document.createElement("span");
+    metaEl.className =
+      "mt-0.5 block truncate font-mono text-[9.5px] text-[var(--status-matched-fg)]";
+    const pct = matchFitPercent(latest);
+    metaEl.textContent = `${latest.organization}${pct !== null ? ` · ${pct}% fit` : ""} ↓`;
+
+    flyer.appendChild(titleEl);
+    flyer.appendChild(metaEl);
+    document.body.appendChild(flyer);
+
+    const anim = flyer.animate(
+      [
+        { transform: "translate(0, 0) scale(1)", opacity: 0.96 },
+        {
+          transform: `translate(${endX - startX}px, ${endY - startY}px) scale(0.92)`,
+          opacity: 0.15,
+        },
+      ],
+      { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
+    const cleanup = () => flyer.remove();
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+    return () => {
+      anim.cancel();
+      flyer.remove();
+    };
+  }, [results, runActive, open, listTargetRef]);
+
+  const isCollect = mode === "collect";
+  const foundCount =
+    sources.length > 0
+      ? sources.reduce((sum, s) => sum + s.fetched, 0)
+      : progress?.total ?? results.length;
+  const animatedFoundCount = useAnimatedNumber(foundCount, 500);
 
   if (status === "idle" || !open) {
     return null;
   }
 
   const isRunning = runActive;
-  const isCollect = mode === "collect";
-  const foundCount =
-    sources.length > 0
-      ? sources.reduce((sum, s) => sum + s.fetched, 0)
-      : progress?.total ?? results.length;
   const readCount = progress?.done ?? results.length;
   const eligibleStrictCount = results.filter(
     (r) => r.eligibility?.outcome === "ELIGIBLE"
@@ -496,7 +806,6 @@ export function LiveRunPanel({
   const durationText =
     totalDurationMs > 0 ? formatStepDuration(totalDurationMs) : null;
 
-  const recentMatches = results.slice(-5).reverse();
   const topMatches = [...results]
     .sort((a, b) => (b.relevance_score ?? 0) - (a.relevance_score ?? 0))
     .slice(0, 3);
@@ -508,7 +817,13 @@ export function LiveRunPanel({
 
   // ---- shared console chrome ----
   const consoleShell = (children: React.ReactNode) => (
-    <div className="relative overflow-hidden bg-[var(--ink-panel)] text-[var(--ink-panel-fg)]">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden text-[var(--ink-panel-fg)]"
+      style={{
+        background:
+          "radial-gradient(1100px 480px at 12% -10%, rgba(143,214,168,0.13), transparent 60%), radial-gradient(900px 420px at 88% 112%, rgba(240,198,116,0.10), transparent 60%), linear-gradient(160deg,#13502f 0%,#0f4223 55%,#0a331b 100%)",
+      }}
+    >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
@@ -525,7 +840,7 @@ export function LiveRunPanel({
             "repeating-linear-gradient(0deg, transparent 0 3px, rgba(244,241,234,0.015) 3px 4px)",
         }}
       />
-      <div className="relative">{children}</div>
+      <div className="relative flex h-full min-h-0 flex-col">{children}</div>
     </div>
   );
 
@@ -640,9 +955,17 @@ export function LiveRunPanel({
           {emptyRun ? (
             <div className="space-y-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--ink-secondary)]">
               <p className="font-medium text-[var(--ink)]">
-                No matching postings found with your current keywords and
-                sources.
+                {typeof summaryMeta?.summary === "string" &&
+                summaryMeta.summary.trim()
+                  ? summaryMeta.summary
+                  : "No matching postings found with your current keywords and sources."}
               </p>
+              {Array.isArray(summaryMeta?.source_errors) &&
+              summaryMeta.source_errors.length > 0 ? (
+                <p className="font-mono text-[11px] text-[var(--status-missing-fg)]">
+                  Source errors: {(summaryMeta.source_errors as string[]).slice(0, 3).join(" · ")}
+                </p>
+              ) : null}
               <p>
                 Try adding broader target role skills in{" "}
                 <Link
@@ -673,6 +996,7 @@ export function LiveRunPanel({
                   <MatchWireRow
                     key={m.opportunity_id ?? `${m.title}-${m.organization}`}
                     match={m}
+                    onSelect={onSelectMatch}
                   />
                 ))}
               </ul>
@@ -788,6 +1112,70 @@ export function LiveRunPanel({
         }
       : { node: <>Connecting to the agent…</> };
 
+  /* ---- search stage phase detection ---- */
+  const searchStep = steps.find((s) => s.id === "search");
+  const searchDone = searchStep?.status === "done";
+  const searchRunning = searchStep?.status === "running";
+  const stageHint = `${runningStep?.label ?? ""} ${progress?.stage ?? ""}`;
+  const evaluating =
+    progress !== null ||
+    results.length > 0 ||
+    runningStep?.id === "evaluate" ||
+    /eligib|rank|check/i.test(stageHint);
+  const verifying = isRunning && evaluating;
+
+  const reportedByName = new Map(
+    sources.map((s) => [s.name.toLowerCase(), s])
+  );
+  const nodeNames = isCollect
+    ? [
+        ...expectedSources,
+        ...sources
+          .map((s) => s.name)
+          .filter(
+            (n) =>
+              !expectedSources.some(
+                (e) => e.toLowerCase() === n.toLowerCase()
+              )
+          ),
+      ]
+    : expectedSources.length > 0
+      ? expectedSources
+      : steps.map((s) => s.label);
+  const radarNodes: RadarNode[] = nodeNames.slice(0, 10).map((name) => {
+    const rep = reportedByName.get(name.toLowerCase());
+    if (isCollect) {
+      return {
+        name,
+        state: rep
+          ? rep.error
+            ? ("err" as const)
+            : ("hit" as const)
+          : searchDone
+            ? ("wait" as const)
+            : ("run" as const),
+        count: rep && !rep.error ? rep.fetched : null,
+      };
+    }
+    return {
+      name,
+      state: rep
+        ? rep.error
+          ? ("err" as const)
+          : ("hit" as const)
+        : searchDone
+          ? ("hit" as const)
+          : searchRunning
+            ? ("run" as const)
+            : ("wait" as const),
+      count: null,
+    };
+  });
+  const railPct =
+    progress && progress.total > 0
+      ? Math.round((progress.done / progress.total) * 100)
+      : null;
+
   const statusDotClass = isRunning
     ? "bg-[var(--ink-panel-fg)]"
     : status === "stopped"
@@ -798,10 +1186,21 @@ export function LiveRunPanel({
     <section
       aria-label="Live agent run"
       aria-busy={isRunning}
-      className="overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface)]"
+      className="flex min-h-[430px] flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface)] lg:h-[calc(100dvh-180px)]"
     >
+      {error ? (
+        <div className="p-4 pb-0">
+          <InlineStatus
+            variant="error"
+            title="Live run interrupted"
+            message={error.message}
+            actionLabel={error.retryable ? "Retry" : undefined}
+            onAction={error.retryable ? onRetry : undefined}
+          />
+        </div>
+      ) : null}
       {consoleShell(
-        <div className="px-5 pb-5 pt-5">
+        <div className="flex h-full min-h-0 flex-col px-5 pb-4 pt-4">
           {/* top row */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
@@ -819,13 +1218,36 @@ export function LiveRunPanel({
                   />
                 )}
               </span>
-              <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ink-panel-muted)]">
-                {mode === "collect" ? "Agent run · refresh" : "Agent run · discover"}
-              </span>
+              <div className="min-w-0">
+                <h2 className="truncate font-serif-display text-[17px] italic leading-tight text-[var(--ink-panel-fg)]">
+                  {stageTitle}
+                  {isRunning ? (
+                    <span
+                      aria-hidden="true"
+                      className="live-caret ml-1 inline-block h-[0.8em] w-[2px] translate-y-[0.06em] bg-[var(--ink-panel-matched)]"
+                    />
+                  ) : null}
+                </h2>
+                <p className="truncate font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--ink-panel-muted)]">
+                  {mode === "collect" ? "Agent run · refresh" : "Agent run · discover"}
+                  {" · "}
+                  {stageSub}
+                </p>
+              </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {railPct !== null && isRunning ? (
+                <span className="rounded-[8px] border border-[var(--ink-panel-frame)] bg-white/5 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[var(--ink-panel-matched)]">
+                  {railPct}%
+                </span>
+              ) : null}
               {isRunning ? (
                 <>
+                  {results.length > 0 && onJumpToList ? (
+                    <ConsoleButton onClick={onJumpToList}>
+                      View list ({results.length}) ↓
+                    </ConsoleButton>
+                  ) : null}
                   <ConsoleButton onClick={onMinimize}>
                     Run in background
                   </ConsoleButton>
@@ -844,97 +1266,57 @@ export function LiveRunPanel({
             </div>
           </div>
 
-          {/* hero: serif stage + counter */}
-          <div className="mt-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-            <div className="min-w-0">
-              <h2 className="font-serif-display text-[30px] italic leading-[1.02] tracking-[-0.01em] sm:text-[40px]">
-                {stageTitle}
-                {isRunning ? (
-                  <span
-                    aria-hidden="true"
-                    className="live-caret ml-1 inline-block h-[0.85em] w-[2px] translate-y-[0.08em] bg-[var(--ink-panel-matched)]"
-                  />
-                ) : null}
-              </h2>
-              <p className="mt-2 font-mono text-[11px] text-[var(--ink-panel-muted)]">
-                {stageSub}
-              </p>
-            </div>
-            <div className="shrink-0 text-right">
-              <div className="font-mono text-[44px] font-semibold leading-none tabular-nums tracking-[-0.03em] sm:text-[52px]">
-                {animatedReadCount}
-                {progress && progress.total > 0 ? (
-                  <span className="ml-1 text-[20px] font-medium text-[var(--ink-panel-muted)]">
-                    / {progress.total}
-                  </span>
-                ) : null}
-              </div>
-              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-panel-muted)]">
-                {mode === "collect" ? "postings collected" : "postings verified"}
-              </div>
-            </div>
-          </div>
-
           {/* journey segments */}
-          <div className="mt-5">
+          <div className="mt-3">
             <JourneySegments steps={steps} />
           </div>
 
-          {/* Live Source Collector Radar (visible immediately while agents gather postings) */}
-          {isRunning && expectedSources.length > 0 ? (
-            <div className="mt-4 space-y-2">
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--ink-panel-muted)]">
-                <span>Live collector nodes ({expectedSources.length})</span>
-                <span>{sources.length} reported</span>
+          {/* unified stage: spinning radar left + live agent verification feed right */}
+          {isRunning || results.length > 0 ? (
+            <div className="mt-3 grid min-h-0 flex-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+              <div className="flex min-h-[250px] flex-col gap-2">
+                <RadarField
+                  nodes={radarNodes}
+                  centerCount={verifying ? matchedCount : animatedFoundCount}
+                  centerLabel={verifying ? "MATCHED" : isCollect ? "PULLED" : "FOUND"}
+                  spinning={isRunning}
+                />
+                {radarNodes.some((n) => n.state === "err") && onRetrySource ? (
+                  <div className="flex flex-wrap items-center gap-1.5 px-1">
+                    {radarNodes
+                      .filter((n) => n.state === "err")
+                      .map((n) => (
+                        <button
+                          key={n.name}
+                          type="button"
+                          onClick={() => onRetrySource(n.name)}
+                          className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--ink-panel-danger)]/50 px-2 py-0.5 font-mono text-[9.5px] text-[var(--ink-panel-danger)] hover:bg-white/10"
+                        >
+                          <span>{n.name.split(" ")[0]}</span>
+                          <span className="underline">retry</span>
+                        </button>
+                      ))}
+                  </div>
+                ) : null}
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {expectedSources.slice(0, 8).map((srcName) => {
-                  const reported = sources.find(
-                    (s) => s.name.toLowerCase() === srcName.toLowerCase()
-                  );
-                  return (
-                    <div
-                      key={srcName}
-                      className={`rounded-[8px] border px-3 py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
-                        reported?.error
-                          ? "border-[var(--status-missing-border)] bg-black/25 text-[var(--ink-panel-danger)]"
-                          : reported
-                            ? "border-[var(--ink-panel-matched)]/40 bg-black/25 text-[var(--ink-panel-fg)]"
-                            : "border-[var(--ink-panel-frame)] bg-black/15 text-[var(--ink-panel-muted)]"
-                      }`}
-                    >
-                      <div className="min-w-0 flex items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className={`h-2 w-2 rounded-full shrink-0 ${
-                            reported?.error
-                              ? "bg-[var(--ink-panel-danger)]"
-                              : reported
-                                ? "bg-[var(--ink-panel-matched)]"
-                                : "bg-[var(--ink-panel-matched)] motion-safe:animate-ping"
-                          }`}
-                        />
-                        <span className="truncate font-medium">{srcName}</span>
-                      </div>
-                      <span className="font-mono text-[10px] shrink-0">
-                        {reported?.error
-                          ? "err"
-                          : reported
-                            ? `+${reported.fetched ?? 0}`
-                            : "scan"}
-                      </span>
-                    </div>
-                  );
-                })}
+
+              <div ref={verifyAreaRef} className="flex min-h-0 flex-col">
+                <VerifyFeed
+                  results={results}
+                  running={isRunning}
+                  runningStep={runningStep}
+                  onSelectMatch={onSelectMatch}
+                />
               </div>
-              <div className="h-1 w-full rounded-full overflow-hidden bg-black/25">
-                <div className="h-full w-1/3 rounded-full bg-[var(--ink-panel-matched)] live-progress-indeterminate" />
-              </div>
+            </div>
+          ) : steps.length > 0 ? (
+            <div className="mt-3 flex-1 overflow-y-auto rounded-[10px] border border-[var(--ink-panel-frame)] bg-[var(--surface)] p-4">
+              <AgentLog steps={steps} />
             </div>
           ) : null}
 
           {/* narration ticker */}
-          <div className="mt-4 flex min-h-[22px] items-center gap-2.5 border-t border-[var(--ink-panel-frame)] pt-3.5">
+          <div className="mt-3 flex min-h-[22px] items-center gap-2.5 border-t border-[var(--ink-panel-frame)] pt-3">
             <span
               aria-hidden="true"
               className={`h-[5px] w-[5px] shrink-0 rounded-[2px] ${
@@ -949,7 +1331,7 @@ export function LiveRunPanel({
           </div>
 
           {/* stats */}
-          <div className="mt-3.5 flex flex-wrap gap-x-7 gap-y-1.5 pb-1 font-mono text-[11px] text-[var(--ink-panel-muted)]">
+          <div className="mt-3 flex flex-wrap gap-x-7 gap-y-1.5 pb-1 font-mono text-[11px] text-[var(--ink-panel-muted)]">
             <span>
               <b className="font-semibold text-[var(--ink-panel-fg)]">
                 {foundCount}
@@ -984,186 +1366,6 @@ export function LiveRunPanel({
         </div>
       )}
 
-      {/* light working surface */}
-      <div className="space-y-4 p-4">
-        {error ? (
-          <InlineStatus
-            variant="error"
-            title="Live run interrupted"
-            message={error.message}
-            actionLabel={error.retryable ? "Retry" : undefined}
-            onAction={error.retryable ? onRetry : undefined}
-          />
-        ) : null}
-
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          {isCollect ? (
-            /* Collection mode: source haul drums + fresh matches */
-            <div className="min-w-0 space-y-4">
-              <div>
-                <div className="mb-2 flex items-baseline justify-between">
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                    Source haul
-                  </p>
-                  {sources.length > 0 ? (
-                    <p className="font-mono text-[10px] text-[var(--ink-muted)]">
-                      {sources.filter((s) => !s.error).length}/
-                      {sources.length} reported
-                    </p>
-                  ) : null}
-                </div>
-                {sources.length > 0 ? (
-                  <ul className="grid gap-2 sm:grid-cols-2">
-                    {sources.map((src, i) => (
-                      <SourceDrum
-                        key={src.name}
-                        src={src}
-                        index={i}
-                        isLatest={
-                          isRunning &&
-                          i === sources.length - 1 &&
-                          !src.error
-                        }
-                      />
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="flex items-center gap-2.5 rounded-[8px] border border-dashed border-[var(--border-strong)] px-3.5 py-3">
-                    <span className="h-1.5 w-1.5 rounded-[6px] bg-[var(--border-strong)] motion-safe:animate-pulse" />
-                    <p className="text-xs text-[var(--ink-muted)]">
-                      Sources are sweeping — each haul lands here as it
-                      reports.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {results.length > 0 ? (
-                <div>
-                  <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                    Fresh matches
-                  </p>
-                  <ul className="flex flex-col gap-2">
-                    {results
-                      .slice(-3)
-                      .reverse()
-                      .map((m, i) => (
-                        <MatchWireRow
-                          key={
-                            m.opportunity_id ??
-                            `${m.title}-${m.organization}`
-                          }
-                          match={m}
-                          highlight={isRunning && i === 0}
-                        />
-                      ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-          /* Discover mode: live match wire */
-          <div className="min-w-0">
-            <div className="mb-2 flex items-baseline justify-between">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                Match wire
-              </p>
-              {results.length > 0 ? (
-                <p className="font-mono text-[10px] text-[var(--ink-muted)]">
-                  {results.length} live
-                </p>
-              ) : null}
-            </div>
-            {recentMatches.length > 0 ? (
-              <>
-                <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-0.5">
-                  {recentMatches.map((m, i) => (
-                    <MatchWireRow
-                      key={m.opportunity_id ?? `${m.title}-${m.organization}`}
-                      match={m}
-                      highlight={isRunning && i === 0}
-                    />
-                  ))}
-                </ul>
-                {results.length > recentMatches.length ? (
-                  <p className="mt-2 text-center font-mono text-[10px] text-[var(--ink-muted)]">
-                    + {results.length - recentMatches.length} more verified —
-                    they&rsquo;ll be in your matches
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <div className="flex items-center gap-2.5 rounded-[8px] border border-dashed border-[var(--border-strong)] px-3.5 py-3">
-                <span className="h-1.5 w-1.5 rounded-[6px] bg-[var(--border-strong)] motion-safe:animate-pulse" />
-                <p className="text-xs text-[var(--ink-muted)]">
-                  {isRunning
-                    ? "Matches will land here as the agent verifies each posting."
-                    : "No matches were produced before the run ended."}
-                </p>
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* Agent log */}
-          <div className="min-w-0">
-            <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-              Agent log
-            </p>
-            <AgentLog steps={steps} />
-          </div>
-        </div>
-
-        {/* Source chips (discover only — collect shows the haul drums) */}
-        {sources.length > 0 && !isCollect ? (
-          <div className="border-t border-[var(--border)] pt-3.5">
-            <div className="mb-2 flex items-baseline justify-between">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                Sources checked
-              </p>
-              <p className="font-mono text-[10px] text-[var(--ink-muted)]">
-                {sources.length} total
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {sources.map((src, i) => (
-                <span
-                  key={src.name}
-                  title={src.error ?? undefined}
-                  style={{ animationDelay: `${i * 70}ms` }}
-                  className={`live-rise inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-[11.5px] font-medium ${
-                    src.error
-                      ? "border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] text-[var(--status-missing-fg)]"
-                      : "border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)]"
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-[6px] ${
-                      src.error
-                        ? "bg-[var(--status-missing-fg)]"
-                        : "bg-[var(--status-matched-fg)]"
-                    }`}
-                  />
-                  <span className="capitalize">{src.name}</span>
-                  <span className="font-mono text-[10px] opacity-70">
-                    {src.error ? "unreachable" : `${src.fetched} found`}
-                  </span>
-                  {onRetrySource && src.error ? (
-                    <button
-                      type="button"
-                      onClick={() => onRetrySource(src.name)}
-                      className="ml-0.5 font-medium underline underline-offset-2"
-                    >
-                      Retry
-                    </button>
-                  ) : null}
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </div>
     </section>
   );
 }

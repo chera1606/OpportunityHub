@@ -871,31 +871,42 @@ async function persistExtractedDocumentForUser(params: {
       },
     });
 
-    const createdRows = [];
-    for (const seed of seeds) {
-      const row = await tx.profileEvidence.create({
-        data: {
-          userId,
-          documentId: createdDocId,
-          category: seed.category,
-          attributeKey: seed.attributeKey,
-          displayLabel: seed.displayLabel.slice(0, 240),
-          valueJson: JSON.stringify(seed.value),
-          status: "document_extracted",
-          pageNumber: seed.pageNumber,
-          evidenceSnippet: (seed.evidenceSnippet || "").slice(0, 600),
-          confidence: confidenceLabelToScore(seed.confidenceLabel),
-          confidenceLabel: seed.confidenceLabel,
-          extractionModel: extracted.extraction_model,
-          schemaVersion: extracted.schema_version,
-          extractedAt: now,
-          confirmedAt: null,
-          rejectedAt: null,
-          verifiedAt: null, // Strictly reserved for independent verification
-          conflictWithJson: seed.conflict ? JSON.stringify(seed.conflict) : null,
-        },
-      });
-      createdRows.push(row);
+    let createdRows: Awaited<ReturnType<typeof tx.profileEvidence.findMany>> = [];
+    if (seeds.length > 0) {
+      const evidencePayloads = seeds.map((seed) => ({
+        userId,
+        documentId: createdDocId,
+        category: seed.category,
+        attributeKey: seed.attributeKey,
+        displayLabel: seed.displayLabel.slice(0, 240),
+        valueJson: JSON.stringify(seed.value),
+        status: "document_extracted",
+        pageNumber: seed.pageNumber,
+        evidenceSnippet: (seed.evidenceSnippet || "").slice(0, 600),
+        confidence: confidenceLabelToScore(seed.confidenceLabel),
+        confidenceLabel: seed.confidenceLabel,
+        extractionModel: extracted.extraction_model,
+        schemaVersion: extracted.schema_version,
+        extractedAt: now,
+        confirmedAt: null,
+        rejectedAt: null,
+        verifiedAt: null, // Strictly reserved for independent verification
+        conflictWithJson: seed.conflict ? JSON.stringify(seed.conflict) : null,
+      }));
+      if (
+        typeof tx.profileEvidence.createMany === "function" &&
+        typeof tx.profileEvidence.findMany === "function"
+      ) {
+        await tx.profileEvidence.createMany({ data: evidencePayloads });
+        createdRows = await tx.profileEvidence.findMany({
+          where: { userId, documentId: createdDocId },
+          orderBy: { createdAt: "asc" },
+        });
+      } else {
+        for (const payload of evidencePayloads) {
+          createdRows.push(await tx.profileEvidence.create({ data: payload }));
+        }
+      }
     }
 
     // Only populate cvFileName if empty — never silently overwrite existing profile attributes

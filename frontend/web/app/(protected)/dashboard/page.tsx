@@ -38,7 +38,7 @@ async function readOnboardingCompletedAt(userId: string): Promise<string | null>
   }
 }
 
-export default async function DashboardPage() {
+async function DashboardContent() {
   const session = await getServerCookieSession();
   if (!session) {
     redirect("/login");
@@ -156,21 +156,27 @@ export default async function DashboardPage() {
     .slice(0, 4);
 
   return (
+    <DiscoveryWorkspace
+      userId={session.user.id}
+      onboardingCompletedAt={onboardingCompletedAt}
+      profile={profile}
+      initialSavedByKey={savedByKey}
+      sources={sources}
+      initialOverrideIds={overrides.activeOpportunityIds}
+      initialDismissedIds={overrides.dismissedOpportunityIds}
+      initialItems={initialItems}
+      savedSummary={savedSummary}
+      initialDeadlines={upcomingDeadlines}
+      pendingCvSuggestions={pendingCvCount}
+      initialCatalogMeta={getCatalogRefreshStatus()}
+    />
+  );
+}
+
+export default function DashboardPage() {
+  return (
     <Suspense fallback={<SkeletonCards count={4} />}>
-      <DiscoveryWorkspace
-        userId={session.user.id}
-        onboardingCompletedAt={onboardingCompletedAt}
-        profile={profile}
-        initialSavedByKey={savedByKey}
-        sources={sources}
-        initialOverrideIds={overrides.activeOpportunityIds}
-        initialDismissedIds={overrides.dismissedOpportunityIds}
-        initialItems={initialItems}
-        savedSummary={savedSummary}
-        initialDeadlines={upcomingDeadlines}
-        pendingCvSuggestions={pendingCvCount}
-        initialCatalogMeta={getCatalogRefreshStatus()}
-      />
+      <DashboardContent />
     </Suspense>
   );
 }
