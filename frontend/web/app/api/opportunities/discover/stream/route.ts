@@ -3,6 +3,8 @@ import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import { createSseProxyResponse } from "@/lib/sse-proxy";
 import { prepareDiscoverStreamForUser } from "@/lib/services/opportunity-service";
 
+export const maxDuration = 60;
+
 interface DiscoverBody {
   topK?: number;
 }

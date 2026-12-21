@@ -3,6 +3,8 @@ import { enforceAiRateLimit } from "@/lib/security/rate-limiter";
 import { createSseProxyResponse } from "@/lib/sse-proxy";
 import { prepareUserChatStream, type SendChatInput } from "@/lib/services/chat-service";
 
+export const maxDuration = 60;
+
 export async function POST(request: Request) {
   try {
     const session = await requireAuth(request);

@@ -7,6 +7,8 @@ import {
 } from "@/lib/services/opportunity-service";
 import type { ApplicationPrepPack } from "@/lib/types/ai";
 
+export const maxDuration = 60;
+
 type RouteContext = {
   params: Promise<{ id: string }>;
 };

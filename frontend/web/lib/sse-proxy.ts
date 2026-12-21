@@ -67,7 +67,22 @@ export function createSseProxyResponse(params: {
           finalized = true;
           await params.onError?.("error");
         }
-        controller.error(err);
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : "Connection interrupted while streaming response.";
+        const fallbackFrame = `event: error\ndata: ${JSON.stringify({
+          type: "error",
+          code: "STREAM_INTERRUPTED",
+          message,
+          retryable: true,
+        })}\n\n`;
+        try {
+          controller.enqueue(new TextEncoder().encode(fallbackFrame));
+          controller.close();
+        } catch {
+          // Ignore if controller is already closed/errored
+        }
       }
     },
     async cancel(reason) {
