@@ -209,7 +209,7 @@ class RemotiveSource(BaseOpportunitySource):
     name = "remotive"
     API_URL = "https://remotive.com/api/remote-jobs"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
     def fetch_posts(
         self,
@@ -221,9 +221,9 @@ class RemotiveSource(BaseOpportunitySource):
         seen_urls: set[str] = set()
 
         queries: list[dict[str, str | int]] = []
-        for term in (search_terms or [])[:2]:
+        for term in (search_terms or [])[:1]:
             queries.append({"search": term, "limit": max(limit * 4, 20)})
-        for cat in (categories or [])[:2]:
+        for cat in (categories or [])[:1]:
             queries.append({"category": cat, "limit": max(limit * 4, 20)})
         if not queries:
             queries.append({"limit": max(limit * 4, 20)})
@@ -281,7 +281,7 @@ class ArbeitnowSource(BaseOpportunitySource):
     name = "arbeitnow"
     API_URL = "https://www.arbeitnow.com/api/job-board-api"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -335,7 +335,7 @@ class ArbeitnowSource(BaseOpportunitySource):
 class RssFeedSource(BaseOpportunitySource):
     """Collects postings from any standard RSS 2.0 or Atom XML feed filtered by profile."""
 
-    def __init__(self, feed_url: str, name: str = "rss", timeout: float = 15.0):
+    def __init__(self, feed_url: str, name: str = "rss", timeout: float = 7.0):
         self.feed_url = feed_url
         self.name = name
         self.timeout = timeout
@@ -439,7 +439,7 @@ class TheMuseSource(BaseOpportunitySource):
     name = "themuse"
     API_URL = "https://www.themuse.com/api/public/jobs"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -506,7 +506,7 @@ class RemoteOkSource(BaseOpportunitySource):
     name = "remoteok"
     API_URL = "https://remoteok.com/api"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -775,7 +775,7 @@ class HimalayasSource(BaseOpportunitySource):
     name = "himalayas"
     API_URL = "https://himalayas.app/jobs/api"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -844,7 +844,7 @@ class JobicySource(BaseOpportunitySource):
     name = "jobicy"
     API_URL = "https://jobicy.com/api/v2/remote-jobs"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -922,7 +922,7 @@ class WorkingNomadsSource(BaseOpportunitySource):
     name = "workingnomads"
     API_URL = "https://www.workingnomads.com/api/exposed_jobs/"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -982,7 +982,7 @@ class WeWorkRemotelySource(BaseOpportunitySource):
     name = "weworkremotely"
     FEED_URL = "https://weworkremotely.com/remote-jobs.rss"
 
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 7.0):
         self._rss = RssFeedSource(feed_url=self.FEED_URL, name=self.name, timeout=timeout)
 
     def fetch_posts(
@@ -1005,7 +1005,7 @@ class HackerNewsJobsSource(BaseOpportunitySource):
     STORIES_URL = "https://hacker-news.firebaseio.com/v0/jobstories.json"
     ITEM_URL_TEMPLATE = "https://hacker-news.firebaseio.com/v0/item/{item_id}.json"
 
-    def __init__(self, timeout: float = 12.0):
+    def __init__(self, timeout: float = 7.0):
         self.timeout = timeout
 
     def fetch_posts(
@@ -1014,6 +1014,8 @@ class HackerNewsJobsSource(BaseOpportunitySource):
         search_terms: Optional[list[str]] = None,
         categories: Optional[list[str]] = None,
     ) -> list[RawOpportunityPost]:
+        from concurrent.futures import ThreadPoolExecutor
+
         with httpx.Client(
             timeout=self.timeout,
             headers={"User-Agent": "OpportunityHub/1.0"},
@@ -1024,13 +1026,25 @@ class HackerNewsJobsSource(BaseOpportunitySource):
             if not isinstance(story_ids, list):
                 return []
 
+            target_ids = story_ids[: max(10, limit * 3)]
+
+            def _fetch_item(item_id: object) -> Optional[dict]:
+                try:
+                    item_resp = client.get(self.ITEM_URL_TEMPLATE.format(item_id=item_id))
+                    if item_resp.status_code == 200:
+                        payload = item_resp.json()
+                        if isinstance(payload, dict):
+                            return payload
+                except Exception:
+                    return None
+                return None
+
             items: list[dict] = []
-            for item_id in story_ids[: max(12, limit * 3)]:
-                item_resp = client.get(self.ITEM_URL_TEMPLATE.format(item_id=item_id))
-                if item_resp.status_code == 200:
-                    payload = item_resp.json()
-                    if isinstance(payload, dict):
-                        items.append(payload)
+            if target_ids:
+                with ThreadPoolExecutor(max_workers=min(6, len(target_ids))) as pool:
+                    for payload in pool.map(_fetch_item, target_ids):
+                        if payload is not None:
+                            items.append(payload)
 
         return self.parse_items(items, limit=limit, search_terms=search_terms)
 

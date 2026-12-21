@@ -322,29 +322,38 @@ def iter_collect_opportunities_for_candidate(
                         report.source_errors.append(f"{source.name}: {exc}")
                         yield SourceEvent(name=source.name, fetched=0, error=str(exc))
         else:
-            with ThreadPoolExecutor(max_workers=min(8, len(active_sources))) as pool:
+            pool = ThreadPoolExecutor(max_workers=min(8, len(active_sources)))
+            try:
                 future_map = {
                     pool.submit(_fetch_one_source, source, terms, cats): source
                     for source in active_sources
                 }
-                for future in as_completed(future_map):
-                    source = future_map[future]
-                    if is_cancelled():
-                        return False
-                    try:
-                        fetched = future.result()
-                        for post in fetched:
-                            if post.source_url and post.source_url in seen_urls:
-                                continue
-                            if post.source_url:
-                                seen_urls.add(post.source_url)
-                            raw_posts.append(post)
-                        if emit_source_events:
-                            yield SourceEvent(name=source.name, fetched=len(fetched))
-                    except Exception as exc:
-                        if emit_source_events:
-                            report.source_errors.append(f"{source.name}: {exc}")
-                            yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+                try:
+                    for future in as_completed(future_map, timeout=12.0):
+                        source = future_map[future]
+                        if is_cancelled():
+                            return False
+                        try:
+                            fetched = future.result()
+                            for post in fetched:
+                                if post.source_url and post.source_url in seen_urls:
+                                    continue
+                                if post.source_url:
+                                    seen_urls.add(post.source_url)
+                                raw_posts.append(post)
+                            if emit_source_events:
+                                yield SourceEvent(name=source.name, fetched=len(fetched))
+                        except Exception as exc:
+                            if emit_source_events:
+                                report.source_errors.append(f"{source.name}: {exc}")
+                                yield SourceEvent(name=source.name, fetched=0, error=str(exc))
+                except TimeoutError:
+                    for future, source in future_map.items():
+                        if not future.done() and emit_source_events:
+                            report.source_errors.append(f"{source.name}: timed out")
+                            yield SourceEvent(name=source.name, fetched=0, error="timed out")
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
         return True
 
     completed_pass = yield from _run_source_pass(
