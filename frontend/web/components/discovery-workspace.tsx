@@ -144,10 +144,13 @@ export function DiscoveryWorkspace({
   );
   const [overridingId, setOverridingId] = useState<string | null>(null);
 
+  const initialAutoSearch = searchParams.get("autosearch") === "1";
   const agentStream = useEventStream();
   const analyzeStream = useEventStream();
-  const [liveMode, setLiveMode] = useState<"discover" | "collect">("discover");
-  const [livePanelOpen, setLivePanelOpen] = useState(false);
+  const [liveMode, setLiveMode] = useState<"discover" | "collect">(
+    () => (initialAutoSearch ? "collect" : "discover")
+  );
+  const [livePanelOpen, setLivePanelOpen] = useState(() => initialAutoSearch);
   const livePanelRef = useRef<HTMLDivElement>(null);
   const discoverListRef = useRef<HTMLDivElement>(null);
 
@@ -1108,7 +1111,11 @@ export function DiscoveryWorkspace({
       <div ref={livePanelRef} className="scroll-mt-20">
       <LiveRunPanel
         mode={liveMode}
-        status={agentStream.status}
+        status={
+          livePanelOpen && agentStream.status === "idle" && initialAutoSearch
+            ? "connecting"
+            : agentStream.status
+        }
         steps={agentStream.steps}
         sources={agentStream.sources}
         expectedSources={activeSources.map((s) => s.name)}
