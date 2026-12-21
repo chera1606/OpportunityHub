@@ -407,6 +407,15 @@ def iter_collect_opportunities_for_candidate(
 
     unseen_posts: list[RawOpportunityPost] = []
     done_count = 0
+    batch_fn = getattr(active_store, "existing_source_external_ids", None)
+    existing_pairs = (
+        batch_fn(
+            [(p.source_name or "collector", p.external_id) for p in raw_posts],
+            user_id=owner_user_id,
+        )
+        if callable(batch_fn)
+        else set()
+    )
     for post in raw_posts:
         if is_cancelled():
             yield StepEvent(
@@ -418,11 +427,18 @@ def iter_collect_opportunities_for_candidate(
             )
             yield DoneEvent(summary=report.model_dump(mode="json"))
             return
-        if active_store.has_source_external_id(
-            post.source_name or "collector",
-            post.external_id,
-            user_id=owner_user_id,
-        ):
+        src_key = (post.source_name or "collector").strip()
+        ext_key = (post.external_id or "").strip()
+        already_exists = (
+            (src_key, ext_key) in existing_pairs
+            if callable(batch_fn)
+            else active_store.has_source_external_id(
+                src_key,
+                post.external_id,
+                user_id=owner_user_id,
+            )
+        )
+        if already_exists:
             report.skipped_existing += 1
             done_count += 1
             yield ProgressEvent(done=done_count, total=total_posts, stage="checked")
@@ -466,40 +482,44 @@ def iter_collect_opportunities_for_candidate(
                 extract_pool.submit(_process_post, post): post
                 for post in unseen_posts
             }
-            for future in as_completed(future_map):
-                post = future_map[future]
-                if is_cancelled():
-                    yield StepEvent(
-                        id="extract",
-                        label="Extraction cancelled",
-                        status="error",
-                        detail=f"{report.extracted_count} of {total_posts} processed",
-                        durationMs=max(1, int((time.perf_counter() - ext_start) * 1000)),
-                    )
-                    yield DoneEvent(summary=report.model_dump(mode="json"))
-                    return
-                done_count += 1
-                try:
-                    processed = future.result()
-                    if processed is None:
-                        continue
-                    opp, was_indexed, rec = processed
-                    report.extracted_count += 1
-                    if was_indexed:
-                        report.indexed_count += 1
-                    else:
-                        report.skipped_existing += 1
-                    report.collected_opportunities.append(opp)
-                    if rec is not None:
-                        yield ResultEvent(kind="opportunity", data=rec)
-                except GuardrailViolation as gv:
-                    logger.info("Collection blocked post (%s): %s", post.source_url, gv)
-                    report.blocked_count += 1
-                except Exception as exc:
-                    logger.warning("Collection failed for post (%s): %s", post.source_url, exc, exc_info=True)
-                    report.failed_count += 1
+            remaining_budget = max(1.0, 42.0 - (time.perf_counter() - run_started))
+            try:
+                for future in as_completed(future_map, timeout=remaining_budget):
+                    post = future_map[future]
+                    if is_cancelled():
+                        yield StepEvent(
+                            id="extract",
+                            label="Extraction cancelled",
+                            status="error",
+                            detail=f"{report.extracted_count} of {total_posts} processed",
+                            durationMs=max(1, int((time.perf_counter() - ext_start) * 1000)),
+                        )
+                        yield DoneEvent(summary=report.model_dump(mode="json"))
+                        return
+                    done_count += 1
+                    try:
+                        processed = future.result()
+                        if processed is None:
+                            continue
+                        opp, was_indexed, rec = processed
+                        report.extracted_count += 1
+                        if was_indexed:
+                            report.indexed_count += 1
+                        else:
+                            report.skipped_existing += 1
+                        report.collected_opportunities.append(opp)
+                        if rec is not None:
+                            yield ResultEvent(kind="opportunity", data=rec)
+                    except GuardrailViolation as gv:
+                        logger.info("Collection blocked post (%s): %s", post.source_url, gv)
+                        report.blocked_count += 1
+                    except Exception as exc:
+                        logger.warning("Collection failed for post (%s): %s", post.source_url, exc, exc_info=True)
+                        report.failed_count += 1
 
-                yield ProgressEvent(done=done_count, total=total_posts, stage="checked")
+                    yield ProgressEvent(done=done_count, total=total_posts, stage="checked")
+            except TimeoutError:
+                logger.info("Collection extraction reached 42s time budget; returning %d indexed items.", report.indexed_count)
         finally:
             extract_pool.shutdown(wait=False, cancel_futures=True)
 
