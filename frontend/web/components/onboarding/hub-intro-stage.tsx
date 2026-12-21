@@ -9,6 +9,7 @@ import { updateOnboardingState } from "@/lib/onboarding-store";
 import { WelcomeAnimatic } from "@/components/onboarding/welcome-animatic";
 import { InlineProfileBuilder } from "@/components/onboarding/inline-profile-builder";
 import { LaunchpadStep } from "@/components/onboarding/launchpad-step";
+import { HomeThemeToggle } from "@/components/home/theme-toggle";
 
 const SCATTERED_SHEETS = [
   { x: "-430px", y: "-190px", z: "-210px", r: "-4deg", src: "Telegram", title: "Backend intern", meta: "@ethio_devs" },
@@ -380,7 +381,6 @@ export function HubIntroStage({
       // Non-blocking: local onboarding state is already saved.
     }
     router.push(targetPath);
-    router.refresh();
   }
 
   if (phase === "intro") {
@@ -396,12 +396,8 @@ export function HubIntroStage({
         onDone={() => {
           void completeOnboardingAndGo("/dashboard", true);
         }}
-        onStartDiscover={(query) => {
-          const params = new URLSearchParams({ autosearch: "1" });
-          if (query.trim()) {
-            params.set("q", query.trim());
-          }
-          void completeOnboardingAndGo(`/dashboard?${params.toString()}`);
+        onStartDiscover={() => {
+          void completeOnboardingAndGo("/dashboard?autosearch=1");
         }}
         onCheckJob={({ url, rawText }) => {
           const params = new URLSearchParams({ analyze: "1" });
@@ -454,12 +450,8 @@ export function HubIntroStage({
           onSkipToHub={() => {
             void completeOnboardingAndGo("/dashboard", true);
           }}
-          onSearchBoards={(query) => {
-            const params = new URLSearchParams({ autosearch: "1" });
-            if (query.trim()) {
-              params.set("q", query.trim());
-            }
-            void completeOnboardingAndGo(`/dashboard?${params.toString()}`);
+          onSearchBoards={() => {
+            void completeOnboardingAndGo("/dashboard?autosearch=1");
           }}
           onCheckJob={({ url, rawText }) => {
             const params = new URLSearchParams();
@@ -698,6 +690,7 @@ export function HubIntroStage({
               Sample posting and CV · your own record appears after setup
             </p>
             <div className="oh-intro-chrome-btns">
+              <HomeThemeToggle variant="ink" />
               <button
                 type="button"
                 onClick={() => setPaused((p) => !p)}

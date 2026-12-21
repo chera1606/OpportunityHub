@@ -10,6 +10,7 @@ import type {
 import type { CandidateProfileDto } from "@/lib/services/profile-service";
 import { Button } from "@/components/ui/button";
 import { InlineStatus } from "@/components/ui/inline-status";
+import { HomeThemeToggle } from "@/components/home/theme-toggle";
 import { SuggestionInput } from "@/components/ui/suggestion-input";
 import {
   EDUCATION_LEVEL_SUGGESTIONS,
@@ -525,7 +526,7 @@ export function InlineProfileBuilder({
       className="min-h-[100dvh] flex flex-col justify-center bg-[var(--canvas)] text-[var(--ink)] px-4 sm:px-8 py-8"
       style={{
         backgroundImage:
-          "linear-gradient(to right, rgba(28, 25, 23, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(28, 25, 23, 0.045) 1px, transparent 1px)",
+          "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
         backgroundSize: "32px 32px",
       }}
     >
@@ -555,9 +556,12 @@ export function InlineProfileBuilder({
               >
                 ← Back to intro
               </button>
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-                Step 2 of 2
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                  Step 2 of 2
+                </span>
+                <HomeThemeToggle />
+              </div>
             </div>
 
             <div className="space-y-1.5">
