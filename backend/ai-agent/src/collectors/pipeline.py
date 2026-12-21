@@ -455,6 +455,8 @@ def iter_collect_opportunities_for_candidate(
         return opp, was_indexed, rec
 
     if unseen_posts:
+        # Cap per-run Gemini extractions so live SSE collection finishes well within serverless timeouts
+        unseen_posts = unseen_posts[:12]
         with ThreadPoolExecutor(max_workers=min(4, len(unseen_posts))) as extract_pool:
             future_map = {
                 extract_pool.submit(_process_post, post): post

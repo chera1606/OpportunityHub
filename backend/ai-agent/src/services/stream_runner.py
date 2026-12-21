@@ -6,8 +6,8 @@ from fastapi.responses import StreamingResponse
 
 from src.schemas.stream import ErrorEvent, SSE_HEARTBEAT, StreamEvent, format_sse_event
 
-DEFAULT_HEARTBEAT_SECONDS = 15.0
-DEFAULT_STREAM_TIMEOUT_SECONDS = 120.0
+DEFAULT_HEARTBEAT_SECONDS = 8.0
+DEFAULT_STREAM_TIMEOUT_SECONDS = 55.0
 
 SSE_HEADERS = {
     "Cache-Control": "no-cache, no-transform",
