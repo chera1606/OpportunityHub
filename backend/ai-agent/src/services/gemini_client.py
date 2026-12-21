@@ -40,9 +40,9 @@ DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
 )
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 
-DEFAULT_MAX_RETRIES = 3
-DEFAULT_RETRY_BASE_SECONDS = 0.75
-DEFAULT_RETRY_MAX_SECONDS = 8.0
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_RETRY_BASE_SECONDS = 0.35
+DEFAULT_RETRY_MAX_SECONDS = 2.0
 DEFAULT_GEMINI_TIMEOUT_MS = 45_000
 DEFAULT_COOLDOWN_SECONDS = 60.0
 DEFAULT_MAX_CONCURRENCY = 2
@@ -124,9 +124,18 @@ class RetryPolicy:
             ]
 
         if include_auto_providers:
-            for extra in discover_configured_fallback_models():
-                if extra != primary and extra not in base_fallbacks:
-                    base_fallbacks.append(extra)
+            auto_models = [
+                extra
+                for extra in discover_configured_fallback_models()
+                if extra != primary and extra not in base_fallbacks
+            ]
+            if raw_fallbacks is None and auto_models:
+                # Prioritize fast external free providers ahead of slower legacy Gemini fallbacks
+                first_gemini = [m for m in base_fallbacks if m == "gemini-2.5-flash-lite"]
+                other_gemini = [m for m in base_fallbacks if m != "gemini-2.5-flash-lite"]
+                base_fallbacks = [*first_gemini, *auto_models, *other_gemini]
+            else:
+                base_fallbacks.extend(auto_models)
 
         max_retries = _parse_int_env("GEMINI_MAX_RETRIES", DEFAULT_MAX_RETRIES, minimum=1, maximum=8)
         base_delay = _parse_float_env("GEMINI_RETRY_BASE_SECONDS", DEFAULT_RETRY_BASE_SECONDS, minimum=0.0)
