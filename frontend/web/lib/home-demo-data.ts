@@ -315,50 +315,78 @@ export function computeScrollProgress(
 
 export interface StoryBeat {
   id: string;
-  letter: "A" | "B" | "C" | "D" | "E";
+  letter: string;
+  tag: string;
   title: string;
   body: string;
+  more?: string;
   comingSoon?: boolean;
   panelTitle: string;
 }
 
 export const STORY_BEATS: StoryBeat[] = [
   {
-    id: "honest-answer",
-    letter: "A",
-    title: "An honest answer, with proof.",
-    body: "Every requirement is marked Matched, Missing or Needs your confirmation, with the exact sentence from the posting.",
-    panelTitle: "Eligibility check · Junior Backend Intern",
+    id: "eligibility",
+    letter: "01",
+    tag: "Am I eligible?",
+    title: "Checked against your profile — with proof",
+    body: "Every posting is checked requirement by requirement against your confirmed profile — with a clear verdict, never a guessed percentage.",
+    more: "Hard requirements — graduation year, degree level, enrollment, work authorization — and skills are checked separately: Eligible / Potentially Eligible / Needs Review / Not Eligible. Each decision quotes the exact sentence that decided it.",
+    panelTitle: "Eligibility checks",
   },
   {
-    id: "hidden-traps",
-    letter: "B",
-    title: "See the traps before you waste a day.",
-    body: "Jobs limited to a region you can't work in, or asking for years of experience you don't have, are hidden, with the reason shown and a way to view them anyway.",
-    panelTitle: "Hidden-jobs tray · 2 filtered out",
+    id: "sources",
+    letter: "02",
+    tag: "Where do jobs come from?",
+    title: "Every source, collected in one hub",
+    body: "Nine job boards built in — plus Telegram channels, RSS feeds, and any link or job text you paste.",
+    more: "Remotive, RemoteOK, Himalayas, We Work Remotely and more. No more checking a dozen tabs every morning — everything lands in one hub, checked against your profile.",
+    panelTitle: "Sources hub",
   },
   {
-    id: "real-work",
-    letter: "C",
-    title: "Applications built from your real work.",
-    body: "Drafts use your projects and experience only. Each line shows where it came from.",
-    panelTitle: "Evidence-tagged draft",
+    id: "profile",
+    letter: "03",
+    tag: "How does it know me?",
+    title: "Your CV becomes a verified profile",
+    body: "Upload a CV, transcript or certificate — or link GitHub/LinkedIn. You confirm, edit or reject every extracted field yourself.",
+    more: "AI extracts structured details with page numbers and evidence snippets. Nothing is invented — every answer the platform gives traces back to something you approved.",
+    panelTitle: "Profile verification",
   },
   {
-    id: "one-place",
-    letter: "D",
-    title: "Every application in one place.",
-    body: "Track where you applied, deadlines and replies.",
-    comingSoon: true,
-    panelTitle: "Application pipeline (Email reply tracking: Coming soon)",
+    id: "pipeline",
+    letter: "04",
+    tag: "Where did I apply?",
+    title: "Every application tracked in one board",
+    body: "Every saved opportunity moves through one honest board — discovered, ready, submitted, interview, offer.",
+    more: "Deadlines, checklists and notes stay attached, so you always know what's pending, what's due soon, and where every application stands.",
+    panelTitle: "Application pipeline",
   },
   {
-    id: "telegram",
-    letter: "E",
-    title: "Your opportunities on Telegram.",
-    body: "Get alerts and quick checks in the app you already use.",
-    comingSoon: true,
-    panelTitle: "Telegram companion · Coming soon",
+    id: "apply",
+    letter: "05",
+    tag: "How do I apply?",
+    title: "Paste the form — answers drafted for you",
+    body: "Paste the real application link or the posting — every question gets a drafted answer from your verified profile.",
+    more: "Works with Greenhouse, Lever, Workable, Ashby, Google Forms, Typeform and more. Items are marked ready, needs_input or human_action — you review each one; nothing submits itself.",
+    panelTitle: "Prep packs",
+  },
+  {
+    id: "replies",
+    letter: "06",
+    tag: "Did they reply?",
+    title: "Employer replies, pulled into one inbox",
+    body: "Connect your email read-only, or paste/forward a message — replies from jobs you applied to land on each application's timeline.",
+    more: "Scam and fee red flags are marked, and the advisor drafts a response for you to approve — rejections, next steps, or interview invitations to schedule.",
+    panelTitle: "Replies inbox",
+  },
+  {
+    id: "advisor",
+    letter: "07",
+    tag: "What should I do next?",
+    title: "An advisor that tells you what to fix",
+    body: "Ask anything — deadlines, eligibility gaps, missing skills. It answers with its sources shown openly.",
+    more: "It searches your collected opportunities and eligibility reports, and tells you what to improve, what's missing from your profile, what to learn next — and what companies in your field are actually asking for.",
+    panelTitle: "Advisor",
   },
 ];
 
