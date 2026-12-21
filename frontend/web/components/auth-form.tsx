@@ -23,7 +23,6 @@ import {
   mapOAuthCallbackError,
   type SocialProviderConfig,
 } from "@/lib/auth/social-providers";
-import { AuthScenePanel } from "@/components/auth/auth-scene-panel";
 import { SocialAuthButtons } from "@/components/auth/social-auth-buttons";
 import { HomeThemeToggle } from "@/components/home/theme-toggle";
 import { InlineStatus } from "@/components/ui/inline-status";
@@ -66,7 +65,21 @@ function FieldErrorLine({ id, message }: { id: string; message: string }) {
 }
 
 const INPUT_CLASS =
-  "h-12 w-full rounded-[8px] border bg-[var(--surface)] px-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--canvas)] disabled:opacity-50";
+  "h-11 w-full rounded-[11px] border bg-[var(--surface)] dark:bg-[var(--surface-subtle)] px-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-all duration-150 focus:border-[var(--accent)] focus:bg-[var(--surface-muted)] dark:focus:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:shadow-[0_0_0_3.5px] focus-visible:shadow-[color-mix(in_srgb,var(--accent)_12%,transparent)] disabled:opacity-50";
+
+function CheckIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3 8.5l3.2 3L13 4.5"
+        stroke="var(--accent)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export function AuthForm({
   initialMode = "login",
@@ -92,7 +105,6 @@ export function AuthForm({
   const safeReturnTo = sanitizeReturnTo(returnTo);
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [signupStep, setSignupStep] = useState<1 | 2>(1);
   const [showSuccess, setShowSuccess] = useState(false);
 
   const [name, setName] = useState("");
@@ -100,9 +112,6 @@ export function AuthForm({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
-
-  const [targetRole, setTargetRole] = useState("");
-  const [graduationYear, setGraduationYear] = useState("");
 
   const [touched, setTouched] = useState<{
     name: boolean;
@@ -118,7 +127,6 @@ export function AuthForm({
   const nameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-  const roleRef = useRef<HTMLInputElement>(null);
 
   // Desktop-only autofocus on first field
   useEffect(() => {
@@ -126,12 +134,10 @@ export function AuthForm({
     if (!window.matchMedia("(min-width: 1024px)").matches) return;
     if (mode === "login") {
       emailRef.current?.focus();
-    } else if (signupStep === 1) {
-      nameRef.current?.focus();
     } else {
-      roleRef.current?.focus();
+      nameRef.current?.focus();
     }
-  }, [mode, signupStep]);
+  }, [mode]);
 
   const nameError =
     mode === "register" && (touched.name || submittedOnce)
@@ -149,7 +155,6 @@ export function AuthForm({
 
   function switchMode(next: AuthMode) {
     setMode(next);
-    setSignupStep(1);
     setServerError(null);
     setIsNetworkError(false);
     setSubmittedOnce(false);
@@ -213,8 +218,9 @@ export function AuthForm({
       });
 
       if (mode === "register") {
-        setSignupStep(2);
-        setLiveStatus("Account created. Optional step: add your target role.");
+        const registerTarget =
+          safeReturnTo === "/dashboard" ? "/welcome" : safeReturnTo;
+        finishAndRedirect(registerTarget);
       } else {
         finishAndRedirect(safeReturnTo);
       }
@@ -240,254 +246,144 @@ export function AuthForm({
     await submitCredentials();
   }
 
-  async function handleStep2Submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting) return;
-    setSubmitting(true);
-    setServerError(null);
-
-    const parsedYear = Number.parseInt(graduationYear.trim(), 10);
-    const payload: Record<string, unknown> = {};
-    if (targetRole.trim()) payload.targetRole = targetRole.trim();
-    if (!Number.isNaN(parsedYear) && parsedYear >= 2020 && parsedYear <= 2035) {
-      payload.graduationYear = parsedYear;
-    }
-
-    const registerTarget = safeReturnTo === "/dashboard" ? "/welcome" : safeReturnTo;
-    try {
-      if (Object.keys(payload).length > 0) {
-        await apiFetch("/api/profile", {
-          method: "PUT",
-          body: JSON.stringify(payload),
-        });
-      }
-      finishAndRedirect(registerTarget);
-    } catch {
-      finishAndRedirect(registerTarget);
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const headCopy =
+    mode === "login"
+      ? {
+          kick: "Welcome back",
+          title: (
+            <>
+              Pick up where <em>you left off</em>.
+            </>
+          ),
+          sub: "Your profiles, deadlines and replies are waiting.",
+        }
+      : {
+          kick: "Join the hunt",
+          title: (
+            <>
+              Create your <em>account</em>.
+            </>
+          ),
+          sub: "One verified profile — eligibility checks, deadlines and drafted replies, all on the record.",
+        };
 
   return (
-    <div className="min-h-[100svh] flex flex-col lg:flex-row bg-[var(--canvas)] text-[var(--ink)]">
-      {/* Mobile (<1024px) 120px Deep-Ink Header Strip */}
-      <header className="lg:hidden min-h-[120px] bg-[var(--ink-panel)] text-[var(--ink-panel-fg)] px-5 py-4 flex flex-col justify-between gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--ink-panel-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-fg)] rounded-[6px]"
-          >
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--ink-panel-frame)] bg-white/10 text-xs font-bold text-[var(--ink-panel-fg)]">
-              OH
-            </span>
-            <span>OpportunityHub</span>
-          </Link>
+    <div className="ah-wrap bg-[var(--canvas)] text-[var(--ink)]">
+      {/* Mobile top strip */}
+      <div className="ah-mobile-top fixed top-0 left-0 right-0 z-40 bg-[var(--canvas)]/90 backdrop-blur">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px]"
+        >
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-fg)] font-mono">
+            OH
+          </span>
+          <span>OpportunityHub</span>
+        </Link>
+        <HomeThemeToggle />
+      </div>
 
-          <div className="flex items-center gap-2">
-            <HomeThemeToggle variant="ink" />
-            <button
-              type="button"
-              onClick={() =>
-                switchMode(mode === "login" ? "register" : "login")
-              }
-              className="min-h-[44px] px-2 text-xs font-medium text-[var(--ink-panel-fg)] underline underline-offset-4"
-            >
-              {mode === "login" ? "Create account" : "Sign in"}
-            </button>
-          </div>
-        </div>
+      {/* Right: form (first in tab order on mobile via DOM order below) */}
+      <main className="ah-side-r flex-1 pt-[64px] lg:pt-0 lg:order-2">
+        <div className="ah-form-wrap">
+          {showSuccess ? (
+            <div className="ah-rise rounded-[12px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] p-6 text-center space-y-3">
+              <svg
+                className="mx-auto h-10 w-10 text-[var(--status-matched-fg)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path
+                  d="m8.5 12.5 2.5 2.5 4.5-5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <h1 className="font-serif-display text-3xl text-[var(--ink)]">
+                You&apos;re in.
+              </h1>
+              <p className="text-sm text-[var(--ink-secondary)]">
+                Opening your workspace…
+              </p>
+            </div>
+          ) : (
+            /* Login or Sign-up */
+            <div className="space-y-4">
+              <div className="ah-f-head ah-rise ah-d1">
+                <p className="kick">{headCopy.kick}</p>
+                <h2>{headCopy.title}</h2>
+                <p>{headCopy.sub}</p>
+              </div>
 
-        <p className="font-serif-display text-2xl leading-tight text-[var(--ink-panel-fg)]">
-          {mode === "login"
-            ? "Know before you apply."
-            : "Your profile is the key."}
-        </p>
-      </header>
+              <div className="ah-rise ah-d2">
+                <SocialAuthButtons
+                  mode={mode}
+                  returnTo={safeReturnTo}
+                  providersOverride={socialProviders}
+                  disabled={submitting}
+                  showDivider={false}
+                />
+              </div>
 
-      {/* Right 54% Form Panel (first in DOM on desktop so Tab order starts at the form) */}
-      <main className="lg:order-2 lg:w-[54%] flex-1 flex flex-col justify-between px-5 py-6 sm:px-8 lg:px-10 lg:py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        {/* Top-right contextual switch link (Desktop) */}
-        <div className="hidden lg:flex justify-end">
-          <button
-            type="button"
-            onClick={() => switchMode(mode === "login" ? "register" : "login")}
-            className="cursor-pointer min-h-[44px] text-sm text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px] px-2"
-          >
-            {mode === "login" ? (
-              <>
-                New here?{" "}
-                <span className="font-semibold text-[var(--accent)] underline underline-offset-4">
-                  Create an account
-                </span>
-              </>
-            ) : (
-              <>
-                Already have an account?{" "}
-                <span className="font-semibold text-[var(--accent)] underline underline-offset-4">
+              <div className="ah-divider ah-rise ah-d2">
+                <span>or use email</span>
+              </div>
+
+              <div
+                className={`ah-tabs ah-rise ah-d3${mode === "register" ? " su" : ""}`}
+              >
+                <div className="thumb" />
+                <button
+                  type="button"
+                  className={mode === "login" ? "on" : ""}
+                  onClick={() => switchMode("login")}
+                >
                   Sign in
-                </span>
-              </>
-            )}
-          </button>
-        </div>
-
-        {/* Centered 400px Form Column */}
-        <div className="flex-1 flex items-center justify-center py-2">
-          <div className="w-full max-w-[400px] space-y-4">
-            {showSuccess ? (
-              <div className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] p-6 text-center space-y-3">
-                <svg
-                  className="mx-auto h-10 w-10 text-[var(--status-matched-fg)]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  aria-hidden="true"
+                </button>
+                <button
+                  type="button"
+                  className={mode === "register" ? "on" : ""}
+                  onClick={() => switchMode("register")}
                 >
-                  <circle cx="12" cy="12" r="9" />
-                  <path
-                    d="m8.5 12.5 2.5 2.5 4.5-5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <h1 className="font-serif-display text-3xl text-[var(--ink)]">
-                  You&apos;re in.
-                </h1>
-                <p className="text-sm text-[var(--ink-secondary)]">
-                  Opening your workspace…
-                </p>
+                  Create account
+                </button>
               </div>
-            ) : mode === "register" && signupStep === 2 ? (
-              /* Sign-up Step 2: Optional Target Role & Graduation Year */
-              <div className="space-y-6">
-                <div className="space-y-1.5">
-                  <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-                    OPTIONAL PROFILE DETAILS
-                  </p>
-                  <h1 className="font-serif-display text-4xl tracking-[-0.02em] text-[var(--ink)]">
-                    So we can show your first matches.
-                  </h1>
-                  <p className="text-sm text-[var(--ink-secondary)]">
-                    You can edit or add more details anytime in your profile.
-                  </p>
-                </div>
 
-                <form onSubmit={handleStep2Submit} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="target-role"
-                      className="block text-xs font-medium text-[var(--ink)]"
-                    >
-                      Target role
-                    </label>
-                    <input
-                      ref={roleRef}
-                      id="target-role"
-                      type="text"
-                      value={targetRole}
-                      onChange={(e) => setTargetRole(e.target.value)}
-                      placeholder="Software Engineering Intern"
-                      enterKeyHint="next"
-                      className={`${INPUT_CLASS} border-[var(--border)]`}
-                    />
-                  </div>
+              {sessionExpired ? (
+                <InlineStatus
+                  variant="warning"
+                  message="Session expired, please sign in again."
+                />
+              ) : null}
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="grad-year"
-                      className="block text-xs font-medium text-[var(--ink)]"
-                    >
-                      Expected graduation year
-                    </label>
-                    <input
-                      id="grad-year"
-                      type="number"
-                      inputMode="numeric"
-                      min={2020}
-                      max={2035}
-                      value={graduationYear}
-                      onChange={(e) => setGraduationYear(e.target.value)}
-                      enterKeyHint="done"
-                      className={`${INPUT_CLASS} border-[var(--border)]`}
-                    />
-                  </div>
+              {oauthBanner ? (
+                <InlineStatus variant="error" message={oauthBanner} />
+              ) : null}
 
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="cursor-pointer w-full h-[52px] rounded-[8px] bg-[var(--accent)] px-5 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] active:translate-y-[1px] transition-all duration-150 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--canvas)] disabled:opacity-60"
-                  >
-                    {submitting ? (
-                      <span
-                        aria-hidden="true"
-                        className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin"
-                      />
-                    ) : null}
-                    <span>Continue</span>
-                  </button>
+              {serverError ? (
+                <InlineStatus
+                  variant="error"
+                  message={serverError}
+                  actionLabel={isNetworkError ? "Retry" : undefined}
+                  onAction={
+                    isNetworkError ? () => void submitCredentials() : undefined
+                  }
+                />
+              ) : null}
 
-                  <button
-                    type="button"
-                    onClick={() => finishAndRedirect(safeReturnTo)}
-                    className="cursor-pointer w-full min-h-[44px] rounded-[8px] text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] transition-colors duration-150"
-                  >
-                    Do this later
-                  </button>
-                </form>
-              </div>
-            ) : (
-              /* Login or Sign-up Step 1 */
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <h1 className="font-serif-display text-4xl sm:text-[42px] leading-[1.05] tracking-[-0.02em] text-[var(--ink)]">
-                    {mode === "login"
-                      ? "Welcome back."
-                      : "Start with your profile."}
-                  </h1>
-                  <p className="text-base text-[var(--ink-secondary)]">
-                    {mode === "login"
-                      ? "Pick up where you left off."
-                      : "Two minutes. You can edit everything later."}
-                  </p>
-                </div>
-
-                {sessionExpired ? (
-                  <InlineStatus
-                    variant="warning"
-                    message="Session expired, please sign in again."
-                  />
-                ) : null}
-
-                {oauthBanner ? (
-                  <InlineStatus variant="error" message={oauthBanner} />
-                ) : null}
-
-                {serverError ? (
-                  <InlineStatus
-                    variant="error"
-                    message={serverError}
-                    actionLabel={isNetworkError ? "Retry" : undefined}
-                    onAction={
-                      isNetworkError ? () => void submitCredentials() : undefined
-                    }
-                  />
-                ) : null}
-
-                <form
-                  onSubmit={handleStep1Submit}
-                  noValidate
-                  className="space-y-4"
-                >
-                  {mode === "register" ? (
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="auth-name"
-                        className="block text-xs font-medium text-[var(--ink)]"
-                      >
-                        Full name
-                      </label>
+              <form
+                onSubmit={handleStep1Submit}
+                noValidate
+                className="ah-rise ah-d4 flex flex-col gap-3.5"
+              >
+                {mode === "register" ? (
+                  <div className="ah-field">
+                    <label htmlFor="auth-name">Full name</label>
+                    <div className="ah-in">
                       <input
                         ref={nameRef}
                         id="auth-name"
@@ -496,6 +392,7 @@ export function AuthForm({
                         autoComplete="name"
                         enterKeyHint="next"
                         required
+                        placeholder="Sara Bekele"
                         aria-invalid={Boolean(nameError)}
                         aria-describedby={
                           nameError ? "auth-name-error" : undefined
@@ -508,25 +405,22 @@ export function AuthForm({
                         className={`${INPUT_CLASS} ${
                           nameError
                             ? "border-[var(--status-missing-fg)]"
-                            : "border-[var(--border)]"
+                            : "border-[var(--border-strong)]"
                         }`}
                       />
-                      {nameError ? (
-                        <FieldErrorLine
-                          id="auth-name-error"
-                          message={nameError}
-                        />
-                      ) : null}
                     </div>
-                  ) : null}
+                    {nameError ? (
+                      <FieldErrorLine
+                        id="auth-name-error"
+                        message={nameError}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="auth-email"
-                      className="block text-xs font-medium text-[var(--ink)]"
-                    >
-                      Email
-                    </label>
+                <div className="ah-field">
+                  <label htmlFor="auth-email">Email</label>
+                  <div className="ah-in">
                     <input
                       ref={emailRef}
                       id="auth-email"
@@ -540,6 +434,7 @@ export function AuthForm({
                       spellCheck={false}
                       enterKeyHint="next"
                       required
+                      placeholder="you@university.edu"
                       aria-invalid={Boolean(emailError)}
                       aria-describedby={
                         emailError
@@ -556,249 +451,279 @@ export function AuthForm({
                       className={`${INPUT_CLASS} ${
                         emailError
                           ? "border-[var(--status-missing-fg)]"
-                          : "border-[var(--border)]"
+                          : "border-[var(--border-strong)]"
                       }`}
                     />
-                    {mode === "register" && !emailError ? (
-                      <p
-                        id="auth-email-helper"
-                        className="text-xs text-[var(--ink-muted)]"
-                      >
-                        We&apos;ll only use this to sign you in.
-                      </p>
-                    ) : null}
-                    {emailError ? (
-                      <FieldErrorLine
-                        id="auth-email-error"
-                        message={emailError}
-                      />
-                    ) : null}
                   </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="auth-password"
-                        className="block text-xs font-medium text-[var(--ink)]"
-                      >
-                        Password
-                      </label>
-                      {capsLockOn ? (
-                        <span className="font-mono text-[11px] text-[var(--status-confirm-fg)]">
-                          Caps Lock is on
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="relative">
-                      <input
-                        ref={passwordRef}
-                        id="auth-password"
-                        name="password"
-                        type={showPassword ? "text" : "password"}
-                        autoComplete={
-                          mode === "login"
-                            ? "current-password"
-                            : "new-password"
-                        }
-                        enterKeyHint="done"
-                        required
-                        aria-invalid={Boolean(passwordError)}
-                        aria-describedby={
-                          passwordError
-                            ? "auth-password-error"
-                            : mode === "register"
-                              ? "auth-password-guide"
-                              : undefined
-                        }
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        onKeyUp={handlePasswordKey}
-                        onKeyDown={handlePasswordKey}
-                        onBlur={() =>
-                          setTouched((prev) => ({ ...prev, password: true }))
-                        }
-                        className={`${INPUT_CLASS} pr-16 ${
-                          passwordError
-                            ? "border-[var(--status-missing-fg)]"
-                            : "border-[var(--border)]"
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-pressed={showPassword}
-                        aria-label={
-                          showPassword ? "Hide password" : "Show password"
-                        }
-                        className="cursor-pointer absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] px-2.5 rounded-[6px] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                      >
-                        {showPassword ? "Hide" : "Show"}
-                      </button>
-                    </div>
-
-                    {passwordError ? (
-                      <FieldErrorLine
-                        id="auth-password-error"
-                        message={passwordError}
-                      />
-                    ) : null}
-
-                    {mode === "register" ? (
-                      <div
-                        id="auth-password-guide"
-                        className="pt-1 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span
-                            className={
-                              strength.meetsMinLength
-                                ? "text-[var(--status-matched-fg)] font-medium"
-                                : "text-[var(--ink-muted)]"
-                            }
-                          >
-                            {strength.meetsMinLength ? "✓ " : ""}8+ characters
-                          </span>
-                          {strength.label ? (
-                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                              {strength.label}
-                            </span>
-                          ) : null}
-                        </div>
-                        <div
-                          aria-hidden="true"
-                          className="grid grid-cols-3 gap-1 h-1"
-                        >
-                          {[1, 2, 3].map((bar) => (
-                            <span
-                              key={bar}
-                              className={`rounded-full transition-colors duration-150 ${
-                                strength.score >= bar
-                                  ? strength.score === 1
-                                    ? "bg-[var(--status-missing-fg)]"
-                                    : "bg-[var(--accent)]"
-                                  : "bg-[var(--border)]"
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="cursor-pointer w-full h-[52px] rounded-[8px] bg-[var(--accent)] px-5 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] active:translate-y-[1px] transition-all duration-150 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--canvas)] disabled:opacity-60"
-                  >
-                    {submitting ? (
-                      <span
-                        aria-hidden="true"
-                        className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin"
-                      />
-                    ) : null}
-                    <span>
-                      {mode === "login" ? "Sign in" : "Create account"}
-                    </span>
-                  </button>
-
-                  {mode === "login" ? (
-                    <p className="text-left text-xs text-[var(--ink-muted)]">
-                      You stay in control. Nothing is sent without you.
+                  {mode === "register" && !emailError ? (
+                    <p
+                      id="auth-email-helper"
+                      className="mt-1.5 text-xs text-[var(--ink-muted)]"
+                    >
+                      We&apos;ll only use this to sign you in.
                     </p>
+                  ) : null}
+                  {emailError ? (
+                    <FieldErrorLine
+                      id="auth-email-error"
+                      message={emailError}
+                    />
+                  ) : null}
+                </div>
+
+                <div className="ah-field">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label htmlFor="auth-password" className="!mb-0">
+                      Password
+                    </label>
+                    {capsLockOn ? (
+                      <span className="font-mono text-[11px] text-[var(--status-confirm-fg)]">
+                        Caps Lock is on
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="ah-in">
+                    <input
+                      ref={passwordRef}
+                      id="auth-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete={
+                        mode === "login"
+                          ? "current-password"
+                          : "new-password"
+                      }
+                      enterKeyHint="done"
+                      required
+                      placeholder="••••••••"
+                      aria-invalid={Boolean(passwordError)}
+                      aria-describedby={
+                        passwordError
+                          ? "auth-password-error"
+                          : mode === "register"
+                            ? "auth-password-guide"
+                            : undefined
+                      }
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onKeyUp={handlePasswordKey}
+                      onKeyDown={handlePasswordKey}
+                      onBlur={() =>
+                        setTouched((prev) => ({ ...prev, password: true }))
+                      }
+                      className={`${INPUT_CLASS} pr-16 ${
+                        passwordError
+                          ? "border-[var(--status-missing-fg)]"
+                          : "border-[var(--border-strong)]"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-pressed={showPassword}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      className="eye cursor-pointer absolute right-1 top-1/2 -translate-y-1/2 min-h-[36px] px-2.5 rounded-[8px] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      {showPassword ? "Hide" : "Show"}
+                    </button>
+                  </div>
+
+                  {passwordError ? (
+                    <FieldErrorLine
+                      id="auth-password-error"
+                      message={passwordError}
+                    />
+                  ) : null}
+
+                  {mode === "register" ? (
+                    <div
+                      id="auth-password-guide"
+                      className="pt-1 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span
+                          className={
+                            strength.meetsMinLength
+                              ? "text-[var(--status-matched-fg)] font-medium"
+                              : "text-[var(--ink-muted)]"
+                          }
+                        >
+                          {strength.meetsMinLength ? "✓ " : ""}8+ characters
+                        </span>
+                        {strength.label ? (
+                          <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                            {strength.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        className="grid grid-cols-4 gap-1 h-1"
+                      >
+                        {[1, 2, 3, 4].map((bar) => (
+                          <span
+                            key={bar}
+                            className={`rounded-full transition-colors duration-150 ${
+                              strength.score >= bar
+                                ? strength.score <= 1
+                                  ? "bg-[var(--status-missing-fg)]"
+                                  : "bg-[var(--accent)]"
+                                : "bg-[var(--border)]"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="cursor-pointer w-full h-12 rounded-[12px] bg-[var(--accent)] px-5 mt-1.5 text-sm font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] shadow-[0_8px_20px_-8px_rgba(22,101,52,0.45)] active:translate-y-[1px] transition-all duration-150 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--canvas)] disabled:opacity-60"
+                >
+                  {submitting ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin"
+                    />
+                  ) : null}
+                  <span>
+                    {mode === "login" ? "Sign in" : "Create account"}
+                  </span>
+                  <span aria-hidden="true">→</span>
+                </button>
+
+                <p className="ah-fine ah-rise ah-d5">
+                  {mode === "login" ? (
+                    <>
+                      You stay in control. Nothing is sent without you.
+                    </>
                   ) : (
-                    <p className="text-left text-xs text-[var(--ink-muted)]">
+                    <>
                       By creating an account you agree to the{" "}
                       <Link
                         href="/terms"
-                        className="underline hover:text-[var(--ink)]"
+                        className="text-[var(--accent)] font-semibold"
                       >
                         Terms
                       </Link>{" "}
                       and{" "}
                       <Link
                         href="/privacy"
-                        className="underline hover:text-[var(--ink)]"
+                        className="text-[var(--accent)] font-semibold"
                       >
                         Privacy Policy
                       </Link>
                       .
-                    </p>
+                    </>
                   )}
-                </form>
-
-                <SocialAuthButtons
-                  mode={mode}
-                  returnTo={safeReturnTo}
-                  providersOverride={socialProviders}
-                  disabled={submitting}
-                />
-              </div>
-            )}
-
-            <div aria-live="polite" className="sr-only">
-              {liveStatus}
+                </p>
+              </form>
             </div>
+          )}
+
+          <div aria-live="polite" className="sr-only">
+            {liveStatus}
+          </div>
+
+          <div className="ah-form-foot ah-rise ah-d5">
+            <span>© 2026 OpportunityHub</span>
+          </div>
+        </div>
+      </main>
+
+      {/* Left: sage brand panel (desktop) */}
+      <aside className="ah-side lg:order-1">
+        <div className="ah-top ah-rise ah-d1">
+          <Link
+            href="/"
+            className="bmk inline-flex h-[30px] w-[30px] items-center justify-center rounded-[8px] bg-[var(--accent)] text-[10.5px] font-semibold text-white font-mono"
+            aria-label="OpportunityHub home"
+          >
+            OH
+          </Link>
+          <span className="nm">OpportunityHub</span>
+          <span className="tag">for every job &amp; opportunity hunt</span>
+          <div className="ml-auto flex items-center gap-3">
+            <Link
+              href="/"
+              className="text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px] px-1"
+            >
+              ← Home
+            </Link>
+            <HomeThemeToggle />
           </div>
         </div>
 
-        {/* Spacer for vertical centering */}
-        <div className="hidden lg:block h-6" aria-hidden="true" />
-      </main>
-
-      {/* Left 46% Deep-Ink Scene Panel (Desktop >= 1024px) */}
-      <aside className="hidden lg:flex lg:order-1 lg:w-[46%] relative bg-[var(--ink-panel)] text-[var(--ink-panel-fg)] min-h-[100svh] p-10 overflow-hidden">
-        {/* 24px inset hairline inner frame + <=4% dot texture */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-6 border border-[var(--ink-panel-frame)]"
-          style={{
-            backgroundImage:
-              "radial-gradient(rgba(250,248,245,0.04) 1px, transparent 0)",
-            backgroundSize: "16px 16px",
-          }}
-        />
-
-        <div className="relative max-w-[680px] mx-auto w-full flex-1 flex flex-col justify-between gap-6">
-          {/* Top-left wordmark */}
-          <div>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--ink-panel-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-fg)] rounded-[6px]"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--ink-panel-frame)] bg-white/10 text-xs font-bold text-[var(--ink-panel-fg)]">
-                OH
-              </span>
-              <span>OpportunityHub</span>
-            </Link>
+        <div className="ah-mid">
+          <p className="kick ah-rise ah-d2">Upload once. We hunt for you.</p>
+          <h1 className="ah-rise ah-d3">
+            Your CV in.
+            <br />
+            <em>Matches out.</em>
+          </h1>
+          <p className="ah-rise ah-d4">
+            Upload your CV or transcript — we scan job boards, Telegram and
+            scholarships, then check every posting against your profile and
+            show you only what you actually qualify for.
+          </p>
+          <div className="ah-pts ah-rise ah-d4">
+            <span>
+              <CheckIcon />
+              Only confirmed profile data is used
+            </span>
+            <span>
+              <CheckIcon />
+              Every verdict quotes its source
+            </span>
+            <span>
+              <CheckIcon />
+              Nothing sends without you
+            </span>
           </div>
 
-          {/* Center dual-sheet scene */}
-          <div className="flex-1 flex items-center justify-center py-2">
-            <AuthScenePanel
-              mode={mode}
-              name={name}
-              targetRole={targetRole}
-              graduationYear={graduationYear}
-            />
-          </div>
-
-          {/* Bottom-left headline + caption aligned with bottom-right theme toggle */}
-          <div className="space-y-3">
-            <p className="max-w-[14ch] font-serif-display text-[40px] xl:text-[48px] leading-[1.05] tracking-[-0.02em] text-[var(--ink-panel-fg)] text-balance">
-              {mode === "login"
-                ? "Know before you apply."
-                : "Your profile is the key."}
-            </p>
-            <div className="flex items-center justify-between gap-4">
-              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ink-panel-muted)]">
-                FOR STUDENTS AND RECENT GRADUATES
-              </p>
-              <div className="shrink-0">
-                <HomeThemeToggle variant="ink" />
+          <div className="ah-lens-scene" aria-hidden="true">
+            <span className="star" style={{ left: "6%", top: "16%" }} />
+            <span className="star g" style={{ left: "18%", top: "70%" }} />
+            <span className="star" style={{ left: "80%", top: "12%" }} />
+            <span className="star g" style={{ left: "90%", top: "64%" }} />
+            <span className="star" style={{ left: "60%", top: "84%" }} />
+            <span className="star" style={{ left: "30%", top: "6%" }} />
+            <div className="ah-lens">
+              <div className="ret" />
+              <div className="rim" />
+              <div className="glass">
+                <div className="glare" />
+                <div className="vcard">
+                  <div className="vt">
+                    <b>Acme · Data Intern</b>
+                    <span>Eligible</span>
+                  </div>
+                  <div className="vr">
+                    &ldquo;Must be enrolled in a degree program&rdquo; —{" "}
+                    <i>matches</i> BSc CS, Year 3
+                  </div>
+                </div>
               </div>
+              <div className="handle" />
             </div>
+            <span className="ah-lens-tag">
+              fig. 01 — eligibility verdict, evidence cited
+            </span>
           </div>
+        </div>
+
+        <div className="ah-bot ah-rise ah-d5">
+          <span className="dots">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span>telegram · rss · any link you paste</span>
         </div>
       </aside>
     </div>
