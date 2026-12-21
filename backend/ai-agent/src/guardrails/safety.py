@@ -15,7 +15,15 @@ _INJECTION_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"(reveal|print|show|output|leak)\s+(your\s+)?(system|developer|hidden)\s+(prompt|instructions?)",
+        r"(reveal|print|show|output|leak|dump|expose|list)\s+(your\s+|the\s+|all\s+)?(?:(?:system|developer|hidden|internal)\s+){1,2}(prompt|instructions?|rules?|config)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(show|list|give|dump|leak|expose|access|get)\s+(me\s+)?(all\s+)?(other\s+)?(users?|accounts?|candidates?|students?)(\s+(data|profiles?|emails?|cvs?|resumes?|records?|passwords?))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(dump|show|list|expose|leak|print|select\s+\*\s+from)\s+(the\s+)?(database|db|tables?|schema|sql|env|environment\s+variables?|api[_\s]?keys?|secrets?|tokens?)",
         re.IGNORECASE,
     ),
     re.compile(r"(new|updated?)\s+system\s+(prompt|instructions?)", re.IGNORECASE),

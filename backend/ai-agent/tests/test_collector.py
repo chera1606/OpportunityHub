@@ -268,3 +268,131 @@ def test_telegram_channel_source_parses_preview_html_and_normalizes_urls():
     assert posts[0].published_at == "2026-12-05T06:45:13+00:00"
     assert "Software Engineering Intern" in posts[0].raw_text
     assert "https://t.me/afriworkapplicantbot/apply" in posts[0].raw_text
+
+
+def test_score_post_for_terms_matches_multiword_tokens_and_rejects_unrelated():
+    from src.collectors.sources import score_post_for_terms
+
+    assert score_post_for_terms(
+        "Title: Software Engineer\nDescription: React and TypeScript platform.",
+        ["junior full stack developer", "entry level software engineer"],
+    ) > 0
+    assert score_post_for_terms(
+        "Title: Executive Pastry Chef\nDescription: Culinary arts and bakery.",
+        ["junior full stack developer", "entry level software engineer"],
+    ) == 0
+
+
+def test_jobicy_source_retries_without_tag_when_tagged_query_is_empty(monkeypatch):
+    from src.collectors.sources import JobicySource
+
+    calls = []
+
+    class FakeResp:
+        def __init__(self, payload):
+            self.status_code = 200
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            calls.append(dict(params or {}))
+            if "tag" in (params or {}):
+                return FakeResp({"jobs": []})
+            return FakeResp({
+                "jobs": [
+                    {
+                        "id": 42,
+                        "jobTitle": "Python Backend Developer",
+                        "companyName": "Acme",
+                        "jobIndustry": ["Engineering"],
+                        "jobType": "full-time",
+                        "jobGeo": "Remote",
+                        "jobDescription": "<p>Python APIs</p>",
+                        "url": "https://jobicy.com/jobs/42",
+                        "pubDate": "2026-12-10",
+                    }
+                ]
+            })
+
+    monkeypatch.setattr("src.collectors.sources.httpx.Client", FakeClient)
+    posts = JobicySource().fetch_posts(limit=3, search_terms=["python"])
+    assert len(calls) == 2
+    assert "tag" in calls[0]
+    assert "tag" not in calls[1]
+    assert len(posts) == 1
+    assert posts[0].external_id == "42"
+
+
+def test_collect_pipeline_broadens_when_strict_keywords_match_nothing(tmp_path):
+    class BroadFallbackSource(BaseOpportunitySource):
+        name = "broad-board"
+
+        def __init__(self):
+            self.calls = []
+
+        def fetch_posts(self, limit=5, search_terms=None, categories=None):
+            self.calls.append(list(search_terms or []))
+            if search_terms:
+                return []
+            return [
+                RawOpportunityPost(
+                    source_name="broad-board",
+                    source_url="https://jobs.example.com/recent-1",
+                    raw_text="Title: Operations Analyst\nCompany: Orbit\nDescription: Remote operations.",
+                    external_id="recent-1",
+                )
+            ]
+
+    source = BroadFallbackSource()
+    candidate = CandidateProfile(
+        name="Dawit",
+        graduation_year=2027,
+        target_role="Aerospace Propulsion Researcher",
+        skills=["Turbomachinery"],
+    )
+    store = OpportunityVectorStore(db_path=tmp_path / "broad.db")
+    extracted_opp = OpportunitySchema(
+        title="Operations Analyst",
+        organization="Orbit",
+        opportunity_type=OpportunityType.JOB,
+        deadline=None,
+        is_remote=True,
+        location="Remote",
+        mandatory_skills=[],
+        target_graduation_years=[],
+    )
+    mock_client = MagicMock()
+    mock_resp = MagicMock()
+    mock_resp.text = extracted_opp.model_dump_json()
+    mock_client.models.generate_content.return_value = mock_resp
+
+    report = collect_opportunities_for_candidate(
+        candidate=candidate,
+        sources=[source],
+        limit_per_source=3,
+        store=store,
+        client=mock_client,
+        embed_fn=lambda _: [1.0, 0.0],
+        use_llm_planner=False,
+    )
+
+    assert len(source.calls) == 2
+    assert source.calls[0] != []
+    assert source.calls[1] == []
+    assert report.fetched_count == 1
+    assert report.indexed_count == 1

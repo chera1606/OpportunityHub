@@ -189,3 +189,26 @@ def test_ingest_and_list_endpoints_with_isolated_store(tmp_path, monkeypatch):
     assert list_res.status_code == 200
     assert list_res.json()["total"] == 1
     assert list_res.json()["opportunities"][0]["title"] == "Backend API Intern"
+
+
+def test_vector_store_delete_owned_enforces_owner_isolation(tmp_path):
+    store = OpportunityVectorStore(db_path=tmp_path / "delete.db")
+    public_opp = _make_opp("Public Role", org="OpenOrg")
+    private_opp = _make_opp("Private Role", org="MyOrg")
+
+    store.upsert(public_opp, lambda _: [1.0, 0.0], owner_user_id=None)
+    store.upsert(private_opp, lambda _: [0.0, 1.0], owner_user_id="user_a")
+
+    stored_public_id = store.list_all(user_id=None)[0].opportunity_id
+    stored_private_id = store.list_all(user_id="user_a")[0].opportunity_id
+
+    # Cannot delete shared public catalog item or another user's item
+    assert store.delete_owned(stored_public_id, "user_a") is False
+    assert store.delete_owned(stored_private_id, "user_b") is False
+    assert len(store.list_all(user_id=None)) == 1
+    assert len(store.list_all(user_id="user_a")) == 1
+
+    # Owner can delete their own private item
+    assert store.delete_owned(stored_private_id, "user_a") is True
+    assert store.list_all(user_id="user_a") == []
+    assert [o.title for o in store.list_all(user_id=None)] == ["Public Role"]

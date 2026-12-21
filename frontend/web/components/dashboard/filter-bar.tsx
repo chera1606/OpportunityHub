@@ -547,7 +547,7 @@ export function FilterBar({
                 ref={popoverRef}
                 role="dialog"
                 aria-label="Filter opportunities"
-                className="absolute right-0 top-12 z-30 w-80 max-h-[70vh] overflow-y-auto rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 shadow-[var(--shadow-overlay)] space-y-4"
+                className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] p-4 shadow-[var(--shadow-overlay)] space-y-4"
               >
                 <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
                   <span className="text-xs font-semibold text-[var(--ink)]">

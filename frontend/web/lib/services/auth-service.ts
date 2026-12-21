@@ -154,6 +154,12 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
         throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
     }
 
+    const isScryptHash = record.passwordHash.includes(":") && !record.passwordHash.startsWith("oauth:");
+    if (!isScryptHash) {
+        await verifyPasswordAsync(password, DUMMY_PASSWORD_HASH).catch(() => false);
+        throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
+    }
+
     if (!(await verifyPasswordAsync(password, record.passwordHash))) {
         throw new ServiceError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
     }

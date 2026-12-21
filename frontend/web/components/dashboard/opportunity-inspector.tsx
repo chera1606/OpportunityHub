@@ -55,6 +55,7 @@ export function OpportunityInspector({
   onSave,
   onPrepare,
   onAssess,
+  onDismiss,
   profileReturnTo = "/dashboard",
   onOpenAnalyze,
 }: {
@@ -68,6 +69,7 @@ export function OpportunityInspector({
   onSave: () => void;
   onPrepare?: () => void;
   onAssess?: () => void;
+  onDismiss?: () => void;
   profileReturnTo?: string;
   onOpenAnalyze?: () => void;
 }) {
@@ -253,6 +255,18 @@ export function OpportunityInspector({
           >
             Ask AI →
           </Link>
+
+          {onDismiss ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onDismiss}
+              aria-label={`Remove ${item.title} from list`}
+              className="text-[var(--ink-muted)] hover:text-[var(--status-missing-fg)]"
+            >
+              Remove
+            </Button>
+          ) : null}
         </div>
       </section>
 

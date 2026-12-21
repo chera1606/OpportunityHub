@@ -4,6 +4,8 @@ import { createSseProxyResponse } from "@/lib/sse-proxy";
 import { prepareCollectStreamForUser } from "@/lib/services/opportunity-service";
 import type { CollectionReport } from "@/lib/types/ai";
 
+export const maxDuration = 60;
+
 interface CollectBody {
   limitPerSource?: number;
   rssFeeds?: string[];

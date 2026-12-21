@@ -73,3 +73,5 @@ test-results/
 frontend/web/prisma/dev.db*
 backend/ai-agent/data/
 frontend/web/storage/
+# Local design docs
+docs/product/HOMEPAGE-DESIGN-BRIEF.md

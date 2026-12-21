@@ -610,7 +610,9 @@ export function ChatWorkspace({
           ? { height: `${Math.max(320, keyboardViewportHeight - 72)}px` }
           : undefined
       }
-      className="flex flex-col gap-4 lg:gap-6 h-[calc(100dvh-56px-64px-32px-env(safe-area-inset-bottom))] sm:h-[calc(100dvh-56px-64px-48px-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-56px-64px)] min-[1440px]:h-[calc(100dvh-56px-80px)] min-h-[420px]"
+      className={`flex w-full min-h-0 flex-col gap-4 lg:gap-6 ${
+        keyboardViewportHeight !== null ? "shrink-0" : "flex-1"
+      }`}
     >
       {/* Polite once-per-turn completion announcement */}
       <div className="sr-only" aria-live="polite" role="status">
@@ -862,7 +864,7 @@ export function ChatWorkspace({
               </div>
             ) : null}
 
-            <div className="mx-auto w-full max-w-[640px] space-y-2">
+            <div className="mx-auto w-full max-w-[720px] space-y-2">
               {streamErrorBanner ? (
                 <InlineStatus
                   variant="error"

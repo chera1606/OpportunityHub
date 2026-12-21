@@ -609,3 +609,18 @@ class OpportunityVectorStore:
         with self._connect() as conn:
             row = conn.execute("SELECT 1").fetchone()
         return row is not None and int(row[0]) == 1
+
+    def delete_owned(self, opportunity_id: str, user_id: str) -> bool:
+        """Deletes a user-owned opportunity row; never deletes shared public catalog rows."""
+        cleaned_opp = (opportunity_id or "").strip()
+        cleaned_user = (user_id or "").strip()
+        if not cleaned_opp or not cleaned_user:
+            return False
+        ph = self._ph
+        with self._connect() as conn:
+            cur = conn.execute(
+                f"DELETE FROM {self._table} WHERE (opportunity_id = {ph} OR id = {ph}) AND owner_user_id = {ph}",
+                (cleaned_opp, cleaned_opp, cleaned_user),
+            )
+            conn.commit()
+            return bool(cur.rowcount and cur.rowcount > 0)

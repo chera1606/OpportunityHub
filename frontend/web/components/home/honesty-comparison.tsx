@@ -14,6 +14,22 @@ function readReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function XIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" stroke="var(--status-missing-fg)" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3 8.5l3.2 3L13 4.5" stroke="var(--accent)" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function HonestyComparison() {
   const prefersReducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
@@ -47,119 +63,80 @@ export function HonestyComparison() {
   const active = prefersReducedMotion || revealed;
 
   return (
-    <div
-      ref={sectionRef}
-      className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch"
-    >
-      {/* Left Panel: Editor's Redline */}
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col justify-between gap-6">
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-            <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
-              A generic AI letter
-            </span>
-            <span className="oh-stamp rounded-[6px] border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-missing-fg)]">
-              Not in your profile
-            </span>
-          </div>
-
-          <div className="grid grid-rows-2 gap-6">
-            {/* Row 1 */}
-            <div className="space-y-2 border-l-2 border-[var(--status-missing-border)] pl-3">
-              <p className="text-base leading-[26px] text-[var(--ink-secondary)]">
-                “I have{" "}
-                <span className="relative inline text-[var(--status-missing-fg)]">
-                  4 years of production Kubernetes leadership
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-0 right-0 top-1/2 h-[2px] bg-[var(--status-missing-fg)] origin-left transition-transform duration-[350ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
-                      active ? "scale-x-100" : "scale-x-0"
-                    }`}
-                  />
-                </span>{" "}
-                from prior enterprise teams.”
-              </p>
-              <span className="inline-block font-mono text-[11px] text-[var(--status-missing-fg)]">
-                Editor note: No Kubernetes role on CV
-              </span>
-            </div>
-
-            {/* Row 2 */}
-            <div className="space-y-2 border-l-2 border-[var(--status-missing-border)] pl-3">
-              <p className="text-base leading-[26px] text-[var(--ink-secondary)]">
-                “I{" "}
-                <span className="relative inline text-[var(--status-missing-fg)]">
-                  scaled microservices to 10M active users
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-0 right-0 top-1/2 h-[2px] bg-[var(--status-missing-fg)] origin-left transition-transform duration-[350ms] delay-100 ease-[cubic-bezier(0.2,0.7,0.2,1)] ${
-                      active ? "scale-x-100" : "scale-x-0"
-                    }`}
-                  />
-                </span>{" "}
-                and mentored engineers.”
-              </p>
-              <span className="inline-block font-mono text-[11px] text-[var(--status-missing-fg)]">
-                Editor note: Invented metric
-              </span>
-            </div>
-          </div>
+    <div ref={sectionRef} className="ohv-vs">
+      {/* Left: the confident guess */}
+      <div className="ohv-doc bad">
+        <span className="lab">Typical AI job tool</span>
+        <div className="ohv-guess-top">
+          <span className="gico">?</span>
+          <span className="gt">
+            The confident guess
+            <span>sounds certain · shows nothing</span>
+          </span>
         </div>
-
-        <p className="font-mono text-xs text-[var(--ink-muted)] border-t border-[var(--border)] pt-3">
-          Fabricated claims break down in the first interview.
-        </p>
+        <div className="ohv-guess-score">
+          94%
+          <small> match</small>
+        </div>
+        <div className="ohv-guess-bar">
+          <i
+            style={{
+              transform: `scaleX(${active ? 1 : 0})`,
+              transformOrigin: "left",
+              transition: "transform 0.9s cubic-bezier(0.22,1,0.36,1) 0.15s",
+            }}
+          />
+        </div>
+        <ul className="ohv-guess-list">
+          <li>
+            <XIcon />
+            <span className="del">&ldquo;5 years experience&rdquo; — invented</span>
+          </li>
+          <li>
+            <XIcon />
+            <span className="del">match score — zero evidence</span>
+          </li>
+          <li>
+            <XIcon />
+            <span className="del">auto-applies in your name</span>
+          </li>
+        </ul>
+        <div className="ohv-guess-foot">no sources · no proof · no approval</div>
       </div>
 
-      {/* Right Panel: OpportunityHub Aligned Grounded Draft */}
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col justify-between gap-6">
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-            <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--accent)] font-semibold">
-              OpportunityHub
-            </span>
-            <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-matched-fg)]">
-              Confirmed only
-            </span>
-          </div>
+      <div className="ohv-vs-x" aria-hidden="true">
+        VS
+      </div>
 
-          <div className="grid grid-rows-2 gap-6">
-            {/* Row 1 */}
-            <div className="space-y-2 border-l-2 border-[var(--status-matched-border)] pl-3">
-              <p className="text-base leading-[26px] text-[var(--ink)]">
-                “For my capstone, I built a FastAPI service that parses job
-                posts and checks deadlines.”
-              </p>
-              <span
-                className={`inline-block rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-matched-fg)] transition-opacity duration-300 ${
-                  active ? "opacity-100" : "opacity-0"
-                }`}
-              >
-                Evidence: Capstone project
-              </span>
-            </div>
-
-            {/* Row 2 */}
-            <div className="space-y-2 border-l-2 border-[var(--status-confirm-border)] pl-3">
-              <p className="text-base leading-[26px] text-[var(--ink)]">
-                “I have not used Docker in production yet, and I am ready to
-                learn it during onboarding.”
-              </p>
-              <span
-                style={{ transitionDelay: active ? "80ms" : "0ms" }}
-                className={`inline-block rounded-[6px] border border-[var(--status-confirm-border)] bg-[var(--status-confirm-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--status-confirm-fg)] transition-opacity duration-300 ${
-                  active ? "opacity-100" : "opacity-0"
-                }`}
-              >
-                Evidence: Skills checklist (bonus item)
-              </span>
-            </div>
-          </div>
+      {/* Right: grounded dossier */}
+      <div className="ohv-doc good">
+        <span className="lab">OpportunityHub</span>
+        <span className="ohv-ground-stamp">GROUNDED</span>
+        <div className="ohv-ground-verdict">
+          <span className="gv-pill">ELIGIBLE</span>
+          <span className="gv-conf">deterministic check</span>
         </div>
-
-        <p className="font-mono text-xs text-[var(--ink-muted)] border-t border-[var(--border)] pt-3">
-          Every line points back to what you told us and confirmed.
-        </p>
+        <div className="ohv-ground-quote">
+          &ldquo;Must be enrolled in a degree program&rdquo; —{" "}
+          <mark>matches</mark> BSc Computer Science, Year 3
+        </div>
+        <div className="ohv-ground-src">
+          <i>✓</i>posting.txt · requirement 2 · profile.education
+        </div>
+        <ul className="ohv-ground-list">
+          <li>
+            <CheckIcon />
+            <span>Only confirmed profile data is used</span>
+          </li>
+          <li>
+            <CheckIcon />
+            <span>Every verdict quotes the exact source sentence</span>
+          </li>
+          <li>
+            <CheckIcon />
+            <span>You approve every send — nothing happens alone</span>
+          </li>
+        </ul>
       </div>
     </div>
   );

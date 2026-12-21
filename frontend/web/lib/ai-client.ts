@@ -135,6 +135,18 @@ export async function listIndexedOpportunities(
     return requestAi(`/api/v1/opportunities${query}`, { method: "GET" }, 10000);
 }
 
+export async function deleteOwnedOpportunity(
+    opportunityId: string,
+    userId: string
+): Promise<{ deleted: boolean; opportunity_id: string }> {
+    const query = `?user_id=${encodeURIComponent(userId)}`;
+    return requestAi(
+        `/api/v1/opportunities/${encodeURIComponent(opportunityId)}${query}`,
+        { method: "DELETE" },
+        5000
+    );
+}
+
 export async function listBuiltinSources(): Promise<{ sources: BuiltinSourceInfo[] }> {
     return requestAi("/api/v1/sources", { method: "GET" }, 5000);
 }

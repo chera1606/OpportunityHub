@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 import json
 import os
@@ -429,7 +430,7 @@ def _fetch_application_page(
     url: str,
     http_client: Optional[httpx.Client] = None,
     resolver: Optional[Callable[[str], list[str]]] = None,
-    timeout: float = 12.0,
+    timeout: float = 6.0,
 ) -> tuple[str, str, str, list[str]]:
     """
     Fetches raw HTML safely (SSRF-protected) and returns
@@ -486,16 +487,32 @@ def _fetch_application_page(
             active_client.close()
 
 
+_PREP_PAGE_CACHE_TTL_SECONDS = 600.0
+_PREP_PAGE_CACHE_LOCK = threading.Lock()
+_PREP_PAGE_CACHE: dict[
+    str, tuple[float, tuple[Optional[str], str, str, list[str], Optional[str]]]
+] = {}
+
+
 def _try_fetch_url(
     url: str,
     http_client: Optional[httpx.Client],
     resolver: Optional[Callable[[str], list[str]]],
+    use_cache: Optional[bool] = None,
 ) -> tuple[Optional[str], str, str, list[str], Optional[str]]:
     """
     Validates SSRF/safety strictly (re-raising SSRF/INVALID_URL/PROMPT_INJECTION),
     while returning recoverable HTTP/JS-wall blocks as a human-readable error note.
+    Caches default production fetches for 10 minutes to speed up repeat Prepare runs.
     """
     validated = validate_public_url(url, resolver=resolver)
+    should_cache = (http_client is None and resolver is None) if use_cache is None else use_cache
+    if should_cache:
+        now = time.monotonic()
+        with _PREP_PAGE_CACHE_LOCK:
+            cached = _PREP_PAGE_CACHE.get(validated)
+            if cached is not None and (now - cached[0]) < _PREP_PAGE_CACHE_TTL_SECONDS:
+                return cached[1]
     try:
         final_url, plain, signals, links = _fetch_application_page(
             validated,
@@ -504,7 +521,11 @@ def _try_fetch_url(
         )
         if plain:
             validate_scraped_text(plain)
-        return final_url, plain, signals, links, None
+        result = (final_url, plain, signals, links, None)
+        if should_cache:
+            with _PREP_PAGE_CACHE_LOCK:
+                _PREP_PAGE_CACHE[validated] = (time.monotonic(), result)
+        return result
     except GuardrailViolation as gv:
         if gv.rule in {
             "SSRF_BLOCKED",
@@ -513,7 +534,11 @@ def _try_fetch_url(
             "INDIRECT_PROMPT_INJECTION",
         }:
             raise
-        return None, "", "", [], str(gv)
+        result = (None, "", "", [], str(gv))
+        if should_cache:
+            with _PREP_PAGE_CACHE_LOCK:
+                _PREP_PAGE_CACHE[validated] = (time.monotonic(), result)
+        return result
 
 
 def _build_preflight_from_report(
@@ -551,6 +576,7 @@ def prepare_application_pack(
     client: Optional[genai.Client] = None,
     http_client: Optional[httpx.Client] = None,
     resolver: Optional[Callable[[str], list[str]]] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> ApplicationPrepPack:
     """
     2-Step On-Demand Application Prep Agent:
@@ -584,9 +610,36 @@ def prepare_application_pack(
     discovered_apply_url: Optional[str] = None
     mailto_target: Optional[str] = None
 
-    # Step 1: Inspect Job Posting page (if source_url exists)
+    # Step 1 & 2: Inspect Job Posting and explicit Application Form in parallel when both exist
+    prefetched_app: Optional[tuple[Optional[str], str, str, list[str], Optional[str]]] = None
+    src_is_http = bool(source_url and not source_url.lower().startswith("mailto:"))
+    app_is_distinct_http = bool(
+        app_url
+        and not app_url.lower().startswith("mailto:")
+        and (not source_url or app_url.rstrip("/") != source_url.rstrip("/"))
+    )
+
     fetched_source_url: Optional[str] = None
-    if source_url:
+    if src_is_http and app_is_distinct_http:
+        with ThreadPoolExecutor(max_workers=2) as fetch_pool:
+            src_fut = fetch_pool.submit(_try_fetch_url, source_url, http_client, resolver)
+            app_fut = fetch_pool.submit(_try_fetch_url, app_url, http_client, resolver)
+            final_src, s_plain, s_signals, s_links, src_err = src_fut.result()
+            prefetched_app = app_fut.result()
+        if final_src:
+            fetched_source_url = final_src
+            job_plain = s_plain
+            job_signals = s_signals
+            notes.append(f"Step 1: Inspected job posting at {final_src}.")
+            for link in s_links:
+                if link.lower().startswith("mailto:"):
+                    mailto_target = link[7:].split("?", 1)[0].strip()
+                elif link.rstrip("/") != final_src.rstrip("/"):
+                    discovered_apply_url = link
+                    break
+        elif src_err:
+            notes.append(f"Step 1: Could not read job link directly ({src_err}).")
+    elif source_url:
         if source_url.lower().startswith("mailto:"):
             mailto_target = source_url[7:].split("?", 1)[0].strip()
             notes.append(f"Detected direct email application target ({mailto_target}).")
@@ -622,8 +675,10 @@ def prepare_application_pack(
             # Already inspected this same URL in Step 1.
             form_plain = ""
         else:
-            final_form, f_plain, f_signals, f_links, form_err = _try_fetch_url(
-                step2_target, http_client, resolver
+            final_form, f_plain, f_signals, f_links, form_err = (
+                prefetched_app
+                if prefetched_app is not None and step2_target == app_url
+                else _try_fetch_url(step2_target, http_client, resolver)
             )
             if final_form:
                 fetched_form_url = final_form
@@ -738,6 +793,7 @@ def prepare_application_pack(
             response_schema=ApplicationPrepPack,
             temperature=0.1,
         ),
+        cancel_event=cancel_event,
     )
 
     pack = ApplicationPrepPack.model_validate_json(response.text)
@@ -808,6 +864,7 @@ def iter_prepare_application_pack(
         client=client,
         http_client=http_client,
         resolver=resolver,
+        cancel_event=cancel_event,
     )
     if is_cancelled():
         return

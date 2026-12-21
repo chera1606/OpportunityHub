@@ -28,7 +28,12 @@ async function LoginGate({
   const params = await searchParams;
   const safeReturnTo = sanitizeReturnTo(params.returnTo);
 
-  const session = await getServerCookieSession();
+  let session = null;
+  try {
+    session = await getServerCookieSession();
+  } catch {
+    session = null;
+  }
   if (session?.user) {
     redirect(safeReturnTo);
   }

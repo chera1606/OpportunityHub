@@ -549,6 +549,18 @@ def list_indexed_opportunities(
     }
 
 
+@api_router.delete("/opportunities/{opportunity_id}")
+def delete_owned_opportunity(
+    opportunity_id: str,
+    user_id: str = Query(..., min_length=1),
+):
+    deleted = default_vector_store.delete_owned(opportunity_id, user_id)
+    return {
+        "deleted": deleted,
+        "opportunity_id": opportunity_id,
+    }
+
+
 @api_router.post("/prepare", response_model=ApplicationPrepPack)
 def prepare_application(request: PrepareApplicationRequest):
     try:
@@ -626,7 +638,7 @@ async def stream_extract_document_profile(
     raw_bytes = file.file.read()
     filename = file.filename or "document.pdf"
     try:
-        preflight_document_extraction(raw_bytes, filename=filename)
+        preflight_result = preflight_document_extraction(raw_bytes, filename=filename)
     except GuardrailViolation as gv:
         raise HTTPException(
             status_code=400, detail={"rule": gv.rule, "message": str(gv)}
@@ -639,6 +651,7 @@ async def stream_extract_document_profile(
             filename=filename,
             document_kind=document_kind,
             cancel_event=cancel_event,
+            preflight_result=preflight_result,
         ),
     )
 

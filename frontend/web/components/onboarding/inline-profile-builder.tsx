@@ -159,6 +159,7 @@ export function InlineProfileBuilder({
   const [uploadedDoc, setUploadedDoc] = useState<UploadedDocumentDto | null>(
     null
   );
+  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [evidences, setEvidences] = useState<ProfileEvidenceDto[]>([]);
   const [evidenceEdits, setEvidenceEdits] = useState<Record<string, string>>(
     {}
@@ -179,6 +180,7 @@ export function InlineProfileBuilder({
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg(null);
+    setSelectedFileName(file.name);
     setRecordRevealed(true);
 
     const formData = new FormData();
@@ -643,14 +645,17 @@ export function InlineProfileBuilder({
                   </div>
                 ) : null}
 
-                {docStream.steps.length > 0 && docStream.isStreaming ? (
-                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] p-3 space-y-1 text-xs">
-                    {docStream.steps.map((s) => (
-                      <div key={s.id} className="flex justify-between gap-2">
-                        <span className="truncate text-[var(--ink-secondary)]">{s.label}</span>
-                        <span className="font-mono text-[10px] text-[var(--accent)]">{s.status}</span>
-                      </div>
-                    ))}
+                {docStream.isStreaming ? (
+                  <div className="rounded-[10px] border border-[var(--status-matched-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse shrink-0" />
+                      <span className="truncate text-xs font-semibold text-[var(--ink)]">
+                        {selectedFileName || "Reading CV..."}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--accent)] shrink-0">
+                      Scanning
+                    </span>
                   </div>
                 ) : null}
               </div>
@@ -780,7 +785,11 @@ export function InlineProfileBuilder({
               <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold text-[var(--ink)] flex items-center gap-2">
-                    <span>{name.trim() || "Your record"}</span>
+                    <span>
+                      {docStream.isStreaming
+                        ? selectedFileName || "Reading your CV"
+                        : name.trim() || "Your record"}
+                    </span>
                     {docStream.isStreaming ? (
                       <span
                         aria-hidden="true"
@@ -789,23 +798,197 @@ export function InlineProfileBuilder({
                     ) : null}
                   </h2>
                   <p className="text-xs text-[var(--ink-secondary)]">
-                    Scroll inside this card to review all sections. Click EDIT on any row to change it.
+                    {docStream.isStreaming
+                      ? "Agent is extracting structured fields and page citations from your document."
+                      : "Scroll inside this card to review all sections. Click EDIT on any row to change it."}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--status-matched-fg)]">
-                    SCROLLABLE
-                  </span>
-                  <span className="rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                  {!docStream.isStreaming ? (
+                    <span className="rounded-[6px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--status-matched-fg)]">
+                      SCROLLABLE
+                    </span>
+                  ) : null}
+                  <span
+                    className={`rounded-[6px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] ${
+                      docStream.isStreaming
+                        ? "border-[var(--status-matched-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)]"
+                    }`}
+                  >
                     {docStream.isStreaming
-                      ? "READING CV..."
+                      ? "AGENT READING..."
                       : `${filledRowsCount} FIELDS READ`}
                   </span>
                 </div>
               </div>
 
-              {/* Scrollable Sectioned Ledger */}
+              {/* Body: Live Interactive Scanner while streaming, or Sectioned Ledger when ready */}
+              {docStream.isStreaming ? (
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-6 bg-[var(--canvas)]/45">
+                  <div className="grid gap-5 md:grid-cols-[170px_minmax(0,1fr)] items-start">
+                    {/* Miniature Animated Document Specimen */}
+                    <div className="relative mx-auto w-full max-w-[170px] rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] p-3.5 shadow-[var(--shadow-card)] overflow-hidden">
+                      <div className="flex items-center justify-between gap-1.5 pb-2.5 mb-2.5 border-b border-[var(--border)]">
+                        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                          PDF / DOCX
+                        </span>
+                        <span className="h-2 w-2 rounded-full bg-[var(--accent)] motion-safe:animate-pulse" />
+                      </div>
+                      <div className="space-y-2" aria-hidden="true">
+                        <div className="h-2.5 w-3/4 rounded bg-[var(--surface-subtle)]" />
+                        <div className="h-1.5 w-1/2 rounded bg-[var(--surface-muted)]" />
+                        <div className="pt-1.5 space-y-1.5">
+                          <div className="h-1.5 w-full rounded bg-[var(--surface-muted)]" />
+                          <div className="h-1.5 w-11/12 rounded bg-[var(--surface-muted)]" />
+                          <div className="h-1.5 w-4/5 rounded bg-[var(--surface-muted)]" />
+                        </div>
+                        <div className="pt-1.5 flex flex-wrap gap-1">
+                          <span className="h-3 w-10 rounded-[4px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)]" />
+                          <span className="h-3 w-12 rounded-[4px] bg-[var(--accent-soft)] border border-[var(--status-matched-border)]" />
+                          <span className="h-3 w-8 rounded-[4px] bg-[var(--surface-muted)]" />
+                        </div>
+                        <div className="pt-1.5 space-y-1.5">
+                          <div className="h-1.5 w-full rounded bg-[var(--surface-muted)]" />
+                          <div className="h-1.5 w-5/6 rounded bg-[var(--surface-muted)]" />
+                        </div>
+                      </div>
+                      {/* Sweeping laser scan bar */}
+                      <div
+                        aria-hidden="true"
+                        className="oh-scan-line pointer-events-none absolute inset-x-0 top-3 bottom-3"
+                      >
+                        <div className="h-0.5 w-full bg-[var(--accent)] shadow-[0_0_12px_2px_var(--marker-sweep)]" />
+                      </div>
+                    </div>
+
+                    {/* Live Agent Steps Timeline */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                          Agent Processing Steps
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--ink-muted)] tabular-nums">
+                          {docStream.steps.filter((s) => s.status === "done").length}/
+                          {Math.max(docStream.steps.length, 1)} done
+                        </span>
+                      </div>
+
+                      <ol className="space-y-2" aria-label="CV extraction steps">
+                        {(docStream.steps.length > 0
+                          ? docStream.steps
+                          : [
+                              {
+                                id: "init",
+                                label: "Uploading and inspecting document pages",
+                                status: "running" as const,
+                              },
+                            ]
+                        ).map((step, idx) => {
+                          const isRunning = step.status === "running";
+                          const isDone = step.status === "done";
+                          const isErr = step.status === "error";
+                          return (
+                            <li
+                              key={step.id}
+                              className={`rounded-[10px] border px-3.5 py-2.5 transition-colors ${
+                                isRunning
+                                  ? "border-[var(--status-matched-border)] bg-[var(--surface)]"
+                                  : isDone
+                                    ? "border-[var(--border)] bg-[var(--surface)]/80"
+                                    : isErr
+                                      ? "border-[var(--status-missing-border)] bg-[var(--status-missing-bg)]"
+                                      : "border-[var(--border)] bg-[var(--surface-muted)]/60"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2.5">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {isRunning ? (
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-4 w-4 shrink-0 rounded-full border-2 border-[var(--status-matched-border)] border-t-[var(--accent)] animate-spin"
+                                    />
+                                  ) : isDone ? (
+                                    <span
+                                      aria-hidden="true"
+                                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--status-matched-bg)] border border-[var(--status-matched-border)] text-[10px] font-bold text-[var(--status-matched-fg)]"
+                                    >
+                                      ✓
+                                    </span>
+                                  ) : (
+                                    <span
+                                      aria-hidden="true"
+                                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--status-missing-bg)] border border-[var(--status-missing-border)] text-[10px] font-bold text-[var(--status-missing-fg)]"
+                                    >
+                                      !
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`text-xs truncate ${
+                                      isRunning
+                                        ? "font-semibold text-[var(--ink)]"
+                                        : "font-medium text-[var(--ink-secondary)]"
+                                    }`}
+                                  >
+                                    {step.label}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[10px] text-[var(--ink-muted)] tabular-nums shrink-0">
+                                  {"durationMs" in step && step.durationMs
+                                    ? `${(step.durationMs / 1000).toFixed(1)}s`
+                                    : isRunning
+                                      ? `Step ${idx + 1}`
+                                      : "Done"}
+                                </span>
+                              </div>
+                              {"detail" in step && step.detail ? (
+                                <p className="mt-1 pl-6 text-[11px] text-[var(--ink-muted)] leading-snug">
+                                  {step.detail}
+                                </p>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  </div>
+
+                  {/* Sections Being Unlocked Preview */}
+                  <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2.5">
+                    <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                      Building verified record sections
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {["Identity", "Education", "Skills", "Experience", "Projects"].map(
+                        (sec, i) => {
+                          const lit = docStream.steps.length > i;
+                          return (
+                            <span
+                              key={sec}
+                              className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] transition-colors ${
+                                lit
+                                  ? "border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
+                                  : "border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-muted)]"
+                              }`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  lit
+                                    ? "bg-[var(--accent)]"
+                                    : "bg-[var(--border-strong)]"
+                                }`}
+                              />
+                              {sec}
+                            </span>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+              /* Scrollable Sectioned Ledger */
               <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border)]">
                 {sections.map((sectionName) => {
                   const sectionRows = rows.filter(
@@ -958,35 +1141,34 @@ export function InlineProfileBuilder({
                   );
                 })}
               </div>
+              )}
             </div>
+
+            {/* Right-aligned Confirm Bar directly under extracted record */}
+            <footer className="shrink-0 pt-1 flex flex-wrap items-center justify-between gap-3">
+              <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                {docStream.isStreaming
+                  ? "Extracting fields — confirm unlocks when scanning finishes"
+                  : hasMinimumInfo
+                    ? "Clear a field to leave it out · Edits save on confirm"
+                    : "Required: add a target role, skill, or CV to search jobs"}
+              </span>
+              <Button
+                variant="primary"
+                size="md"
+                disabled={saving || docStream.isStreaming}
+                onClick={() => void handleConfirmAll()}
+                className="min-h-[44px] sm:min-h-[40px] ml-auto"
+              >
+                {saving
+                  ? "Confirming..."
+                  : `Confirm all ${filledRowsCount} fields →`}
+              </Button>
+            </footer>
           </div>
         </main>
         ) : null}
       </div>
-
-      {/* Aligned Bottom Confirm Bar (shown once record is revealed) */}
-      {recordRevealed ? (
-      <footer className="pt-1 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant="primary"
-            size="md"
-            disabled={saving || docStream.isStreaming}
-            onClick={() => void handleConfirmAll()}
-            className="min-h-[44px] sm:min-h-[40px]"
-          >
-            {saving
-              ? "Confirming..."
-              : `Confirm all ${filledRowsCount} fields →`}
-          </Button>
-          <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-            {hasMinimumInfo
-              ? "Clear a field to leave it out · Edits save on confirm"
-              : "Required: add a target role, skill, or CV to search jobs"}
-          </span>
-        </div>
-      </footer>
-      ) : null}
       </div>
     </div>
   );

@@ -292,30 +292,37 @@ export function WelcomeAnimatic({
     if (!shouldShow) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        updateOnboardingState(userId, {
-          welcomeSeen: true,
-          welcomeSkipped: true,
-        });
-        setReplayed(false);
-        onDone?.();
+        setPlaying(false);
+        setStep("builder");
+        return;
+      }
+      if (
+        (e.code === "Space" || e.key === " ") &&
+        effectiveStep === "intro" &&
+        !reducedMotion
+      ) {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (
+          tag === "button" ||
+          tag === "a" ||
+          tag === "input" ||
+          tag === "textarea" ||
+          tag === "select"
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setPlaying((p) => !p);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [shouldShow, userId, onDone]);
+  }, [shouldShow, effectiveStep, reducedMotion]);
 
   if (!shouldShow) return null;
 
-  function handleSkip() {
-    updateOnboardingState(userId, {
-      welcomeSeen: true,
-      welcomeSkipped: true,
-    });
-    setReplayed(false);
-    onDone?.();
-  }
-
   function handleStartProfile() {
+    updateOnboardingState(userId, { welcomeSeen: true });
     setPlaying(false);
     setStep("builder");
   }
@@ -341,7 +348,14 @@ export function WelcomeAnimatic({
         <InlineProfileBuilder
           profile={profile}
           onBackToIntro={() => setStep("intro")}
-          onSkip={handleSkip}
+          onSkip={() => {
+            updateOnboardingState(userId, {
+              welcomeSeen: true,
+              welcomeSkipped: true,
+            });
+            setReplayed(false);
+            onDone?.();
+          }}
           onComplete={handleCompleteBuilder}
         />
       </div>
@@ -379,11 +393,19 @@ export function WelcomeAnimatic({
       role="dialog"
       aria-modal="true"
       aria-label="Welcome to OpportunityHub"
+      onClick={(e) => {
+        if (reducedMotion || effectiveStep !== "intro") return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("button, a, input, textarea, select, [role='tab']")) {
+          return;
+        }
+        setPlaying((p) => !p);
+      }}
       className="fixed inset-0 z-50 overflow-y-auto bg-[var(--ink-panel)] text-[var(--ink-panel-fg)]"
     >
       <div className="min-h-full max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10 flex flex-col justify-between gap-8">
-        {/* Top Bar (No app nav) */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Top Bar (Brand only — controls live at the bottom) */}
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--ink-panel-fg)] text-xs font-bold text-[var(--ink-panel)]">
               OH
@@ -391,28 +413,6 @@ export function WelcomeAnimatic({
             <span className="text-sm font-semibold tracking-tight text-[var(--ink-panel-fg)]">
               OpportunityHub
             </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="tabular-mono text-xs text-[var(--ink-panel-muted)]">
-              {formatTimecode(activeIndex)}
-            </span>
-            {!reducedMotion ? (
-              <button
-                type="button"
-                onClick={() => setPlaying((p) => !p)}
-                className="min-h-[36px] rounded-[6px] border border-[var(--ink-panel-frame)] px-3 text-xs text-[var(--ink-panel-muted)] hover:text-[var(--ink-panel-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-fg)]"
-              >
-                {playing ? "Pause" : "Play"}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={handleSkip}
-              className="min-h-[36px] rounded-[6px] px-3 text-xs font-medium text-[var(--ink-panel-muted)] hover:text-[var(--ink-panel-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink-panel-fg)]"
-            >
-              Skip tour
-            </button>
           </div>
         </div>
 
@@ -516,14 +516,29 @@ export function WelcomeAnimatic({
               <p className="text-xs text-[var(--ink-muted)]">
                 Next: upload your CV or build your profile in ~30 seconds.
               </p>
-              <Button
-                variant="primary"
-                size="md"
-                onClick={handleStartProfile}
-                className="min-h-[44px] sm:min-h-[40px]"
-              >
-                Build my profile →
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="tabular-mono text-xs text-[var(--ink-muted)] mr-1">
+                  {formatTimecode(activeIndex)}
+                </span>
+                {!reducedMotion ? (
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    onClick={() => setPlaying((p) => !p)}
+                    className="min-h-[44px] sm:min-h-[40px]"
+                  >
+                    {playing ? "Pause" : "Play"}
+                  </Button>
+                ) : null}
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={handleStartProfile}
+                  className="min-h-[44px] sm:min-h-[40px]"
+                >
+                  Skip →
+                </Button>
+              </div>
             </div>
           </div>
         </div>

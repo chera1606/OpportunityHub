@@ -52,6 +52,10 @@ class ChatRequest(BaseModel):
         default=None,
         description="Optional saved pipeline items + eligibility snapshots for advisor context"
     )
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Authenticated user ID for tenant-scoped opportunity search"
+    )
 
 
 class ChatResponse(BaseModel):

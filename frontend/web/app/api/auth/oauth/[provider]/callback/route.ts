@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { setSessionCookie } from "@/lib/auth/cookies";
 import {
   completeSocialOAuthCallback,
   OAuthFlowError,
   parseSocialProvider,
   SOCIAL_OAUTH_STATE_COOKIE,
 } from "@/lib/auth/oauth-service";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session";
 
 type RouteContext = {
   params: Promise<{ provider: string }>;
@@ -55,16 +55,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
     });
 
     const response = NextResponse.redirect(new URL(result.returnTo, request.url));
-    response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    response.headers.set("Pragma", "no-cache");
     response.cookies.delete(SOCIAL_OAUTH_STATE_COOKIE);
-    response.cookies.set(SESSION_COOKIE_NAME, result.token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      expires: result.expiresAt,
-    });
+    setSessionCookie(response, result.token, result.expiresAt, request);
     return response;
   } catch (error) {
     if (error instanceof OAuthFlowError) {

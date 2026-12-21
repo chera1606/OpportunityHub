@@ -68,7 +68,7 @@ export function ChatMessageItem({
   if (role === "user") {
     return (
       <div className="flex justify-end min-w-0">
-        <div className="group max-w-[85%] min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--ink)] wrap-anywhere">
+        <div className="group max-w-[80%] sm:max-w-[70%] min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--ink)] wrap-anywhere">
           <p className="whitespace-pre-wrap leading-[1.6] text-pretty">{content}</p>
           <div className="mt-2 flex justify-end text-[10px] tabular-mono text-[var(--ink-muted)]">
             {timestamp}

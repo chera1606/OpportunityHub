@@ -89,9 +89,13 @@ export default async function DashboardPage() {
 
   const nowMs = getCurrentEpochMs();
   const seenIds = new Set<string>();
+  const dismissedIds = new Set(overrides.dismissedOpportunityIds);
   const initialItems = recentSnapshots
     .filter((snap) => {
       if ((snap.sourceName ?? "").trim().toLowerCase() === "catalog") {
+        return false;
+      }
+      if (dismissedIds.has(snap.opportunityId)) {
         return false;
       }
       if (seenIds.has(snap.opportunityId)) return false;
@@ -160,6 +164,7 @@ export default async function DashboardPage() {
         initialSavedByKey={savedByKey}
         sources={sources}
         initialOverrideIds={overrides.activeOpportunityIds}
+        initialDismissedIds={overrides.dismissedOpportunityIds}
         initialItems={initialItems}
         savedSummary={savedSummary}
         initialDeadlines={upcomingDeadlines}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { shouldUseSecureCookie } from "@/lib/auth/cookies";
 import {
   createSocialAuthorizationSession,
   parseSocialProvider,
@@ -27,10 +28,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
     response.cookies.set(SOCIAL_OAUTH_STATE_COOKIE, cookieValue, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookie(request),
       path: "/",
       expires: expiresAt,
     });
+    response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
     return response;
   } catch (error) {
     return errorResponse(error);

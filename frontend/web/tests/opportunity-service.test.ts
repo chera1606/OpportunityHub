@@ -648,6 +648,68 @@ describe("opportunity-service", () => {
     expect(active.events).toHaveLength(3);
   });
 
+  it("tracks dismissed and restored opportunities independently from show-anyway overrides", async () => {
+    mockPrisma.eligibilityOverrideEvent.create.mockResolvedValue({
+      id: "ov_dismiss",
+      userId: "user_1",
+      opportunityId: "opp_hide",
+      title: "Unwanted Role",
+      organization: "CoX",
+      originalOutcome: "ELIGIBLE",
+      action: "DISMISS",
+      reason: "User removed opportunity from list.",
+      createdAt: new Date("2026-12-06T12:00:00.000Z"),
+    });
+
+    const dismissed = await recordEligibilityOverride("user_1", {
+      opportunityId: "opp_hide",
+      title: "Unwanted Role",
+      organization: "CoX",
+      action: "DISMISS",
+    });
+    expect(dismissed.action).toBe("DISMISS");
+    expect(dismissed.originalOutcome).toBe("ELIGIBLE");
+
+    mockPrisma.eligibilityOverrideEvent.findMany.mockResolvedValue([
+      {
+        id: "ov_4",
+        userId: "user_1",
+        opportunityId: "opp_restored",
+        title: "Restored Role",
+        organization: "CoY",
+        originalOutcome: "DISMISSED",
+        action: "RESTORE",
+        reason: "",
+        createdAt: new Date("2026-12-06T12:05:00.000Z"),
+      },
+      {
+        id: "ov_3",
+        userId: "user_1",
+        opportunityId: "opp_restored",
+        title: "Restored Role",
+        organization: "CoY",
+        originalOutcome: "DISMISSED",
+        action: "DISMISS",
+        reason: "",
+        createdAt: new Date("2026-12-06T12:00:00.000Z"),
+      },
+      {
+        id: "ov_2",
+        userId: "user_1",
+        opportunityId: "opp_hide",
+        title: "Unwanted Role",
+        organization: "CoX",
+        originalOutcome: "DISMISSED",
+        action: "DISMISS",
+        reason: "",
+        createdAt: new Date("2026-12-06T12:01:00.000Z"),
+      },
+    ]);
+
+    const state = await listActiveOverrides("user_1");
+    expect(state.dismissedOpportunityIds).toEqual(["opp_hide"]);
+  });
+
   it("forwards latest saved EligibilityAssessmentRecord snapshot to Application Prep and handles invalid JSON safely", async () => {
     mockPrisma.savedOpportunity.findFirst.mockResolvedValue({
       id: "saved_1",
