@@ -91,7 +91,7 @@ function readThemeSnapshot(): "light" | "dark" {
 
 function readNavLayoutSnapshot(): "top" | "sidebar" {
   if (typeof window === "undefined") return "top";
-  return window.localStorage.getItem(NAV_LAYOUT_KEY) === "sidebar"
+  return window.sessionStorage.getItem(NAV_LAYOUT_KEY) === "sidebar"
     ? "sidebar"
     : "top";
 }
@@ -345,7 +345,7 @@ export function AppNav({
 
   const toggleSidebarLayout = useCallback(() => {
     const next = readNavLayoutSnapshot() === "sidebar" ? "top" : "sidebar";
-    window.localStorage.setItem(NAV_LAYOUT_KEY, next);
+    window.sessionStorage.setItem(NAV_LAYOUT_KEY, next);
     window.dispatchEvent(new Event(PREF_EVENT));
   }, []);
 
@@ -410,8 +410,8 @@ export function AppNav({
           {/* Left: Brand */}
           <div className="flex items-center gap-2.5 shrink-0 min-w-0">
             <Link
-              href="/dashboard"
-              title="OpportunityHub — Discover"
+              href="/"
+              title="OpportunityHub — Home"
               className="flex items-center gap-2 shrink-0 rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent)] text-xs font-bold tracking-tight text-[var(--accent-fg)]">
@@ -830,9 +830,15 @@ export function AppNav({
         {navLayout === "sidebar" ? (
           <aside
             aria-label="Sidebar navigation"
-            className="hidden md:flex md:w-56 md:flex-col md:justify-between md:shrink-0 border-r border-[var(--border)] bg-[var(--surface)] p-3"
+            className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-60 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] md:flex lg:w-64"
           >
-            <nav aria-label="Sidebar primary navigation" className="space-y-1">
+            <nav
+              aria-label="Sidebar primary navigation"
+              className="flex-1 space-y-1 overflow-y-auto p-3 [scrollbar-width:thin]"
+            >
+              <p className="px-3 pb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                Workspace
+              </p>
               {PRIMARY_NAV_ITEMS.map((item) => {
                 const active = isRouteActive(pathname, item.href);
                 const badge = getNavBadge(item.key, {
@@ -845,10 +851,10 @@ export function AppNav({
                     key={item.href}
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex items-center justify-between gap-2 rounded-[8px] px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    className={`flex items-center justify-between gap-2 rounded-[10px] px-3 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       active
-                        ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--status-matched-border)] font-semibold"
-                        : "border border-transparent text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+                        ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                        : "text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -871,21 +877,22 @@ export function AppNav({
               })}
             </nav>
 
-            <div className="border-t border-[var(--border)] pt-3 space-y-1">
+            <div className="shrink-0 space-y-1 border-t border-[var(--border)] p-3">
               <Link
                 href="/profile"
-                className={`flex items-center gap-2 rounded-[8px] px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                className={`flex items-center gap-2.5 rounded-[10px] px-3 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   pathname === "/profile"
                     ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
                     : "text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
                 }`}
               >
+                <NavIcon name="profile" />
                 <span>Profile &amp; Verification</span>
               </Link>
               <button
                 type="button"
                 onClick={toggleSidebarLayout}
-                className="w-full text-left rounded-[8px] px-3 py-2 text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors"
+                className="w-full rounded-[10px] px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Use top bar
               </button>
@@ -893,8 +900,8 @@ export function AppNav({
           </aside>
         ) : null}
 
-        <main id="workspace-main" className="flex-1 min-w-0">
-          <div className="max-w-[1440px] mx-auto w-full px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 sm:pb-8 lg:p-8 min-[1440px]:p-10">
+        <main id="workspace-main" className="flex flex-1 min-w-0 flex-col">
+          <div className="flex min-h-0 w-full max-w-[1440px] mx-auto flex-1 flex-col px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 sm:pb-8 lg:p-8 min-[1440px]:p-10">
             {children}
           </div>
         </main>
