@@ -63,15 +63,23 @@ describe("home-demo-data", () => {
     expect(computeScrollProgress(100, 0)).toBe(1);
   });
 
-  it("defines 14 seeded scatter fragments, 6 sorted rows, 5 beats, and 6 FAQs", () => {
+  it("defines 14 seeded scatter fragments, 6 sorted rows, 7 beats, and 6 FAQs", () => {
     expect(SCATTER_FRAGMENTS.length).toBe(14);
     for (const frag of SCATTER_FRAGMENTS) {
       expect(frag.seedRotate).toBeGreaterThanOrEqual(-6);
       expect(frag.seedRotate).toBeLessThanOrEqual(6);
     }
     expect(SORTED_OPPORTUNITY_ROWS.length).toBe(6);
-    expect(STORY_BEATS.map((b) => b.letter)).toEqual(["A", "B", "C", "D", "E"]);
-    expect(STORY_BEATS[4].comingSoon).toBe(true);
+    expect(STORY_BEATS.map((b) => b.letter)).toEqual([
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+    ]);
+    expect(STORY_BEATS[5].comingSoon).toBeUndefined();
     expect(FAQ_ITEMS.length).toBe(6);
   });
 });
