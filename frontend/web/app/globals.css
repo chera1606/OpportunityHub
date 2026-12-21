@@ -2788,3 +2788,23 @@ body {
 [data-low-data="true"] .oh-scan-line {
   animation: none !important;
 }
+
+/* Live run radar (search stage) */
+@keyframes lr-sweep {
+  to { transform: rotate(360deg); }
+}
+@keyframes lr-ping {
+  0% { transform: scale(0.55); opacity: 0.9; }
+  80% { opacity: 0.15; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+.lr-sweep { animation: lr-sweep 2.4s linear infinite; }
+.lr-ping { animation: lr-ping 2.6s ease-out infinite; }
+.lr-ping-2 { animation-delay: 1.3s; }
+@media (prefers-reduced-motion: reduce) {
+  .lr-sweep, .lr-ping { animation: none !important; }
+}
+[data-low-data="true"] .lr-sweep,
+[data-low-data="true"] .lr-ping {
+  animation: none !important;
+}
