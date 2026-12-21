@@ -294,11 +294,30 @@ export function WelcomeAnimatic({
       if (e.key === "Escape") {
         setPlaying(false);
         setStep("builder");
+        return;
+      }
+      if (
+        (e.code === "Space" || e.key === " ") &&
+        effectiveStep === "intro" &&
+        !reducedMotion
+      ) {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (
+          tag === "button" ||
+          tag === "a" ||
+          tag === "input" ||
+          tag === "textarea" ||
+          tag === "select"
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setPlaying((p) => !p);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [shouldShow]);
+  }, [shouldShow, effectiveStep, reducedMotion]);
 
   if (!shouldShow) return null;
 
@@ -374,6 +393,14 @@ export function WelcomeAnimatic({
       role="dialog"
       aria-modal="true"
       aria-label="Welcome to OpportunityHub"
+      onClick={(e) => {
+        if (reducedMotion || effectiveStep !== "intro") return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("button, a, input, textarea, select, [role='tab']")) {
+          return;
+        }
+        setPlaying((p) => !p);
+      }}
       className="fixed inset-0 z-50 overflow-y-auto bg-[var(--ink-panel)] text-[var(--ink-panel-fg)]"
     >
       <div className="min-h-full max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10 flex flex-col justify-between gap-8">
