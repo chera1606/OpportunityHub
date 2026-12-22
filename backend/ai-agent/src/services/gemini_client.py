@@ -247,12 +247,32 @@ def is_transient_gemini_error(exc: BaseException) -> bool:
 
 
 def is_model_unavailable_error(exc: BaseException) -> bool:
-    """Returns True when a specific model ID is retired/not found (404), so we can try the next fallback."""
+    """
+    Returns True when a model or provider rejects access (401/402/403/404, missing
+    subscription, billing/credits, or retired model), so we immediately fail over
+    to the next configured model/provider without surfacing the raw error on try 1.
+    """
     status_code = extract_error_status_code(exc)
-    if status_code == 404:
+    if status_code in {401, 402, 403, 404}:
         return True
     msg = str(exc).lower()
-    return "404" in msg and ("not_found" in msg or "no longer available" in msg)
+    if any(
+        marker in msg
+        for marker in (
+            "subscription",
+            "payment required",
+            "billing",
+            "insufficient credits",
+            "insufficient_quota",
+            "access this api",
+            "unauthorized",
+            "invalid api key",
+            "model_not_found",
+            "no longer available",
+        )
+    ):
+        return True
+    return "404" in msg and "not_found" in msg
 
 
 def _compute_backoff_seconds(attempt_index: int, policy: RetryPolicy) -> float:
@@ -374,12 +394,22 @@ def _execute_with_retry_and_fallback(
                     last_transient_exc = exc
                     model_failed_permanently = True
                     logger.warning(
-                        "Model=%s is unavailable (404); skipping retries for this model.",
+                        "Model=%s is unavailable (%s); skipping retries and failing over.",
                         current_model,
+                        extract_error_status_code(exc) or exc,
                     )
                     break
 
                 if not is_transient_gemini_error(exc):
+                    if model_idx < len(models_to_try) - 1:
+                        last_transient_exc = exc
+                        model_failed_permanently = True
+                        logger.warning(
+                            "Non-transient error on model=%s (%s); failing over to next available model.",
+                            current_model,
+                            extract_error_status_code(exc) or exc,
+                        )
+                        break
                     raise
 
                 last_transient_exc = exc
