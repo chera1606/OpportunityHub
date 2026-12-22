@@ -495,6 +495,13 @@ export interface ExtractedRepoProject {
     topics: string[];
 }
 
+export interface SourceProfileBreakdown {
+    headline?: string | null;
+    summary: string;
+    skills: string[];
+    highlights: string[];
+}
+
 export interface ProfileLinksAnalysisResult {
     github_username?: string | null;
     github_analyzed: boolean;
@@ -506,4 +513,6 @@ export interface ProfileLinksAnalysisResult {
     strengths: string[];
     gaps_and_suggestions: string[];
     warnings: string[];
+    github_breakdown?: SourceProfileBreakdown | null;
+    linkedin_breakdown?: SourceProfileBreakdown | null;
 }

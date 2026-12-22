@@ -302,7 +302,7 @@ export function ProfileWorkspace({
     setToastMsg("Copied profile readiness summary to clipboard.");
   }
 
-  const welcomeMode = firstRun || searchParams.get("welcome") === "1";
+  const welcomeMode = searchParams.get("welcome") === "1";
   const classicOverride = searchParams.get("classic") === "1";
 
   if (welcomeMode && !classicOverride) {
