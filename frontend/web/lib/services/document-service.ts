@@ -1139,6 +1139,243 @@ export async function deleteDocumentForUser(
   await safeDeleteFile(existing.storagePath);
 }
 
+function applyEvidenceMutationToProfileDraft(params: {
+  category: string;
+  nextVal: unknown;
+  documentId: string | null;
+  nowIso: string;
+  workingProfile: CandidateProfileDto;
+  nextFieldMetadata: Record<string, ProfileFieldMetadata>;
+  profileUpdateData: Record<string, unknown>;
+}) {
+  const {
+    category,
+    nextVal,
+    documentId,
+    nowIso,
+    workingProfile,
+    nextFieldMetadata,
+    profileUpdateData,
+  } = params;
+
+  const setConfirmedMeta = (fieldKey: string) => {
+    const prev = nextFieldMetadata[fieldKey];
+    // NEVER set verifiedAt on student confirmation — verifiedAt is strictly reserved for independent verification
+    nextFieldMetadata[fieldKey] = {
+      verification_status: "user_confirmed",
+      updated_at: nowIso,
+      confirmed_at: nowIso,
+      verified_at: null,
+      verification_method: null,
+      verifier: null,
+      source_document_id: documentId ?? null,
+      ...(prev?.freshness_days !== undefined
+        ? { freshness_days: prev.freshness_days }
+        : {}),
+    };
+  };
+
+  switch (category) {
+    case "graduation_year": {
+      const obj = nextVal as { graduationYear?: unknown };
+      const yr = Number(obj?.graduationYear);
+      if (!Number.isInteger(yr) || yr < 1990 || yr > 2040) {
+        throw new ServiceError(
+          400,
+          "graduationYear must be an integer between 1990 and 2040.",
+          "VALIDATION_ERROR"
+        );
+      }
+      workingProfile.graduationYear = yr;
+      profileUpdateData.graduationYear = yr;
+      setConfirmedMeta("graduation_year");
+      break;
+    }
+    case "education_level": {
+      const obj = nextVal as { educationLevel?: unknown };
+      const level = String(obj?.educationLevel ?? "").trim();
+      if (!level) {
+        throw new ServiceError(
+          400,
+          "educationLevel cannot be empty.",
+          "VALIDATION_ERROR"
+        );
+      }
+      workingProfile.educationLevel = level;
+      profileUpdateData.educationLevel = level;
+      setConfirmedMeta("education_level");
+      break;
+    }
+    case "target_role": {
+      const obj = nextVal as { targetRole?: unknown };
+      const role = String(obj?.targetRole ?? "").trim();
+      workingProfile.targetRole = role;
+      profileUpdateData.targetRole = role;
+      setConfirmedMeta("target_role");
+      break;
+    }
+    case "location": {
+      const obj = nextVal as { location?: unknown };
+      const loc = String(obj?.location ?? "").trim().slice(0, 120);
+      workingProfile.location = loc;
+      profileUpdateData.location = loc;
+      setConfirmedMeta("location");
+      break;
+    }
+    case "skill": {
+      const obj = nextVal as { name?: unknown };
+      const skillName =
+        typeof nextVal === "string"
+          ? nextVal.trim()
+          : String(obj?.name ?? "").trim();
+      if (!skillName) {
+        throw new ServiceError(400, "Skill name cannot be empty.", "VALIDATION_ERROR");
+      }
+      const nextSkills = normalizeStringList([...workingProfile.skills, skillName], "skills");
+      workingProfile.skills = nextSkills;
+      profileUpdateData.skillsJson = JSON.stringify(nextSkills);
+      setConfirmedMeta("skills");
+      break;
+    }
+    case "language": {
+      const rec = nextVal as LanguageRecord;
+      const langName = String(rec?.language ?? "").trim();
+      if (!langName) {
+        throw new ServiceError(400, "Language cannot be empty.", "VALIDATION_ERROR");
+      }
+      const nextLangs = normalizeStringList([...workingProfile.languages, langName], "languages");
+      workingProfile.languages = nextLangs;
+      profileUpdateData.languagesJson = JSON.stringify(nextLangs);
+      setConfirmedMeta("languages");
+      break;
+    }
+    case "certification": {
+      const obj = nextVal as { name?: unknown };
+      const certName =
+        typeof nextVal === "string"
+          ? nextVal.trim()
+          : String(obj?.name ?? "").trim();
+      if (!certName) {
+        throw new ServiceError(
+          400,
+          "Certification name cannot be empty.",
+          "VALIDATION_ERROR"
+        );
+      }
+      const nextCerts = normalizeStringList(
+        [...workingProfile.certifications, certName],
+        "certifications"
+      );
+      workingProfile.certifications = nextCerts;
+      profileUpdateData.certificationsJson = JSON.stringify(nextCerts);
+      setConfirmedMeta("certifications");
+      break;
+    }
+    case "achievement": {
+      const obj = nextVal as { description?: unknown };
+      const achText =
+        typeof nextVal === "string"
+          ? nextVal.trim()
+          : String(obj?.description ?? "").trim();
+      if (!achText) {
+        throw new ServiceError(
+          400,
+          "Achievement text cannot be empty.",
+          "VALIDATION_ERROR"
+        );
+      }
+      const nextAch = normalizeStringList(
+        [...workingProfile.achievements, achText],
+        "achievements"
+      );
+      workingProfile.achievements = nextAch;
+      profileUpdateData.achievementRecordsJson = JSON.stringify(nextAch);
+      setConfirmedMeta("achievements");
+      break;
+    }
+    case "education": {
+      const edu = nextVal as EducationRecord;
+      if (!edu || typeof edu.institution !== "string" || !edu.institution.trim()) {
+        throw new ServiceError(
+          400,
+          "Education institution is required.",
+          "VALIDATION_ERROR"
+        );
+      }
+      const key = `${edu.institution.trim().toLowerCase()}::${(edu.degree ?? "").trim().toLowerCase()}`;
+      const filtered = workingProfile.educationRecords.filter(
+        (item) =>
+          `${item.institution.trim().toLowerCase()}::${(item.degree ?? "").trim().toLowerCase()}` !==
+          key
+      );
+      const nextEdu = [...filtered, edu];
+      workingProfile.educationRecords = nextEdu;
+      profileUpdateData.educationRecordsJson = JSON.stringify(nextEdu);
+      if (edu.graduation_year && Number.isInteger(edu.graduation_year)) {
+        workingProfile.graduationYear = edu.graduation_year;
+        profileUpdateData.graduationYear = edu.graduation_year;
+        setConfirmedMeta("graduation_year");
+      }
+      setConfirmedMeta("education_level");
+      break;
+    }
+    case "experience": {
+      const exp = nextVal as ExperienceRecord;
+      if (
+        !exp ||
+        typeof exp.role !== "string" ||
+        !exp.role.trim() ||
+        typeof exp.organization !== "string" ||
+        !exp.organization.trim()
+      ) {
+        throw new ServiceError(
+          400,
+          "Experience role and organization are required.",
+          "VALIDATION_ERROR"
+        );
+      }
+      const key = `${exp.role.trim().toLowerCase()}::${exp.organization.trim().toLowerCase()}::${exp.start_date ?? ""}`;
+      const filtered = workingProfile.experienceRecords.filter(
+        (item) =>
+          `${item.role.trim().toLowerCase()}::${item.organization.trim().toLowerCase()}::${item.start_date ?? ""}` !==
+          key
+      );
+      const nextExp = [...filtered, exp];
+      workingProfile.experienceRecords = nextExp;
+      profileUpdateData.experienceRecordsJson = JSON.stringify(nextExp);
+      const computedYears = computeExperienceYearsFromRecords(nextExp);
+      if (computedYears > 0 || workingProfile.experienceYears === null) {
+        workingProfile.experienceYears = computedYears;
+        profileUpdateData.experienceYears = computedYears;
+      }
+      setConfirmedMeta("experience_years");
+      break;
+    }
+    case "project": {
+      const proj = nextVal as ProjectRecord;
+      if (!proj || typeof proj.name !== "string" || !proj.name.trim()) {
+        throw new ServiceError(400, "Project name is required.", "VALIDATION_ERROR");
+      }
+      const key = proj.name.trim().toLowerCase();
+      const filtered = workingProfile.projectRecords.filter(
+        (item) => item.name.trim().toLowerCase() !== key
+      );
+      const nextProj = [...filtered, proj];
+      workingProfile.projectRecords = nextProj;
+      profileUpdateData.projectRecordsJson = JSON.stringify(nextProj);
+      // Explicitly does NOT increment profileUpdateData.experienceYears
+      setConfirmedMeta("project_records");
+      break;
+    }
+    default:
+      throw new ServiceError(
+        400,
+        `Unsupported evidence category '${category}'.`,
+        "VALIDATION_ERROR"
+      );
+  }
+}
+
 export async function reviewProfileEvidence(
   userId: string,
   evidenceId: string,
@@ -1186,6 +1423,16 @@ export async function reviewProfileEvidence(
   }
 
   const profile = await getProfileForUser(userId);
+  const workingProfile: CandidateProfileDto = {
+    ...profile,
+    skills: [...profile.skills],
+    languages: [...profile.languages],
+    certifications: [...profile.certifications],
+    achievements: [...profile.achievements],
+    educationRecords: [...profile.educationRecords],
+    experienceRecords: [...profile.experienceRecords],
+    projectRecords: [...profile.projectRecords],
+  };
   const now = new Date();
   const nowIso = now.toISOString();
 
@@ -1207,212 +1454,17 @@ export async function reviewProfileEvidence(
   const nextFieldMetadata: Record<string, ProfileFieldMetadata> = {
     ...profile.fieldMetadata,
   };
-
-  const setConfirmedMeta = (fieldKey: string) => {
-    const prev = nextFieldMetadata[fieldKey];
-    // NEVER set verifiedAt on student confirmation — verifiedAt is strictly reserved for independent verification
-    nextFieldMetadata[fieldKey] = {
-      verification_status: "user_confirmed",
-      updated_at: nowIso,
-      confirmed_at: nowIso,
-      verified_at: null,
-      verification_method: null,
-      verifier: null,
-      source_document_id: existing.documentId ?? null,
-      ...(prev?.freshness_days !== undefined
-        ? { freshness_days: prev.freshness_days }
-        : {}),
-    };
-  };
-
   const profileUpdateData: Record<string, unknown> = {};
 
-  switch (existing.category) {
-    case "graduation_year": {
-      const obj = nextVal as { graduationYear?: unknown };
-      const yr = Number(obj?.graduationYear);
-      if (!Number.isInteger(yr) || yr < 1990 || yr > 2040) {
-        throw new ServiceError(
-          400,
-          "graduationYear must be an integer between 1990 and 2040.",
-          "VALIDATION_ERROR"
-        );
-      }
-      profileUpdateData.graduationYear = yr;
-      setConfirmedMeta("graduation_year");
-      break;
-    }
-    case "education_level": {
-      const obj = nextVal as { educationLevel?: unknown };
-      const level = String(obj?.educationLevel ?? "").trim();
-      if (!level) {
-        throw new ServiceError(
-          400,
-          "educationLevel cannot be empty.",
-          "VALIDATION_ERROR"
-        );
-      }
-      profileUpdateData.educationLevel = level;
-      setConfirmedMeta("education_level");
-      break;
-    }
-    case "target_role": {
-      const obj = nextVal as { targetRole?: unknown };
-      profileUpdateData.targetRole = String(obj?.targetRole ?? "").trim();
-      setConfirmedMeta("target_role");
-      break;
-    }
-    case "location": {
-      const obj = nextVal as { location?: unknown };
-      profileUpdateData.location = String(obj?.location ?? "")
-        .trim()
-        .slice(0, 120);
-      setConfirmedMeta("location");
-      break;
-    }
-    case "skill": {
-      const obj = nextVal as { name?: unknown };
-      const skillName =
-        typeof nextVal === "string"
-          ? nextVal.trim()
-          : String(obj?.name ?? "").trim();
-      if (!skillName) {
-        throw new ServiceError(400, "Skill name cannot be empty.", "VALIDATION_ERROR");
-      }
-      const nextSkills = normalizeStringList([...profile.skills, skillName], "skills");
-      profileUpdateData.skillsJson = JSON.stringify(nextSkills);
-      setConfirmedMeta("skills");
-      break;
-    }
-    case "language": {
-      const rec = nextVal as LanguageRecord;
-      const langName = String(rec?.language ?? "").trim();
-      if (!langName) {
-        throw new ServiceError(400, "Language cannot be empty.", "VALIDATION_ERROR");
-      }
-      const nextLangs = normalizeStringList([...profile.languages, langName], "languages");
-      profileUpdateData.languagesJson = JSON.stringify(nextLangs);
-      setConfirmedMeta("languages");
-      break;
-    }
-    case "certification": {
-      const obj = nextVal as { name?: unknown };
-      const certName =
-        typeof nextVal === "string"
-          ? nextVal.trim()
-          : String(obj?.name ?? "").trim();
-      if (!certName) {
-        throw new ServiceError(
-          400,
-          "Certification name cannot be empty.",
-          "VALIDATION_ERROR"
-        );
-      }
-      const nextCerts = normalizeStringList(
-        [...profile.certifications, certName],
-        "certifications"
-      );
-      profileUpdateData.certificationsJson = JSON.stringify(nextCerts);
-      setConfirmedMeta("certifications");
-      break;
-    }
-    case "achievement": {
-      const obj = nextVal as { description?: unknown };
-      const achText =
-        typeof nextVal === "string"
-          ? nextVal.trim()
-          : String(obj?.description ?? "").trim();
-      if (!achText) {
-        throw new ServiceError(
-          400,
-          "Achievement text cannot be empty.",
-          "VALIDATION_ERROR"
-        );
-      }
-      const nextAch = normalizeStringList(
-        [...profile.achievements, achText],
-        "achievements"
-      );
-      profileUpdateData.achievementRecordsJson = JSON.stringify(nextAch);
-      setConfirmedMeta("achievements");
-      break;
-    }
-    case "education": {
-      const edu = nextVal as EducationRecord;
-      if (!edu || typeof edu.institution !== "string" || !edu.institution.trim()) {
-        throw new ServiceError(
-          400,
-          "Education institution is required.",
-          "VALIDATION_ERROR"
-        );
-      }
-      const key = `${edu.institution.trim().toLowerCase()}::${(edu.degree ?? "").trim().toLowerCase()}`;
-      const filtered = profile.educationRecords.filter(
-        (item) =>
-          `${item.institution.trim().toLowerCase()}::${(item.degree ?? "").trim().toLowerCase()}` !==
-          key
-      );
-      const nextEdu = [...filtered, edu];
-      profileUpdateData.educationRecordsJson = JSON.stringify(nextEdu);
-      if (edu.graduation_year && Number.isInteger(edu.graduation_year)) {
-        profileUpdateData.graduationYear = edu.graduation_year;
-        setConfirmedMeta("graduation_year");
-      }
-      setConfirmedMeta("education_level");
-      break;
-    }
-    case "experience": {
-      const exp = nextVal as ExperienceRecord;
-      if (
-        !exp ||
-        typeof exp.role !== "string" ||
-        !exp.role.trim() ||
-        typeof exp.organization !== "string" ||
-        !exp.organization.trim()
-      ) {
-        throw new ServiceError(
-          400,
-          "Experience role and organization are required.",
-          "VALIDATION_ERROR"
-        );
-      }
-      const key = `${exp.role.trim().toLowerCase()}::${exp.organization.trim().toLowerCase()}::${exp.start_date ?? ""}`;
-      const filtered = profile.experienceRecords.filter(
-        (item) =>
-          `${item.role.trim().toLowerCase()}::${item.organization.trim().toLowerCase()}::${item.start_date ?? ""}` !==
-          key
-      );
-      const nextExp = [...filtered, exp];
-      profileUpdateData.experienceRecordsJson = JSON.stringify(nextExp);
-      const computedYears = computeExperienceYearsFromRecords(nextExp);
-      if (computedYears > 0 || profile.experienceYears === null) {
-        profileUpdateData.experienceYears = computedYears;
-      }
-      setConfirmedMeta("experience_years");
-      break;
-    }
-    case "project": {
-      const proj = nextVal as ProjectRecord;
-      if (!proj || typeof proj.name !== "string" || !proj.name.trim()) {
-        throw new ServiceError(400, "Project name is required.", "VALIDATION_ERROR");
-      }
-      const key = proj.name.trim().toLowerCase();
-      const filtered = profile.projectRecords.filter(
-        (item) => item.name.trim().toLowerCase() !== key
-      );
-      const nextProj = [...filtered, proj];
-      profileUpdateData.projectRecordsJson = JSON.stringify(nextProj);
-      // Explicitly does NOT increment profileUpdateData.experienceYears
-      setConfirmedMeta("project_records");
-      break;
-    }
-    default:
-      throw new ServiceError(
-        400,
-        `Unsupported evidence category '${existing.category}'.`,
-        "VALIDATION_ERROR"
-      );
-  }
+  applyEvidenceMutationToProfileDraft({
+    category: existing.category,
+    nextVal,
+    documentId: existing.documentId ?? null,
+    nowIso,
+    workingProfile,
+    nextFieldMetadata,
+    profileUpdateData,
+  });
 
   profileUpdateData.fieldMetadataJson = JSON.stringify(nextFieldMetadata);
 
@@ -1439,6 +1491,124 @@ export async function reviewProfileEvidence(
   const updatedProfile = await getProfileForUser(userId);
   return {
     evidence: toEvidenceDto(updatedEvidence),
+    profile: updatedProfile,
+  };
+}
+
+export async function bulkReviewProfileEvidence(
+  userId: string,
+  input: { ids: string[]; action: "confirm" | "reject" }
+): Promise<{
+  evidences: ProfileEvidenceDto[];
+  profile: CandidateProfileDto;
+}> {
+  if (input.action !== "confirm" && input.action !== "reject") {
+    throw new ServiceError(
+      400,
+      "action must be confirm or reject.",
+      "VALIDATION_ERROR"
+    );
+  }
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(input.ids) ? input.ids : [])
+        .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        .map((id) => id.trim())
+    )
+  ).slice(0, 100);
+
+  if (uniqueIds.length === 0) {
+    throw new ServiceError(400, "ids must be a non-empty array.", "VALIDATION_ERROR");
+  }
+
+  const rows = await prisma.profileEvidence.findMany({
+    where: { userId, id: { in: uniqueIds } },
+    include: { document: { select: { fileName: true } } },
+  });
+  if (rows.length === 0) {
+    throw new ServiceError(404, "No matching evidence suggestions found.", "NOT_FOUND");
+  }
+
+  const now = new Date();
+  const matchedIds = rows.map((r) => r.id);
+
+  if (input.action === "reject") {
+    await prisma.profileEvidence.updateMany({
+      where: { userId, id: { in: matchedIds } },
+      data: {
+        status: "rejected",
+        rejectedAt: now,
+        confirmedAt: null,
+        verifiedAt: null,
+      },
+    });
+    const updatedRows = await prisma.profileEvidence.findMany({
+      where: { userId, id: { in: matchedIds } },
+      include: { document: { select: { fileName: true } } },
+    });
+    const currentProfile = await getProfileForUser(userId);
+    return {
+      evidences: updatedRows.map(toEvidenceDto),
+      profile: currentProfile,
+    };
+  }
+
+  const profile = await getProfileForUser(userId);
+  const workingProfile: CandidateProfileDto = {
+    ...profile,
+    skills: [...profile.skills],
+    languages: [...profile.languages],
+    certifications: [...profile.certifications],
+    achievements: [...profile.achievements],
+    educationRecords: [...profile.educationRecords],
+    experienceRecords: [...profile.experienceRecords],
+    projectRecords: [...profile.projectRecords],
+  };
+  const nowIso = now.toISOString();
+  const nextFieldMetadata: Record<string, ProfileFieldMetadata> = {
+    ...profile.fieldMetadata,
+  };
+  const profileUpdateData: Record<string, unknown> = {};
+
+  for (const row of rows) {
+    const val = safeJsonParse<Record<string, unknown>>(row.valueJson, {});
+    applyEvidenceMutationToProfileDraft({
+      category: row.category,
+      nextVal: val,
+      documentId: row.documentId ?? null,
+      nowIso,
+      workingProfile,
+      nextFieldMetadata,
+      profileUpdateData,
+    });
+  }
+
+  profileUpdateData.fieldMetadataJson = JSON.stringify(nextFieldMetadata);
+
+  await prisma.$transaction([
+    prisma.profileEvidence.updateMany({
+      where: { userId, id: { in: matchedIds } },
+      data: {
+        status: "user_confirmed",
+        confirmedAt: now,
+        rejectedAt: null,
+        verifiedAt: null, // Explicitly preserved null upon student confirmation
+        conflictWithJson: null,
+      },
+    }),
+    prisma.candidateProfile.update({
+      where: { userId },
+      data: profileUpdateData,
+    }),
+  ]);
+
+  const updatedRows = await prisma.profileEvidence.findMany({
+    where: { userId, id: { in: matchedIds } },
+    include: { document: { select: { fileName: true } } },
+  });
+  const updatedProfile = await getProfileForUser(userId);
+  return {
+    evidences: updatedRows.map(toEvidenceDto),
     profile: updatedProfile,
   };
 }
