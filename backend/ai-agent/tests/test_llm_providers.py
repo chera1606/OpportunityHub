@@ -285,3 +285,59 @@ def test_subscription_or_402_error_fails_over_silently_to_next_provider(monkeypa
         "https://api.mistral.ai/v1/chat/completions::mistral-small-latest",
         "https://api.groq.com/openai/v1/chat/completions::llama-3.3-70b-versatile",
     ]
+
+
+def test_any_provider_400_error_still_checks_all_remaining_models(monkeypatch):
+    clear_gemini_client_cache()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+
+    calls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    class FakeHttpxClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            calls.append(f"{url}::{json['model']}")
+            if "openrouter.ai" in url:
+                return FakeResp(400, {"error": {"message": "Provider returned error"}})
+            return FakeResp(
+                200,
+                {"choices": [{"message": {"content": "Recovered on Groq!"}}]},
+            )
+
+    monkeypatch.setattr("src.services.llm_providers.httpx.Client", FakeHttpxClient)
+
+    resp = generate_content_with_retry(
+        None,
+        contents="Hello",
+        policy=RetryPolicy(
+            primary_model="openrouter:meta-llama/llama-3.3-70b-instruct:free",
+            fallback_models=("groq:llama-3.3-70b-versatile",),
+            max_retries=2,
+            base_delay_seconds=0.0,
+            max_delay_seconds=0.0,
+        ),
+    )
+
+    assert resp.text == "Recovered on Groq!"
+    assert calls == [
+        "https://openrouter.ai/api/v1/chat/completions::meta-llama/llama-3.3-70b-instruct:free",
+        "https://api.groq.com/openai/v1/chat/completions::llama-3.3-70b-versatile",
+    ]

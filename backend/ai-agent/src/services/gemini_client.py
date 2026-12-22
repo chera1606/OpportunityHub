@@ -401,6 +401,15 @@ def _execute_with_retry_and_fallback(
                     break
 
                 if not is_transient_gemini_error(exc):
+                    if model_idx < len(models_to_try) - 1:
+                        last_transient_exc = exc
+                        model_failed_permanently = True
+                        logger.warning(
+                            "Non-transient error on model=%s (%s); failing over to next available model.",
+                            current_model,
+                            extract_error_status_code(exc) or exc,
+                        )
+                        break
                     raise
 
                 last_transient_exc = exc
