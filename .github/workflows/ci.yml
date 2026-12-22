@@ -9,6 +9,8 @@ on:
 jobs:
   frontend-web:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/opportunityhub"
     defaults:
       run:
         working-directory: frontend/web
