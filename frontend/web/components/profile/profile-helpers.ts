@@ -95,6 +95,19 @@ export function getEditableTextFromValue(category: string, val: unknown): string
   if (category === "language" && obj.language !== undefined) {
     return String(obj.language);
   }
+  if (category === "project" && obj.name !== undefined) {
+    return String(obj.name);
+  }
+  if (category === "experience") {
+    const role = typeof obj.role === "string" ? obj.role.trim() : "";
+    const org = typeof obj.organization === "string" ? obj.organization.trim() : "";
+    return [role, org].filter(Boolean).join(" @ ");
+  }
+  if (category === "education") {
+    const deg = typeof obj.degree === "string" ? obj.degree.trim() : "";
+    const inst = typeof obj.institution === "string" ? obj.institution.trim() : "";
+    return [deg, inst].filter(Boolean).join(" — ");
+  }
   return "";
 }
 
@@ -142,6 +155,32 @@ export function buildEditedPayload(
           ? `${trimmed} (${String(base.proficiency)})`
           : trimmed,
       };
+    case "project":
+      return {
+        editedValue: { ...base, name: trimmed },
+        editedLabel: trimmed,
+      };
+    case "experience": {
+      const parts = trimmed.split(/\s+@\s+/);
+      const role = (parts[0] || String(base.role ?? "")).trim();
+      const organization = (parts.slice(1).join(" @ ") || String(base.organization ?? "")).trim();
+      return {
+        editedValue: { ...base, role, organization },
+        editedLabel: organization ? `${role} @ ${organization}` : role,
+      };
+    }
+    case "education": {
+      const parts = trimmed.split(/\s+[—-]\s+/);
+      const degree = parts.length > 1 ? parts[0].trim() : String(base.degree ?? "").trim();
+      const institution =
+        parts.length > 1
+          ? parts.slice(1).join(" — ").trim()
+          : trimmed || String(base.institution ?? "").trim();
+      return {
+        editedValue: { ...base, degree: degree || undefined, institution },
+        editedLabel: [degree, institution].filter(Boolean).join(" — "),
+      };
+    }
     default:
       return { editedValue: originalVal };
   }

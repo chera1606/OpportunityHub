@@ -82,6 +82,7 @@ export function ProfileDocumentsTab({
   const [deleteTarget, setDeleteTarget] = useState<UploadedDocumentDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [showConfirmed, setShowConfirmed] = useState(false);
+  const [bulkBusyKey, setBulkBusyKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   function handleFileInput(e: ChangeEvent<HTMLInputElement>) {
@@ -214,6 +215,54 @@ export function ProfileDocumentsTab({
       );
     } finally {
       setReviewingId(null);
+    }
+  }
+
+  async function handleBulkReview(
+    items: ProfileEvidenceDto[],
+    action: "confirm" | "reject",
+    groupKey: string,
+    groupLabel: string
+  ) {
+    if (items.length === 0) return;
+    setBulkBusyKey(groupKey);
+    setErrorMsg(null);
+    const ids = items.map((item) => item.id);
+    const idSet = new Set(ids);
+    const previousEvidences = evidences;
+    const optimisticStatus = action === "reject" ? "rejected" : "user_confirmed";
+    onEvidencesChange(
+      evidences.map((item) =>
+        idSet.has(item.id) ? { ...item, status: optimisticStatus } : item
+      )
+    );
+    try {
+      const data = await apiFetch<{
+        evidences: ProfileEvidenceDto[];
+        profile: CandidateProfileDto;
+      }>("/api/profile/evidence/bulk", {
+        method: "POST",
+        body: JSON.stringify({ ids, action }),
+      });
+      const updatedMap = new Map(data.evidences.map((e) => [e.id, e]));
+      onEvidencesChange(
+        previousEvidences.map((item) => updatedMap.get(item.id) ?? item)
+      );
+      if (action === "confirm") {
+        onProfileUpdated(data.profile);
+        onNotify(`Confirmed ${data.evidences.length} ${groupLabel} items.`);
+      } else {
+        onNotify(`Rejected ${data.evidences.length} ${groupLabel} items.`);
+      }
+    } catch (err) {
+      onEvidencesChange(previousEvidences);
+      setErrorMsg(
+        err instanceof BrowserApiError
+          ? err.message
+          : "Could not save bulk review decision."
+      );
+    } finally {
+      setBulkBusyKey(null);
     }
   }
 
@@ -389,118 +438,236 @@ export function ProfileDocumentsTab({
         </form>
       </Section>
 
-      {pending.length > 0 ? (
-        <Section
-          title={`Suggestions awaiting review (${pending.length})`}
-          helperText="Source: Self-reported · Extracted · Confirmed · Verified"
-        >
-          <div className="space-y-3">
-            {pending.map((ev) => {
-              const sourceDisplay = verificationStatusDisplay(ev.status);
-              const isEditing = editingId === ev.id;
-              const canEditInline = getEditableTextFromValue(ev.category, ev.value) !== "";
+      {pending.length > 0 ? (() => {
+        const GROUP_DEFS: Array<{
+          key: string;
+          title: string;
+          categories: ReadonlySet<string>;
+        }> = [
+          {
+            key: "background",
+            title: "Role & Background",
+            categories: new Set(["target_role", "location", "education_level", "graduation_year"]),
+          },
+          { key: "skills", title: "Skills", categories: new Set(["skill"]) },
+          { key: "education", title: "Education", categories: new Set(["education"]) },
+          { key: "experience", title: "Experience", categories: new Set(["experience"]) },
+          { key: "projects", title: "Projects", categories: new Set(["project"]) },
+          {
+            key: "extras",
+            title: "Languages, Certifications & Achievements",
+            categories: new Set(["language", "certification", "achievement"]),
+          },
+        ];
+        const grouped = GROUP_DEFS.map((g) => ({
+          ...g,
+          items: pending.filter((ev) => g.categories.has(ev.category)),
+        })).filter((g) => g.items.length > 0);
+        const assignedIds = new Set(grouped.flatMap((g) => g.items.map((i) => i.id)));
+        const uncategorized = pending.filter((ev) => !assignedIds.has(ev.id));
+        if (uncategorized.length > 0) {
+          grouped.push({
+            key: "other",
+            title: "Other",
+            categories: new Set(),
+            items: uncategorized,
+          });
+        }
 
-              return (
-                <div
-                  key={ev.id}
-                  className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2.5 text-xs min-w-0 break-words"
+        return (
+          <Section
+            title={`Suggestions awaiting review (${pending.length})`}
+            helperText="Grouped by category — confirm everything at once, one group at a time, or review individually."
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={bulkBusyKey !== null}
+                  onClick={() =>
+                    void handleBulkReview(pending, "confirm", "all", "suggested")
+                  }
                 >
-                  {ev.conflict?.hasConflict ? (
-                    <InlineStatus
-                      variant="warning"
-                      title="Profile value differs"
-                      message={`Current "${ev.conflict.currentValue}" vs document "${ev.conflict.suggestedValue}".`}
-                    />
-                  ) : null}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[11px] font-medium text-[var(--ink-muted)]">
-                        {CATEGORY_LABELS[ev.category] ?? ev.category}
-                        {ev.pageNumber ? ` · Page ${ev.pageNumber}` : ""}
+                  {bulkBusyKey === "all"
+                    ? "Confirming..."
+                    : `Confirm all (${pending.length})`}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={bulkBusyKey !== null}
+                  onClick={() =>
+                    void handleBulkReview(pending, "reject", "all-reject", "suggested")
+                  }
+                >
+                  Reject all
+                </Button>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              {grouped.map((group) => (
+                <div
+                  key={group.key}
+                  className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2.5">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink)]">
+                      {group.title}{" "}
+                      <span className="tabular-mono text-[var(--ink-muted)]">
+                        ({group.items.length})
                       </span>
-                      <p className="text-sm font-semibold text-[var(--ink)]">
-                        {ev.displayLabel}
-                      </p>
-                    </div>
-                    <StatusPill token={sourceDisplay.token} label={sourceDisplay.label} />
-                  </div>
-
-                  {ev.evidenceSnippet ? (
-                    <blockquote className="rounded-[6px] border-l-2 border-[var(--border-strong)] bg-[var(--surface-muted)] px-3 py-2 italic text-[var(--ink-secondary)]">
-                      &ldquo;{ev.evidenceSnippet}&rdquo;
-                    </blockquote>
-                  ) : null}
-
-                  {isEditing ? (
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <FormField label="Edit value" htmlFor={`edit-${ev.id}`}>
-                        <input
-                          id={`edit-${ev.id}`}
-                          value={editDraftText}
-                          onChange={(e) => setEditDraftText(e.target.value)}
-                          className={UI_INPUT_CLASS}
-                        />
-                      </FormField>
-                      <div className="flex items-end gap-2">
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={reviewingId === ev.id}
-                          onClick={() => void handleReview(ev, "edit_and_confirm")}
-                        >
-                          Save &amp; confirm
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setEditingId(null)}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    </h4>
+                    <div className="flex items-center gap-2">
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="min-h-[44px] sm:min-h-[32px]"
-                        disabled={reviewingId === ev.id}
-                        onClick={() => void handleReview(ev, "confirm")}
+                        disabled={bulkBusyKey !== null}
+                        onClick={() =>
+                          void handleBulkReview(
+                            group.items,
+                            "confirm",
+                            group.key,
+                            group.title.toLowerCase()
+                          )
+                        }
                       >
-                        Confirm
-                      </Button>
-                      {canEditInline ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-[44px] sm:min-h-[32px]"
-                          onClick={() => {
-                            setEditingId(ev.id);
-                            setEditDraftText(getEditableTextFromValue(ev.category, ev.value));
-                          }}
-                        >
-                          Edit
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="min-h-[44px] sm:min-h-[32px]"
-                        disabled={reviewingId === ev.id}
-                        onClick={() => void handleReview(ev, "reject")}
-                      >
-                        Reject
+                        {bulkBusyKey === group.key
+                          ? "Confirming..."
+                          : `Confirm ${group.title} (${group.items.length})`}
                       </Button>
                     </div>
-                  )}
+                  </div>
+
+                  <div className="divide-y divide-[var(--border)]">
+                    {group.items.map((ev) => {
+                      const sourceDisplay = verificationStatusDisplay(ev.status);
+                      const isEditing = editingId === ev.id;
+                      const canEditInline =
+                        getEditableTextFromValue(ev.category, ev.value) !== "";
+
+                      return (
+                        <div
+                          key={ev.id}
+                          className="p-3.5 space-y-2 text-xs min-w-0 break-words"
+                        >
+                          {ev.conflict?.hasConflict ? (
+                            <InlineStatus
+                              variant="warning"
+                              title="Profile value differs"
+                              message={`Current "${ev.conflict.currentValue}" vs document "${ev.conflict.suggestedValue}".`}
+                            />
+                          ) : null}
+
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+                                {CATEGORY_LABELS[ev.category] ?? ev.category}
+                                {ev.pageNumber ? ` · Page ${ev.pageNumber}` : ""}
+                              </span>
+                              <p className="text-sm font-semibold text-[var(--ink)]">
+                                {ev.displayLabel}
+                              </p>
+                            </div>
+                            <StatusPill
+                              token={sourceDisplay.token}
+                              label={sourceDisplay.label}
+                            />
+                          </div>
+
+                          {ev.evidenceSnippet ? (
+                            <blockquote className="rounded-[6px] border-l-2 border-[var(--border-strong)] bg-[var(--surface-muted)] px-3 py-1.5 italic text-[var(--ink-secondary)]">
+                              &ldquo;{ev.evidenceSnippet}&rdquo;
+                            </blockquote>
+                          ) : null}
+
+                          {isEditing ? (
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                              <div className="min-w-0 flex-1">
+                                <FormField label="Edit value" htmlFor={`edit-${ev.id}`}>
+                                  <input
+                                    id={`edit-${ev.id}`}
+                                    type="text"
+                                    autoFocus
+                                    value={editDraftText}
+                                    onChange={(e) => setEditDraftText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        void handleReview(ev, "edit_and_confirm");
+                                      } else if (e.key === "Escape") {
+                                        setEditingId(null);
+                                      }
+                                    }}
+                                    className={UI_INPUT_CLASS}
+                                  />
+                                </FormField>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={reviewingId === ev.id || !editDraftText.trim()}
+                                  onClick={() => void handleReview(ev, "edit_and_confirm")}
+                                >
+                                  Save &amp; confirm
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setEditingId(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="min-h-[36px] sm:min-h-[30px]"
+                                disabled={reviewingId === ev.id || bulkBusyKey !== null}
+                                onClick={() => void handleReview(ev, "confirm")}
+                              >
+                                Confirm
+                              </Button>
+                              {canEditInline ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="min-h-[36px] sm:min-h-[30px]"
+                                  onClick={() => {
+                                    setEditingId(ev.id);
+                                    setEditDraftText(
+                                      getEditableTextFromValue(ev.category, ev.value)
+                                    );
+                                  }}
+                                >
+                                  Edit
+                                </Button>
+                              ) : null}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="min-h-[36px] sm:min-h-[30px]"
+                                disabled={reviewingId === ev.id || bulkBusyKey !== null}
+                                onClick={() => void handleReview(ev, "reject")}
+                              >
+                                Reject
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        </Section>
-      ) : null}
+              ))}
+            </div>
+          </Section>
+        );
+      })() : null}
 
       {documents.length > 0 ? (
         <Section
