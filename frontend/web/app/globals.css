@@ -2550,7 +2550,8 @@ body {
 }
 
 /* ================= Auth — sage split panel + form ================= */
-.ah-wrap { min-height: 100svh; display: flex; }
+.ah-wrap { min-height: 100svh; display: flex; flex-direction: column; }
+@media (min-width: 1024px) { .ah-wrap { flex-direction: row; } }
 
 /* Left brand panel */
 .ah-side {
@@ -2667,8 +2668,17 @@ body {
 .ah-bot a:hover { color: var(--ink); }
 
 /* Right form side */
-.ah-side-r { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px 28px; position: relative; }
-.ah-form-wrap { width: 100%; max-width: 400px; }
+.ah-side-r {
+  flex: 1; display: flex; align-items: flex-start; justify-content: center;
+  padding: 24px 16px 32px; position: relative; width: 100%; min-width: 0;
+}
+@media (min-width: 640px) {
+  .ah-side-r { padding: 32px 24px; }
+}
+@media (min-width: 1024px) {
+  .ah-side-r { align-items: center; padding: 32px 28px; }
+}
+.ah-form-wrap { width: 100%; max-width: 400px; min-width: 0; }
 .ah-f-head { margin-bottom: 20px; }
 .ah-f-head .kick {
   font-family: var(--font-geist-mono), monospace; font-size: 10px; font-weight: 600;
@@ -2683,7 +2693,7 @@ body {
 
 /* OAuth on top */
 .ah-oauth { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 16px; }
-@media (max-width: 420px) { .ah-oauth { grid-template-columns: 1fr; } }
+@media (max-width: 460px) { .ah-oauth { grid-template-columns: 1fr; } }
 .ah-soc {
   display: flex; align-items: center; justify-content: center; gap: 8px;
   height: 44px; border: 1px solid var(--border-strong); border-radius: 11px;
@@ -2723,8 +2733,11 @@ body {
 .ah-in { position: relative; }
 .ah-in input {
   width: 100%; height: 44px; border: 1px solid var(--border-strong); border-radius: 11px;
-  background: var(--surface); padding: 0 13px; font-size: 14px; color: var(--ink);
+  background: var(--surface); padding: 0 13px; font-size: 16px; color: var(--ink);
   outline: none; transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
+}
+@media (min-width: 640px) {
+  .ah-in input { font-size: 14px; }
 }
 .ah-in input::placeholder { color: var(--ink-muted); opacity: 0.75; }
 .ah-in input:focus { border-color: var(--accent); background: var(--surface-muted); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -2742,7 +2755,7 @@ body {
 .ah-fine a { color: var(--accent); font-weight: 600; }
 .ah-form-foot {
   margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   font-family: var(--font-geist-mono), monospace; font-size: 9.5px;
   color: var(--ink-muted); letter-spacing: 0.06em;
 }
@@ -2763,7 +2776,7 @@ body {
 .ah-d3 { animation-delay: 0.21s; } .ah-d4 { animation-delay: 0.29s; }
 .ah-d5 { animation-delay: 0.37s; }
 
-@media (max-height: 760px) {
+@media (min-width: 1024px) and (max-height: 760px) {
   .ah-side-r { padding-top: 20px; padding-bottom: 20px; }
   .ah-lens-scene { height: 190px; margin-top: 16px; }
   .ah-pts { margin-top: 12px; gap: 6px; }

@@ -901,17 +901,17 @@ export function AppNav({
         ) : null}
 
         <main id="workspace-main" className="flex flex-1 min-w-0 flex-col">
-          <div className="flex min-h-0 w-full max-w-[1440px] mx-auto flex-1 flex-col px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 sm:pb-8 lg:p-8 min-[1440px]:p-10">
+          <div className="flex min-h-0 w-full max-w-[1440px] mx-auto flex-1 flex-col px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:pb-8 lg:p-8 min-[1440px]:p-10">
             {children}
           </div>
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar (<640px; hides over on-screen keyboard) */}
+      {/* Mobile Bottom Tab Bar (<768px; hides over on-screen keyboard) */}
       {!keyboardOpen ? (
         <nav
           aria-label="Mobile navigation"
-          className="sm:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)]"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)]"
         >
           <div className="grid grid-cols-5 h-16 px-1">
             {PRIMARY_NAV_ITEMS.filter((item) =>

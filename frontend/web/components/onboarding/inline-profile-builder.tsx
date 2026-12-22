@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type {
   ProfileEvidenceDto,
@@ -143,6 +143,9 @@ export function InlineProfileBuilder({
   onBackToIntro: () => void;
 }) {
   const router = useRouter();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   const [extracting, setExtracting] = useState(false);
 
   const [mode, setMode] = useState<"cv" | "paste" | "manual">("cv");
@@ -523,7 +526,7 @@ export function InlineProfileBuilder({
 
   return (
     <div
-      className="min-h-[100dvh] flex flex-col justify-center bg-[var(--canvas)] text-[var(--ink)] px-4 sm:px-8 py-8"
+      className="min-h-[100dvh] flex flex-col justify-start lg:justify-center bg-[var(--canvas)] text-[var(--ink)] px-3 sm:px-8 py-4 sm:py-8"
       style={{
         backgroundImage:
           "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
@@ -546,7 +549,7 @@ export function InlineProfileBuilder({
           }
         >
           {/* LEFT CARD: Add your record (defines exact row height, zero empty space) */}
-          <aside className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-[var(--shadow-card)]">
+          <aside className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6 shadow-[var(--shadow-card)]">
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-2">
               <button
@@ -565,7 +568,7 @@ export function InlineProfileBuilder({
             </div>
 
             <div className="space-y-1.5">
-              <h1 className="font-serif-display text-3xl leading-tight tracking-tight text-[var(--ink)]">
+              <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight tracking-tight text-[var(--ink)]">
                 Add your record
               </h1>
               <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
@@ -752,7 +755,7 @@ export function InlineProfileBuilder({
                     className={UI_INPUT_CLASS}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label htmlFor="manual-education-level" className="block font-medium mb-1">
                       Level
@@ -814,7 +817,7 @@ export function InlineProfileBuilder({
 
             <div className="flex-1 min-h-0 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] overflow-hidden shadow-[var(--shadow-overlay)] flex flex-col">
               {/* Record Header */}
-              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+              <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold text-[var(--ink)] flex items-center gap-2">
                     <span>
@@ -902,7 +905,7 @@ export function InlineProfileBuilder({
                 </div>
               ) : (
               /* Scrollable Sectioned Ledger */
-              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border)]">
+              <div className="flex-1 min-h-0 lg:overflow-y-auto divide-y divide-[var(--border)]">
                 {sections.map((sectionName) => {
                   const sectionRows = rows.filter(
                     (r) => r.section === sectionName
@@ -912,7 +915,7 @@ export function InlineProfileBuilder({
                   }
                   if (sectionName === "SKILLS") {
                     return (
-                      <div key={sectionName} className="px-5 sm:px-6 py-4 space-y-3">
+                      <div key={sectionName} className="px-4 sm:px-6 py-4 space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
                             SKILLS
@@ -961,7 +964,7 @@ export function InlineProfileBuilder({
                             exclude={skills}
                             showOnEmpty={false}
                             placeholder="+ Add another skill (e.g. Python, SQL)..."
-                            className="w-full bg-transparent border-b border-[var(--border)] focus:border-[var(--accent)] py-1 text-xs text-[var(--ink)] focus:outline-none"
+                            className="w-full bg-transparent border-b border-[var(--border)] focus:border-[var(--accent)] py-1 text-base sm:text-xs text-[var(--ink)] focus:outline-none"
                           />
                           {newSkillInput.trim() ? (
                             <Button
@@ -980,7 +983,7 @@ export function InlineProfileBuilder({
                   }
 
                   return (
-                    <div key={sectionName} className="px-5 sm:px-6 py-4 space-y-1">
+                    <div key={sectionName} className="px-4 sm:px-6 py-4 space-y-1">
                       <div className="flex items-center justify-between pb-1.5">
                         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
                           {sectionName}
@@ -1001,17 +1004,17 @@ export function InlineProfileBuilder({
                                 setSelectedRowId(row.id);
                                 setEditingRowId(row.id);
                               }}
-                              className={`grid grid-cols-[110px_minmax(0,1fr)_auto] sm:grid-cols-[140px_minmax(0,1fr)_auto] items-center gap-3 py-2.5 px-2 -mx-2 rounded-[6px] cursor-pointer transition-colors ${
+                              className={`grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[140px_minmax(0,1fr)_auto] items-baseline sm:items-center gap-x-2 gap-y-1 sm:gap-3 py-3 sm:py-2.5 px-2 -mx-2 rounded-[6px] cursor-pointer transition-colors ${
                                 isSelected
                                   ? "bg-[var(--surface-muted)]"
                                   : "hover:bg-[var(--canvas)]"
                               }`}
                             >
-                              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)] truncate">
+                              <span className="col-start-1 row-start-1 sm:col-auto sm:row-auto font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)] truncate">
                                 {row.fieldLabel}
                               </span>
 
-                              <div className="min-w-0">
+                              <div className="col-span-2 row-start-2 sm:col-span-1 sm:col-auto sm:row-auto min-w-0">
                                 {isEditing ? (
                                   row.coreKey === "targetRole" ||
                                   row.coreKey === "location" ||
@@ -1036,7 +1039,7 @@ export function InlineProfileBuilder({
                                       }
                                       showOnEmpty
                                       placeholder={`Enter ${row.fieldLabel.toLowerCase()}...`}
-                                      className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-sm text-[var(--ink)] focus:outline-none"
+                                      className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-base sm:text-sm text-[var(--ink)] focus:outline-none"
                                     />
                                   ) : (
                                     <input
@@ -1053,7 +1056,7 @@ export function InlineProfileBuilder({
                                         }
                                       }}
                                       placeholder={`Enter ${row.fieldLabel.toLowerCase()}...`}
-                                      className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-sm text-[var(--ink)] focus:outline-none"
+                                      className="w-full bg-transparent border-b-2 border-[var(--accent)] py-0.5 text-base sm:text-sm text-[var(--ink)] focus:outline-none"
                                     />
                                   )
                                 ) : (
@@ -1070,7 +1073,7 @@ export function InlineProfileBuilder({
                                 )}
                               </div>
 
-                              <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)] shrink-0">
+                              <span className="col-start-2 row-start-1 sm:col-auto sm:row-auto font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)] shrink-0 text-right">
                                 {isSelected ? "EDIT" : row.pageLabel}
                               </span>
                             </div>
@@ -1085,7 +1088,7 @@ export function InlineProfileBuilder({
             </div>
 
             {/* Right-aligned Confirm Bar directly under extracted record */}
-            <footer className="shrink-0 pt-1 flex flex-wrap items-center justify-between gap-3">
+            <footer className="shrink-0 pt-1 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
                 {extracting
                   ? "Extracting fields — confirm unlocks when scanning finishes"
@@ -1098,7 +1101,7 @@ export function InlineProfileBuilder({
                 size="md"
                 disabled={saving || extracting}
                 onClick={() => void handleConfirmAll()}
-                className="min-h-[44px] sm:min-h-[40px] ml-auto"
+                className="min-h-[44px] sm:min-h-[40px] w-full sm:w-auto sm:ml-auto"
               >
                 {saving
                   ? "Confirming..."

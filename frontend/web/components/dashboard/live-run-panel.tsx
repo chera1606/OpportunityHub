@@ -302,7 +302,7 @@ function JourneySegments({ steps }: { steps: StreamStepItem[] }) {
       ? steps.slice(-6)
       : [{ id: "connecting", label: "Connecting", status: "running" as const }];
   return (
-    <div className="flex items-stretch overflow-hidden rounded-[10px] border border-[var(--ink-panel-frame)]">
+    <div className="flex items-stretch overflow-x-auto rounded-[10px] border border-[var(--ink-panel-frame)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {segments.map((step, i) => {
         const isLive = step.status === "running";
         const isDone = step.status === "done";
@@ -311,7 +311,7 @@ function JourneySegments({ steps }: { steps: StreamStepItem[] }) {
           <div
             key={`${step.id}-${i}`}
             title={step.label}
-            className={`flex min-w-0 flex-1 items-center justify-center gap-2 px-2 py-2.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] transition-colors ${
+            className={`flex min-w-[112px] sm:min-w-0 flex-1 items-center justify-center gap-2 px-2.5 py-2.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] transition-colors ${
               i > 0 ? "border-l border-[var(--ink-panel-frame)]" : ""
             } ${
               isError
@@ -1186,7 +1186,7 @@ export function LiveRunPanel({
     <section
       aria-label="Live agent run"
       aria-busy={isRunning}
-      className="flex min-h-[430px] flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface)] lg:h-[calc(100dvh-180px)]"
+      className="flex min-h-[430px] flex-col overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] lg:h-[calc(100dvh-180px)] lg:overflow-hidden"
     >
       {error ? (
         <div className="p-4 pb-0">
