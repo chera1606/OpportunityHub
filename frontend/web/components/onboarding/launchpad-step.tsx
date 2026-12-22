@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch, BrowserApiError } from "@/lib/api-browser";
 import type { JobSourceDto } from "@/lib/services/source-service";
 import { detectCustomSourceUrl } from "@/lib/source-helpers";
@@ -149,6 +149,10 @@ export function LaunchpadStep({
     }
   }
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   function handleSubmitPrimary(e: FormEvent) {
     e.preventDefault();
     if (mode === "search") {
@@ -166,7 +170,7 @@ export function LaunchpadStep({
 
   return (
     <div
-      className="min-h-[100dvh] flex flex-col justify-center bg-[var(--canvas)] text-[var(--ink)] px-4 sm:px-8 py-8"
+      className="min-h-[100dvh] flex flex-col justify-start lg:justify-center bg-[var(--canvas)] text-[var(--ink)] px-4 sm:px-8 py-5 sm:py-8"
       style={{
         backgroundImage:
           "linear-gradient(to right, var(--grid-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-hairline) 1px, transparent 1px)",
@@ -215,7 +219,7 @@ export function LaunchpadStep({
           </div>
 
           <div className="space-y-1.5 max-w-2xl">
-            <h1 className="font-serif-display text-3xl sm:text-[42px] leading-[1.06] tracking-tight text-[var(--ink)]">
+            <h1 className="font-serif-display text-2xl sm:text-[42px] leading-[1.08] tracking-tight text-[var(--ink)]">
               Start with one job{firstName ? `, ${firstName}` : ""}.
             </h1>
             <p className="text-sm text-[var(--ink-secondary)] text-pretty">
@@ -231,7 +235,7 @@ export function LaunchpadStep({
           {/* LEFT: Search Boards or Paste URL / Text */}
           <form
             onSubmit={handleSubmitPrimary}
-            className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-[var(--shadow-card)]"
+            className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-[var(--shadow-card)]"
           >
             <div className="space-y-5">
               <div
@@ -357,7 +361,7 @@ export function LaunchpadStep({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col gap-2.5 pt-1">
               <Button
                 type="submit"
                 variant="primary"
@@ -367,34 +371,60 @@ export function LaunchpadStep({
                     ? activeCount === 0
                     : !pasteInput.trim()
                 }
-                className="min-h-[42px] px-5 inline-flex items-center gap-2"
+                className="group w-full min-h-[48px] px-5 rounded-[10px] text-sm font-semibold tracking-[0.01em] border border-white/15 shadow-[0_6px_18px_-4px_color-mix(in_srgb,var(--accent)_45%,transparent)] hover:shadow-[0_10px_24px_-4px_color-mix(in_srgb,var(--accent)_55%,transparent)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-150 inline-flex items-center justify-between gap-3"
               >
                 {mode === "search" ? (
                   <>
-                    <svg
-                      className="h-3.5 w-3.5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                    <span className="inline-flex items-center gap-2.5">
+                      <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-60" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-current" />
+                      </span>
+                      <svg
+                        className="h-4 w-4 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.3-4.3" />
+                      </svg>
+                      <span>Search matching jobs</span>
+                    </span>
+                    <span
                       aria-hidden="true"
+                      className="inline-flex items-center justify-center rounded-[6px] bg-white/15 px-2 py-0.5 text-xs font-semibold transition-transform duration-150 group-hover:translate-x-0.5"
                     >
-                      <circle cx="11" cy="11" r="8" />
-                      <path d="m21 21-4.3-4.3" />
-                    </svg>
-                    <span>Search matching jobs →</span>
+                      Start →
+                    </span>
                   </>
                 ) : (
-                  <span>Check this job →</span>
+                  <>
+                    <span>Check this job</span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex items-center justify-center rounded-[6px] bg-white/15 px-2 py-0.5 text-xs font-semibold transition-transform duration-150 group-hover:translate-x-0.5"
+                    >
+                      Analyze →
+                    </span>
+                  </>
                 )}
               </Button>
               {mode === "search" && activeCount === 0 ? (
                 <span className="text-xs text-[var(--status-missing-fg)]">
-                  Enable at least one source on the right to search.
+                  Enable at least one source below to search.
                 </span>
-              ) : null}
+              ) : (
+                <span className="text-[11px] text-[var(--ink-muted)] text-center">
+                  {mode === "search"
+                    ? `Click above to scan ${activeCount} ${activeCount === 1 ? "source" : "sources"} for matching roles`
+                    : "Click above to check your fit against this posting"}
+                </span>
+              )}
             </div>
           </form>
 
@@ -423,7 +453,7 @@ export function LaunchpadStep({
                 </p>
               </div>
 
-              <ul className="flex-1 min-h-0 overflow-y-auto divide-y divide-white/10 pr-1">
+              <ul className="flex-1 min-h-0 max-h-[340px] lg:max-h-none overflow-y-auto divide-y divide-white/10 pr-1">
                 {sources.map((src) => {
                   const desc =
                     SOURCE_DESCRIPTIONS[src.name] ||

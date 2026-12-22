@@ -288,7 +288,7 @@ const FULL_INTRO_CSS = `
   0%, 91% { opacity: 0; transform: translateY(18px); pointer-events: none; }
   96%, 100% { opacity: 1; transform: none; pointer-events: auto; }
 }
-.oh-intro-mark h1 { font-family: var(--font-instrument-serif), Georgia, serif; font-size: 76px; line-height: 1.02; letter-spacing: -0.02em; margin: 0; }
+.oh-intro-mark h1 { font-family: var(--font-instrument-serif), Georgia, serif; font-size: clamp(36px, 10vw, 76px); line-height: 1.02; letter-spacing: -0.02em; margin: 0; }
 .oh-intro-mark p { margin-top: 12px; font-size: 13px; line-height: 1.7; color: rgba(250, 248, 245, 0.65); max-width: 42ch; }
 .oh-intro-cta {
   margin-top: 22px;
@@ -312,7 +312,8 @@ const FULL_INTRO_CSS = `
 .oh-intro-final .oh-intro-mark { animation: none !important; opacity: 1 !important; transform: none !important; pointer-events: auto !important; }
 .oh-intro-final .oh-intro-progress i { animation: none !important; width: 100% !important; }
 
-.oh-intro-chrome { position: absolute; left: 0; right: 0; bottom: 0; z-index: 100; pointer-events: auto; padding: 0 32px 24px; }
+.oh-intro-chrome { position: absolute; left: 0; right: 0; bottom: 0; z-index: 100; pointer-events: auto; padding: 0 16px max(16px, env(safe-area-inset-bottom)); }
+@media (min-width: 640px) { .oh-intro-chrome { padding: 0 32px 24px; } }
 .oh-intro-chrome-inner { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
 .oh-intro-chrome-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .oh-intro-chrome-notice { font-size: 10px; color: rgba(250, 248, 245, 0.45); margin: 0; }

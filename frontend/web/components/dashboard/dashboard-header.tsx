@@ -224,7 +224,7 @@ export function DashboardHeader({
               onClick={onOpenShortcuts}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] font-mono text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="cursor-pointer inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] font-mono text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               ?
             </button>
@@ -235,10 +235,11 @@ export function DashboardHeader({
                 type="button"
                 suppressHydrationWarning
                 aria-label="More dashboard actions"
+                title="More dashboard actions (refresh listings, manage sources, shortcuts)"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}
-                className="inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="cursor-pointer inline-flex h-[44px] w-[44px] sm:h-[40px] sm:w-[40px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <span aria-hidden="true" className="font-mono text-base leading-none">
                   ⋯
@@ -251,38 +252,66 @@ export function DashboardHeader({
                   role="menu"
                   aria-label="Dashboard actions"
                   onKeyDown={handleMenuKeyDown}
-                  className="absolute right-0 top-12 z-40 w-56 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-overlay)] space-y-0.5 text-xs"
+                  className="absolute right-0 top-12 z-40 w-64 sm:w-72 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-overlay)] space-y-1 text-xs"
                 >
                   <button
                     type="button"
                     role="menuitem"
                     disabled={collecting || profileIncomplete || activeSourcesCount === 0}
+                    title={
+                      activeSourcesCount === 0
+                        ? "Enable at least one source in Manage sources to refresh listings"
+                        : profileIncomplete
+                          ? "Complete your profile first to refresh listings"
+                          : "Fetch the newest job postings from your active sources into Discovery"
+                    }
                     onClick={() => {
                       setMenuOpen(false);
                       onCollect();
                     }}
-                    className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] disabled:opacity-50"
+                    className="group cursor-pointer w-full text-left rounded-[7px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
                   >
-                    {collecting ? "Refreshing listings..." : "Refresh listings"}
+                    <span className="block font-medium text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
+                      {collecting ? "Refreshing listings..." : "Refresh listings"}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-[var(--ink-muted)]">
+                      {activeSourcesCount === 0
+                        ? "Enable at least one job source first"
+                        : profileIncomplete
+                          ? "Complete your profile to refresh"
+                          : "Fetch the newest job posts from your active sources"}
+                    </span>
                   </button>
                   <Link
                     href="/sources"
                     role="menuitem"
+                    title="Enable, disable, or add job boards, RSS feeds, and Telegram channels"
                     onClick={() => setMenuOpen(false)}
-                    className="block w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                    className="group cursor-pointer block w-full text-left rounded-[7px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] transition-colors"
                   >
-                    Manage sources ({activeSourcesCount})
+                    <span className="block font-medium text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
+                      Manage sources ({activeSourcesCount})
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-[var(--ink-muted)]">
+                      Turn job boards, RSS feeds, or Telegram channels on or off
+                    </span>
                   </Link>
                   <button
                     type="button"
                     role="menuitem"
+                    title="View keyboard shortcuts and quick navigation tips"
                     onClick={() => {
                       setMenuOpen(false);
                       onOpenShortcuts();
                     }}
-                    className="w-full text-left rounded-[6px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)]"
+                    className="group cursor-pointer w-full text-left rounded-[7px] px-3 py-2.5 text-[var(--ink)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:bg-[var(--surface-muted)] transition-colors"
                   >
-                    Help &amp; shortcuts
+                    <span className="block font-medium text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
+                      Help &amp; shortcuts
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-[var(--ink-muted)]">
+                      View keyboard shortcuts and quick navigation tips (?)
+                    </span>
                   </button>
                 </div>
               ) : null}
