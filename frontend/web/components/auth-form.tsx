@@ -270,7 +270,7 @@ export function AuthForm({
   return (
     <div className="ah-wrap bg-[var(--canvas)] text-[var(--ink)]">
       {/* Mobile top strip */}
-      <div className="ah-mobile-top fixed top-0 left-0 right-0 z-40 bg-[var(--canvas)]/90 backdrop-blur">
+      <div className="ah-mobile-top sticky top-0 z-40 bg-[var(--canvas)]/95 backdrop-blur">
         <Link
           href="/"
           className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px]"
@@ -284,7 +284,7 @@ export function AuthForm({
       </div>
 
       {/* Right: form (first in tab order on mobile via DOM order below) */}
-      <main className="ah-side-r flex-1 pt-[64px] lg:pt-0 lg:order-2">
+      <main className="ah-side-r flex-1 lg:order-2">
         <div className="ah-form-wrap">
           {showSuccess ? (
             <div className="ah-rise rounded-[12px] border border-[var(--status-matched-border)] bg-[var(--status-matched-bg)] p-6 text-center space-y-3">
@@ -525,7 +525,7 @@ export function AuthForm({
                       aria-label={
                         showPassword ? "Hide password" : "Show password"
                       }
-                      className="eye cursor-pointer absolute right-1 top-1/2 -translate-y-1/2 min-h-[36px] px-2.5 rounded-[8px] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="eye cursor-pointer min-h-[36px] px-2.5 rounded-[8px] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                     >
                       {showPassword ? "Hide" : "Show"}
                     </button>
