@@ -1006,11 +1006,6 @@ export function LiveRunPanel({
           {showDetails ? (
             <div className="space-y-3 border-t border-[var(--border)] pt-3">
               <AgentLog steps={steps} />
-              {summaryMeta ? (
-                <pre className="overflow-x-auto rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-3 font-mono text-[11px] text-[var(--ink-secondary)]">
-                  {JSON.stringify(summaryMeta, null, 2)}
-                </pre>
-              ) : null}
             </div>
           ) : null}
         </div>
