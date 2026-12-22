@@ -373,12 +373,22 @@ export function WelcomeAnimatic({
           onBackToBuilder={() => setStep("builder")}
           onSkipToHub={finishLaunchpad}
           onSearchBoards={(q) => {
-            finishLaunchpad();
-            onStartDiscover?.(q);
+            updateOnboardingState(userId, { welcomeSeen: true });
+            setReplayed(false);
+            if (onStartDiscover) {
+              onStartDiscover(q);
+            } else {
+              onDone?.();
+            }
           }}
           onCheckJob={(payload) => {
-            finishLaunchpad();
-            onCheckJob?.(payload);
+            updateOnboardingState(userId, { welcomeSeen: true });
+            setReplayed(false);
+            if (onCheckJob) {
+              onCheckJob(payload);
+            } else {
+              onDone?.();
+            }
           }}
         />
       </div>
