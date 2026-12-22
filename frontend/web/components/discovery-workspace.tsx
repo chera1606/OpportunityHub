@@ -151,6 +151,9 @@ export function DiscoveryWorkspace({
     () => (initialAutoSearch ? "collect" : "discover")
   );
   const [livePanelOpen, setLivePanelOpen] = useState(() => initialAutoSearch);
+  const [autoSearchBooting, setAutoSearchBooting] = useState(
+    () => initialAutoSearch
+  );
   const livePanelRef = useRef<HTMLDivElement>(null);
   const discoverListRef = useRef<HTMLDivElement>(null);
 
@@ -253,8 +256,8 @@ export function DiscoveryWorkspace({
     const timer = setTimeout(() => {
       if (autoLaunchRef.current) return;
       autoLaunchRef.current = true;
-      window.history.replaceState(null, "", `/dashboard${currentQuery}`);
       if (urlParam || textParam) {
+        window.history.replaceState(null, "", `/dashboard${currentQuery}`);
         setAnalyzeUrl(urlParam);
         setAnalyzeText(textParam);
         setAnalyzeDrawerOpen(true);
@@ -262,10 +265,17 @@ export function DiscoveryWorkspace({
       }
       if (autoSearch) {
         if (forMeItems.length === 0 || !catalogMeta.last_refreshed_at) {
-          void handleCollect({ thenDiscover: true });
+          void handleCollect({ thenDiscover: true }).finally(() => {
+            setAutoSearchBooting(false);
+          });
         } else {
-          void handleDiscover();
+          void handleDiscover().finally(() => {
+            setAutoSearchBooting(false);
+          });
         }
+        setTimeout(() => {
+          window.history.replaceState(null, "", `/dashboard${currentQuery}`);
+        }, 300);
       }
     }, 60);
 
@@ -1005,7 +1015,11 @@ export function DiscoveryWorkspace({
           if (q) {
             setFilters((f) => ({ ...f, search: q }));
           }
-          void handleDiscover();
+          if (forMeItems.length === 0 || !catalogMeta.last_refreshed_at) {
+            void handleCollect({ thenDiscover: true });
+          } else {
+            void handleDiscover();
+          }
         }}
         onCheckJob={(payload) => {
           setAnalyzeUrl(payload.url);
@@ -1112,7 +1126,7 @@ export function DiscoveryWorkspace({
       <LiveRunPanel
         mode={liveMode}
         status={
-          livePanelOpen && agentStream.status === "idle" && initialAutoSearch
+          livePanelOpen && agentStream.status === "idle" && autoSearchBooting
             ? "connecting"
             : agentStream.status
         }
