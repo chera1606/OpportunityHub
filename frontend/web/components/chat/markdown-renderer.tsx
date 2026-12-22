@@ -125,7 +125,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   showTrailingCaret?: boolean;
 }) {
   return (
-    <div className="space-y-3 min-w-0 text-[14.5px] leading-[1.6] text-[var(--ink)] wrap-anywhere">
+    <div className="space-y-3 min-w-0 max-w-full text-[14.5px] leading-[1.6] text-[var(--ink)] [overflow-wrap:anywhere]">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeSanitize, STRICT_SANITIZE_SCHEMA]]}
@@ -244,7 +244,7 @@ export function MarkdownRenderer({
   if (!content.trim()) return null;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5 min-w-0 max-w-full">
       {blocks.map((block, idx) => {
         const isLast = idx === blocks.length - 1;
         return (

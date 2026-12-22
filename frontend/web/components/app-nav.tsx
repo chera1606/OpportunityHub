@@ -396,7 +396,11 @@ export function AppNav({
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip">
+    <div
+      className={`flex flex-col bg-[var(--canvas)] text-[var(--ink)] overflow-x-clip ${
+        pathname === "/chat" ? "h-[100dvh] overflow-hidden" : "min-h-[100dvh]"
+      }`}
+    >
       <a
         href="#workspace-main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[8px] focus:bg-[var(--accent)] focus:px-3 focus:py-2 focus:text-xs font-medium text-[var(--accent-fg)]"
@@ -900,8 +904,19 @@ export function AppNav({
           </aside>
         ) : null}
 
-        <main id="workspace-main" className="flex flex-1 min-w-0 flex-col">
-          <div className="flex min-h-0 w-full max-w-[1440px] mx-auto flex-1 flex-col px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:pb-8 lg:p-8 min-[1440px]:p-10">
+        <main
+          id="workspace-main"
+          className={`flex flex-1 min-w-0 flex-col ${
+            pathname === "/chat" ? "min-h-0 overflow-hidden" : ""
+          }`}
+        >
+          <div
+            className={
+              pathname === "/chat"
+                ? "flex min-h-0 w-full flex-1 flex-col overflow-hidden p-0 pb-[calc(64px+env(safe-area-inset-bottom))] md:p-3 lg:p-4"
+                : "flex min-h-0 w-full max-w-[1440px] mx-auto flex-1 flex-col px-4 pt-4 pb-[calc(64px+16px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:pb-8 lg:p-8 min-[1440px]:p-10"
+            }
+          >
             {children}
           </div>
         </main>

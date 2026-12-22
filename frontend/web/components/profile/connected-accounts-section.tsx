@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   getSocialProviders,
+  type SocialProviderConfig,
   type SocialProviderId,
 } from "@/lib/auth/social-providers";
 import { Badge } from "@/components/ui/badge";
@@ -23,12 +24,14 @@ function providerGlyph(id: SocialProviderId): string {
 
 export function ConnectedAccountsSection({
   accounts = [],
+  providersOverride,
   onDisconnect,
 }: {
   accounts?: ConnectedAccountStatus[];
+  providersOverride?: SocialProviderConfig[];
   onDisconnect?: (id: SocialProviderId) => void;
 }) {
-  const providers = getSocialProviders();
+  const providers = providersOverride ?? getSocialProviders();
   const [disconnectTarget, setDisconnectTarget] =
     useState<SocialProviderId | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);

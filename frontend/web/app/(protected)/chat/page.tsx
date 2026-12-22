@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { SkeletonRow } from "@/components/ui/skeleton";
 import { getServerCookieSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { getDeadlineSummary } from "@/lib/deadline-utils";
@@ -21,7 +23,7 @@ export const metadata: Metadata = {
   title: "AI Chat · OpportunityHub",
 };
 
-export default async function ChatPage({
+async function ChatContent({
   searchParams,
 }: {
   searchParams?: Promise<{ opportunityId?: string; title?: string; session?: string }>;
@@ -110,5 +112,17 @@ export default async function ChatPage({
       starterPrompts={starterPrompts}
       initialPrefillPrompt={initialPrefillPrompt}
     />
+  );
+}
+
+export default function ChatPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ opportunityId?: string; title?: string; session?: string }>;
+}) {
+  return (
+    <Suspense fallback={<SkeletonRow />}>
+      <ChatContent searchParams={searchParams} />
+    </Suspense>
   );
 }

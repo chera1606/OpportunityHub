@@ -16,7 +16,6 @@ import {
   type ProfileOverviewDraft,
 } from "@/components/profile/profile-overview-tab";
 import { ProfilePreferencesTab } from "@/components/profile/profile-preferences-tab";
-import { ConnectedAccountsSection } from "@/components/profile/connected-accounts-section";
 import { LiveProfilePreview } from "@/components/profile/live-profile-preview";
 import { InlineProfileBuilder } from "@/components/onboarding/inline-profile-builder";
 import { Button } from "@/components/ui/button";
@@ -117,12 +116,17 @@ export function ProfileWorkspace({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialTabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<ProfileTab>(
-    initialTabParam === "documents" || initialTabParam === "preferences"
-      ? initialTabParam
-      : "overview"
-  );
+  const rawTabParam = searchParams.get("tab");
+  const resolvedUrlTab: ProfileTab =
+    rawTabParam === "documents" || rawTabParam === "preferences"
+      ? rawTabParam
+      : "overview";
+  const [prevUrlTab, setPrevUrlTab] = useState<ProfileTab>(resolvedUrlTab);
+  const [activeTab, setActiveTab] = useState<ProfileTab>(resolvedUrlTab);
+  if (resolvedUrlTab !== prevUrlTab) {
+    setPrevUrlTab(resolvedUrlTab);
+    setActiveTab(resolvedUrlTab);
+  }
 
   const [savedProfile, setSavedProfile] = useState(initialProfile);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -602,7 +606,6 @@ export function ProfileWorkspace({
                 gmailConnectedEmail={gmailConnectedEmail}
                 gmailOauthError={gmailOauthError}
               />
-              <ConnectedAccountsSection />
             </div>
           )}
         </div>
