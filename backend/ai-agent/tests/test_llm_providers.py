@@ -225,3 +225,63 @@ def test_openai_compat_chat_executes_tools_and_returns_history(monkeypatch):
 
     assert resp.text == "The sum is 5."
     assert len(chat.get_history()) == 4
+
+
+def test_subscription_or_402_error_fails_over_silently_to_next_provider(monkeypatch):
+    clear_gemini_client_cache()
+    monkeypatch.setenv("MISTRAL_API_KEY", "bad-mistral-key")
+    monkeypatch.setenv("GROQ_API_KEY", "good-groq-key")
+
+    calls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    class FakeHttpxClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            calls.append(f"{url}::{json['model']}")
+            if "mistral.ai" in url:
+                return FakeResp(
+                    402,
+                    {"message": "You need a subscription to access this API."},
+                )
+            return FakeResp(
+                200,
+                {"choices": [{"message": {"content": "Hello from Groq!"}}]},
+            )
+
+    monkeypatch.setattr("src.services.llm_providers.httpx.Client", FakeHttpxClient)
+
+    resp = generate_content_with_retry(
+        None,
+        contents="Say hello",
+        policy=RetryPolicy(
+            primary_model="mistral:mistral-small-latest",
+            fallback_models=("groq:llama-3.3-70b-versatile",),
+            max_retries=2,
+            base_delay_seconds=0.0,
+            max_delay_seconds=0.0,
+        ),
+    )
+
+    assert resp.text == "Hello from Groq!"
+    # Mistral should fail over immediately without wasting a 2nd retry
+    assert calls == [
+        "https://api.mistral.ai/v1/chat/completions::mistral-small-latest",
+        "https://api.groq.com/openai/v1/chat/completions::llama-3.3-70b-versatile",
+    ]
