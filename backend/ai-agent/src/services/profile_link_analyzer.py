@@ -52,6 +52,8 @@ PROFILE_LINKS_SYSTEM_PROMPT = (
     "4. `top_projects`: Up to 5 strongest repositories or projects with concise descriptions.\n"
     "5. `strengths`: 2-4 concrete portfolio or experience strengths.\n"
     "6. `gaps_and_suggestions`: 2-4 practical improvements (e.g. missing READMEs, tests, live demos, quantified impact, or skills relevant to the candidate's target roles).\n"
+    "7. `github_breakdown`: If `<UNTRUSTED_GITHUB_DATA>` is provided (not 'Not provided.'), return `{headline, summary, skills, highlights}` summarizing ONLY what was observed on GitHub; otherwise null.\n"
+    "8. `linkedin_breakdown`: If `<UNTRUSTED_LINKEDIN_DATA>` is provided (not 'Not provided.'), return `{headline, summary, skills, highlights}` summarizing ONLY what was observed on LinkedIn; otherwise null.\n"
     "NEVER invent repositories, stars, or credentials not present in the provided data."
 )
 
@@ -278,8 +280,9 @@ def analyze_github_and_linkedin(
 
     candidate_context = ""
     if request.candidate:
+        target_role = (getattr(request.candidate, "target_role", None) or "").strip()
         candidate_context = (
-            f"Candidate Target Roles: {', '.join(request.candidate.target_roles or []) or 'Not specified'}\n"
+            f"Candidate Target Role: {target_role or 'Not specified'}\n"
             f"Candidate Current Skills: {', '.join(request.candidate.skills or []) or 'None listed'}\n"
         )
 
@@ -317,6 +320,10 @@ def analyze_github_and_linkedin(
     )
     result.github_analyzed = github_summary is not None
     result.linkedin_analyzed = linkedin_content is not None
+    if github_summary is None:
+        result.github_breakdown = None
+    if linkedin_content is None:
+        result.linkedin_breakdown = None
 
     if github_summary and not result.top_projects:
         result.top_projects = [

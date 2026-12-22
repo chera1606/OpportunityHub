@@ -68,7 +68,7 @@ export default function ProfilePage({
   }>;
 }) {
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="w-full max-w-6xl mx-auto">
       <Suspense fallback={<SkeletonRow />}>
         <ProfileContent searchParams={searchParams} />
       </Suspense>

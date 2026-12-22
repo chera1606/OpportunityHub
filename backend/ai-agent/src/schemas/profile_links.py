@@ -32,6 +32,13 @@ class ExtractedRepoProject(BaseModel):
     topics: list[str] = Field(default_factory=list)
 
 
+class SourceProfileBreakdown(BaseModel):
+    headline: Optional[str] = None
+    summary: str
+    skills: list[str] = Field(default_factory=list)
+    highlights: list[str] = Field(default_factory=list)
+
+
 class ProfileLinksAnalysisResult(BaseModel):
     github_username: Optional[str] = None
     github_analyzed: bool = False
@@ -43,3 +50,5 @@ class ProfileLinksAnalysisResult(BaseModel):
     strengths: list[str] = Field(default_factory=list)
     gaps_and_suggestions: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    github_breakdown: Optional[SourceProfileBreakdown] = None
+    linkedin_breakdown: Optional[SourceProfileBreakdown] = None

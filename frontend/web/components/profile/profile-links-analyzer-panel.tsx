@@ -1,12 +1,55 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/api-browser";
 import type { ProfileLinksAnalysisResult } from "@/lib/types/ai";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { UI_TEXTAREA_CLASS } from "@/components/ui/form-field";
 import { InlineStatus } from "@/components/ui/inline-status";
+
+const STORAGE_KEY = "oh_profile_links_analysis_v1";
+const STORAGE_EVENT = "oh-profile-links-storage";
+
+type AnalysisSourceTab = "combined" | "github" | "linkedin";
+
+interface StoredProfileLinksAnalysis {
+  result: ProfileLinksAnalysisResult;
+  analyzedAt: string;
+}
+
+let cachedRaw: string | null = null;
+let cachedAnalysis: StoredProfileLinksAnalysis | null = null;
+
+function readStoredAnalysis(): StoredProfileLinksAnalysis | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === cachedRaw) return cachedAnalysis;
+    cachedRaw = raw;
+    if (!raw) {
+      cachedAnalysis = null;
+      return null;
+    }
+    const parsed = JSON.parse(raw) as StoredProfileLinksAnalysis;
+    cachedAnalysis =
+      parsed?.result && typeof parsed.result.summary === "string"
+        ? parsed
+        : null;
+    return cachedAnalysis;
+  } catch {
+    return null;
+  }
+}
+
+function subscribeStoredAnalysis(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(STORAGE_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(STORAGE_EVENT, onStoreChange);
+  };
+}
 
 export function ProfileLinksAnalyzerPanel({
   githubUrl,
@@ -23,7 +66,19 @@ export function ProfileLinksAnalyzerPanel({
   const [linkedinText, setLinkedinText] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ProfileLinksAnalysisResult | null>(null);
+  const [liveResult, setLiveResult] = useState<ProfileLinksAnalysisResult | null>(
+    null
+  );
+  const [liveAnalyzedAt, setLiveAnalyzedAt] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<AnalysisSourceTab>("combined");
+
+  const stored = useSyncExternalStore(
+    subscribeStoredAnalysis,
+    readStoredAnalysis,
+    () => null
+  );
+  const result = liveResult ?? stored?.result ?? null;
+  const analyzedAt = liveAnalyzedAt ?? stored?.analyzedAt ?? null;
 
   const hasAnyInput = Boolean(
     githubUrl.trim() || linkedinUrl.trim() || linkedinText.trim()
@@ -48,7 +103,19 @@ export function ProfileLinksAnalyzerPanel({
           }),
         }
       );
-      setResult(data.analysis);
+      setLiveResult(data.analysis);
+      const nowIso = new Date().toISOString();
+      setLiveAnalyzedAt(nowIso);
+      setActiveTab("combined");
+      try {
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ result: data.analysis, analyzedAt: nowIso })
+        );
+        window.dispatchEvent(new Event(STORAGE_EVENT));
+      } catch {
+        // Non-blocking if localStorage is unavailable
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -60,14 +127,36 @@ export function ProfileLinksAnalyzerPanel({
     }
   }
 
+  const activeSkills = result
+    ? activeTab === "github" && result.github_breakdown
+      ? result.github_breakdown.skills
+      : activeTab === "linkedin" && result.linkedin_breakdown
+        ? result.linkedin_breakdown.skills
+        : result.extracted_skills
+    : [];
+
+  const activeHeadline = result
+    ? activeTab === "github" && result.github_breakdown
+      ? result.github_breakdown.headline
+      : activeTab === "linkedin" && result.linkedin_breakdown
+        ? result.linkedin_breakdown.headline
+        : result.headline
+    : null;
+
+  const activeSummary = result
+    ? activeTab === "github" && result.github_breakdown
+      ? result.github_breakdown.summary
+      : activeTab === "linkedin" && result.linkedin_breakdown
+        ? result.linkedin_breakdown.summary
+        : result.summary
+    : "";
+
   const normalizedExisting = new Set(
     currentSkills.map((s) => s.trim().toLowerCase())
   );
-  const newSkills = result
-    ? result.extracted_skills.filter(
-        (skill) => !normalizedExisting.has(skill.trim().toLowerCase())
-      )
-    : [];
+  const newSkills = activeSkills.filter(
+    (skill) => !normalizedExisting.has(skill.trim().toLowerCase())
+  );
 
   return (
     <div className="mt-5 rounded-[10px] border border-[var(--border)] bg-[var(--canvas)] p-4 sm:p-5 space-y-4">
@@ -155,43 +244,101 @@ export function ProfileLinksAnalyzerPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
-                result.github_analyzed
-                  ? "bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
-                  : "bg-[var(--surface-muted)] text-[var(--ink-muted)]"
-              }`}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Analyzed source view"
+              className="flex flex-wrap items-center gap-2 text-xs"
             >
-              {result.github_analyzed
-                ? `GitHub analyzed${result.github_username ? ` (@${result.github_username})` : ""}`
-                : "GitHub not analyzed"}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
-                result.linkedin_analyzed
-                  ? "bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
-                  : "bg-[var(--surface-muted)] text-[var(--ink-muted)]"
-              }`}
-            >
-              {result.linkedin_analyzed
-                ? "LinkedIn analyzed"
-                : "LinkedIn not analyzed"}
-            </span>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "combined"}
+                onClick={() => setActiveTab("combined")}
+                className={`cursor-pointer inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium border transition-colors ${
+                  activeTab === "combined"
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                }`}
+              >
+                Combined
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "github"}
+                disabled={!result.github_analyzed}
+                onClick={() => setActiveTab("github")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium border transition-colors ${
+                  !result.github_analyzed
+                    ? "border-transparent bg-[var(--surface-muted)] text-[var(--ink-muted)] cursor-not-allowed"
+                    : activeTab === "github"
+                      ? "cursor-pointer border-[var(--accent)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
+                      : "cursor-pointer border-[var(--status-matched-border)] bg-[var(--surface)] text-[var(--status-matched-fg)] hover:bg-[var(--status-matched-bg)]"
+                }`}
+              >
+                {result.github_analyzed
+                  ? `GitHub analyzed${result.github_username ? ` (@${result.github_username})` : ""}`
+                  : "GitHub not analyzed"}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "linkedin"}
+                disabled={!result.linkedin_analyzed}
+                onClick={() => setActiveTab("linkedin")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium border transition-colors ${
+                  !result.linkedin_analyzed
+                    ? "border-transparent bg-[var(--surface-muted)] text-[var(--ink-muted)] cursor-not-allowed"
+                    : activeTab === "linkedin"
+                      ? "cursor-pointer border-[var(--accent)] bg-[var(--status-matched-bg)] text-[var(--status-matched-fg)]"
+                      : "cursor-pointer border-[var(--status-matched-border)] bg-[var(--surface)] text-[var(--status-matched-fg)] hover:bg-[var(--status-matched-bg)]"
+                }`}
+              >
+                {result.linkedin_analyzed
+                  ? "LinkedIn analyzed"
+                  : "LinkedIn not analyzed"}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)]">
+              {analyzedAt ? (
+                <span>
+                  Saved {new Date(analyzedAt).toLocaleDateString()}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setLiveResult(null);
+                  setLiveAnalyzedAt(null);
+                  setActiveTab("combined");
+                  try {
+                    window.localStorage.removeItem(STORAGE_KEY);
+                    window.dispatchEvent(new Event(STORAGE_EVENT));
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                className="cursor-pointer underline hover:text-[var(--ink)]"
+              >
+                Clear
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1">
-            {result.headline ? (
+            {activeHeadline ? (
               <p className="text-sm font-semibold text-[var(--ink)]">
-                {result.headline}
+                {activeHeadline}
               </p>
             ) : null}
             <p className="text-sm text-[var(--ink-secondary)] leading-relaxed max-w-[70ch]">
-              {result.summary}
+              {activeSummary}
             </p>
           </div>
 
-          {result.extracted_skills.length > 0 ? (
+          {activeSkills.length > 0 ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
@@ -213,7 +360,7 @@ export function ProfileLinksAnalyzerPanel({
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {result.extracted_skills.map((skill) => {
+                {activeSkills.map((skill) => {
                   const alreadyAdded = normalizedExisting.has(
                     skill.trim().toLowerCase()
                   );
@@ -232,7 +379,7 @@ export function ProfileLinksAnalyzerPanel({
             </div>
           ) : null}
 
-          {result.top_projects.length > 0 ? (
+          {activeTab !== "linkedin" && result.top_projects.length > 0 ? (
             <div className="space-y-2">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
                 Top repositories
@@ -298,7 +445,38 @@ export function ProfileLinksAnalyzerPanel({
             </div>
           ) : null}
 
-          {result.strengths.length > 0 || result.gaps_and_suggestions.length > 0 ? (
+          {activeTab === "github" &&
+          result.github_breakdown &&
+          result.github_breakdown.highlights.length > 0 ? (
+            <div className="space-y-1.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+                GitHub highlights
+              </h4>
+              <ul className="space-y-1 text-xs text-[var(--ink-secondary)] list-disc pl-4">
+                {result.github_breakdown.highlights.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {activeTab === "linkedin" &&
+          result.linkedin_breakdown &&
+          result.linkedin_breakdown.highlights.length > 0 ? (
+            <div className="space-y-1.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+                LinkedIn highlights
+              </h4>
+              <ul className="space-y-1 text-xs text-[var(--ink-secondary)] list-disc pl-4">
+                {result.linkedin_breakdown.highlights.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {activeTab === "combined" &&
+          (result.strengths.length > 0 || result.gaps_and_suggestions.length > 0) ? (
             <div className="grid gap-4 sm:grid-cols-2">
               {result.strengths.length > 0 ? (
                 <div className="space-y-1.5">
