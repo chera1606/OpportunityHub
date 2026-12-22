@@ -251,6 +251,10 @@ def _build_json_schema_prompt_suffix(schema: Any) -> str:
 
 def _extract_error_message(resp: httpx.Response) -> str:
     try:
+        resp.read()
+    except Exception:
+        pass
+    try:
         data = resp.json()
         if isinstance(data, dict):
             err = data.get("error")
@@ -377,6 +381,7 @@ def openai_compat_generate_content_stream(
         raise ConnectionError(f"{provider} stream network error: {exc}") from exc
 
     if resp.status_code >= 400:
+        resp.read()
         err_msg = _extract_error_message(resp)
         code = resp.status_code
         stream_ctx.__exit__(None, None, None)

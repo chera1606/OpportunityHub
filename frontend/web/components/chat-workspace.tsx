@@ -148,7 +148,7 @@ export function ChatWorkspace({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [input]);
 
   // Keep composer visible above mobile on-screen keyboards via visualViewport
@@ -610,8 +610,8 @@ export function ChatWorkspace({
           ? { height: `${Math.max(320, keyboardViewportHeight - 72)}px` }
           : undefined
       }
-      className={`flex w-full min-h-0 flex-col gap-4 lg:gap-6 ${
-        keyboardViewportHeight !== null ? "shrink-0" : "flex-1"
+      className={`flex w-full min-w-0 min-h-0 flex-col gap-3 overflow-hidden ${
+        keyboardViewportHeight !== null ? "shrink-0" : "flex-1 h-full"
       }`}
     >
       {/* Polite once-per-turn completion announcement */}
@@ -619,42 +619,52 @@ export function ChatWorkspace({
         {liveAnnouncement}
       </div>
 
-      <PageHeader
-        title="Advisor"
-        description="Grounded in your profile, CV, and saved pipeline."
-        action={
-          <Button
-            variant="secondary"
-            size="sm"
-            className="lg:hidden min-h-[36px] shrink-0 px-3 text-xs"
-            onClick={() => setMobileSessionsOpen(true)}
-          >
-            Sessions
-          </Button>
-        }
-      />
+      <div className="px-3 pt-2 md:px-0 md:pt-0 shrink-0">
+        <PageHeader
+          title="Advisor"
+          description="Grounded in your profile, CV, and saved pipeline."
+          action={
+            sessions.length > 0 ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="lg:hidden min-h-[36px] shrink-0 px-3 text-xs"
+                onClick={() => setMobileSessionsOpen(true)}
+              >
+                Sessions
+              </Button>
+            ) : null
+          }
+        />
+      </div>
 
-      <div className="flex-1 min-h-0 grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside
-          aria-label="Conversation sessions"
-          className="hidden lg:flex lg:flex-col min-h-0 overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4"
-        >
-          {renderSessionRail("light")}
-        </aside>
+      <div
+        className={`flex-1 min-h-0 min-w-0 grid gap-3 lg:gap-4 grid-cols-[minmax(0,1fr)] ${
+          sessions.length > 0 ? "lg:grid-cols-[260px_minmax(0,1fr)]" : ""
+        }`}
+      >
+        {sessions.length > 0 ? (
+          <aside
+            aria-label="Conversation sessions"
+            className="hidden lg:flex lg:flex-col lg:self-start lg:max-h-full min-h-0 overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3.5"
+          >
+            {renderSessionRail("light")}
+          </aside>
+        ) : null}
 
         {/* Studio Conversation Canvas: only message list scrolls */}
-        <section className="relative min-w-0 min-h-0 h-full rounded-[12px] border border-[var(--border)] bg-[var(--surface)] flex flex-col overflow-hidden">
+        <section className="relative w-full max-w-full min-w-0 min-h-0 h-full md:rounded-[12px] md:border border-[var(--border)] bg-[var(--surface)] flex flex-col overflow-hidden">
           {/* Active Thread Strip */}
-          <div className="shrink-0 border-b border-[var(--border)] bg-[var(--canvas)] px-4 sm:px-6 py-3 flex items-center justify-between gap-3 text-xs">
+          <div className="shrink-0 border-b border-[var(--border)] bg-[var(--canvas)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <span className="font-semibold text-[var(--ink)] truncate">
                 {activeSession ? activeSession.title : "New conversation"}
               </span>
               {activeSession ? (
-                <Badge mono>{activeSession.turnCount} turns</Badge>
+                <Badge mono className="shrink-0">{activeSession.turnCount} turns</Badge>
               ) : null}
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
               <span className="hidden sm:inline text-[var(--ink-muted)]">
                 {sending ? "Streaming live..." : "Tool-verified answers"}
               </span>
@@ -662,7 +672,7 @@ export function ChatWorkspace({
                 type="button"
                 aria-expanded={evidenceOpen}
                 onClick={() => setEvidenceOpen((v) => !v)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] px-2.5 sm:px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Evidence
                 <span
@@ -741,9 +751,9 @@ export function ChatWorkspace({
             ref={scrollContainerRef}
             onScroll={handleScroll}
             aria-busy={sending}
-            className="flex-1 min-h-0 overflow-y-auto bg-[var(--canvas)] px-4 sm:px-6 py-6"
+            className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-[var(--canvas)] px-3 sm:px-6 py-4 sm:py-6"
           >
-            <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-6">
+            <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[760px] flex-col gap-6">
               {loadingSession ? (
                 <InlineStatus
                   variant="info"
@@ -851,7 +861,7 @@ export function ChatWorkspace({
           </div>
 
           {/* Sticky Bottom Composer Dock inside column + Jump-to-latest pill anchored above it */}
-          <div className="relative shrink-0 border-t border-[var(--border)] bg-[var(--surface)] px-4 sm:px-6 py-2.5 sm:py-3">
+          <div className="relative shrink-0 border-t border-[var(--border)] bg-[var(--surface)] px-3 sm:px-6 py-2 sm:py-3">
             {showJumpToLatest ? (
               <div className="pointer-events-none absolute -top-12 inset-x-0 flex justify-center z-10">
                 <button
@@ -864,7 +874,7 @@ export function ChatWorkspace({
               </div>
             ) : null}
 
-            <div className="mx-auto w-full max-w-[720px] space-y-2">
+            <div className="mx-auto w-full min-w-0 max-w-[760px] space-y-1.5">
               {streamErrorBanner ? (
                 <InlineStatus
                   variant="error"
@@ -880,27 +890,9 @@ export function ChatWorkspace({
                 />
               ) : null}
 
-              <p
-                className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--ink-muted)]"
-                aria-label="Advisor context"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-[6px] bg-[var(--accent)]" />
-                  Grounded in your profile, CV &amp; saved pipeline
-                </span>
-                <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
-                <span className="tabular-mono">{savedOpportunityCount} saved</span>
-                <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
-                <span className="tabular-mono">
-                  {threadTurnCount} {threadTurnCount === 1 ? "turn" : "turns"}
-                </span>
-                <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
-                <span className="tabular-mono">{threadCitationCount} citations</span>
-              </p>
-
               <form
                 onSubmit={handleFormSubmit}
-                className="rounded-[12px] border border-[var(--border-strong)] bg-[var(--canvas)] p-2.5 space-y-1.5 focus-within:ring-2 focus-within:ring-[var(--accent)]"
+                className="flex items-end gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-1.5 focus-within:ring-2 focus-within:ring-[var(--accent)]"
               >
                 <textarea
                   ref={textareaRef}
@@ -909,18 +901,21 @@ export function ChatWorkspace({
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleComposerKeyDown}
                   aria-label="Ask the AI Career Advisor"
-                  placeholder="Ask about matching roles, deadlines, or CV fit (Enter to send)..."
-                  className="w-full resize-none bg-transparent px-1 py-1 text-base sm:text-sm leading-[1.5] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                  placeholder="Ask about matching roles, deadlines, or CV fit..."
+                  className="min-h-[34px] max-h-[140px] flex-1 resize-none overflow-y-auto bg-transparent py-1.5 text-base sm:text-sm leading-[1.45] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
-                  <span
-                    className={`tabular-mono text-[11px] ${nearLimit
-                      ? "font-medium text-[var(--status-confirm-fg)]"
-                      : "text-[var(--ink-muted)]"
+                <div className="flex shrink-0 items-center gap-2 pb-0.5">
+                  {input.length > 0 ? (
+                    <span
+                      className={`tabular-mono text-[10px] ${
+                        nearLimit
+                          ? "font-medium text-[var(--status-confirm-fg)]"
+                          : "text-[var(--ink-muted)]"
                       }`}
-                  >
-                    {input.length}/{MAX_MESSAGE_CHARS} · Shift+Enter for new line
-                  </span>
+                    >
+                      {input.length}/{MAX_MESSAGE_CHARS}
+                    </span>
+                  ) : null}
 
                   {sending ? (
                     <Button
@@ -928,9 +923,9 @@ export function ChatWorkspace({
                       variant="secondary"
                       size="sm"
                       onClick={() => stream.stop()}
-                      className="min-h-[44px] px-4"
+                      className="min-h-[34px] px-3 text-xs"
                     >
-                      Stop (Esc)
+                      Stop
                     </Button>
                   ) : (
                     <Button
@@ -938,13 +933,33 @@ export function ChatWorkspace({
                       variant="primary"
                       size="sm"
                       disabled={!input.trim() || input.trim().length > MAX_MESSAGE_CHARS}
-                      className="min-h-[44px] px-4"
+                      className="min-h-[34px] px-3.5 text-xs"
                     >
                       Send
                     </Button>
                   )}
                 </div>
               </form>
+
+              <div
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-1 text-[11px] text-[var(--ink-muted)]"
+                aria-label="Advisor context"
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-[6px] bg-[var(--accent)]" />
+                  <span className="hidden sm:inline">Grounded ·</span>
+                  <span className="tabular-mono">{savedOpportunityCount} saved</span>
+                  <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
+                  <span className="tabular-mono">
+                    {threadTurnCount} {threadTurnCount === 1 ? "turn" : "turns"}
+                  </span>
+                  <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
+                  <span className="tabular-mono">{threadCitationCount} citations</span>
+                </span>
+                <span className="hidden sm:inline text-[10.5px]">
+                  Enter to send · Shift+Enter for new line
+                </span>
+              </div>
             </div>
           </div>
         </section>
